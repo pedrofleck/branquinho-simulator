@@ -55,7 +55,7 @@ in vec4 position_world;  // Posição do ponto no sistema de coordenadas do mund
 in vec4 normal;          // Vetor normal à superfície no ponto atual (World)
 in vec4 position_model;  // Posição local do vértice dentro do modelo OBJ original
 in vec2 texcoords;       // Coordenadas de textura UV obtidas do arquivo OBJ
-in float v_terrain_zone; // 1.0 = asfalto escuro (interno ao meio-fio), 0.0 = entorno/outros
+in float v_terrain_zone; // +1.0 = asfalto escuro com meio-fio, -1.0 = entorno com meio-fio, 0.0 = junção aberta
 
 // ----------------------------------------------------------------------------
 // Uniforms de Transformação (Comuns da cena)
@@ -310,34 +310,37 @@ void main()
             float w_water     = s1.b;
             float w_building  = s1.a;
 
-            if (v_terrain_zone > 0.5)
+            if (v_terrain_zone > 0.001)
             {
-                // Dentro do asfalto escuro (lado interno do meio-fio): elimina 100% o vazamento de grama/calçada/terra
-                // Preserva transição suave apenas ao encontrar asfalto secundário de concreto (s0.g)
-                float keep_sec = clamp(w_asph_sec, 0.0, 1.0);
-                w_asph_main = 1.0 - keep_sec;
-                w_asph_sec  = keep_sec;
-                w_sidewalk  = 0.0;
-                w_grass     = 0.0;
-                w_forest    = 0.0;
-                w_dirt      = 0.0;
-                w_water     = 0.0;
-                w_building  = 0.0;
+                // Dentro do asfalto escuro (lado interno do meio-fio): elimina vazamento de grama/calçada/terra
+                // proporcionalmente à força do corte (+1.0 com meio-fio, 0.0 nas junções abertas com concreto s0.g)
+                float t_in          = clamp(v_terrain_zone, 0.0, 1.0);
+                float keep_non_road = 1.0 - t_in;
+                float non_road      = w_sidewalk + w_grass + w_forest + w_dirt + w_water + w_building;
+                float removed       = non_road * t_in;
+                w_sidewalk *= keep_non_road;
+                w_grass    *= keep_non_road;
+                w_forest   *= keep_non_road;
+                w_dirt     *= keep_non_road;
+                w_water    *= keep_non_road;
+                w_building *= keep_non_road;
+                w_asph_main += removed;
             }
-            else
+            else if (v_terrain_zone < -0.001)
             {
                 // Fora do asfalto escuro (lado externo do meio-fio): remove vazamento de asfalto escuro sobre grama/calçada,
-                // mantendo transição suave somente onde encontra concreto secundário (w_asph_sec)
+                // mantendo transição suave nas junções abertas com concreto secundário (w_asph_sec / t_out -> 0)
+                float t_out           = clamp(-v_terrain_zone, 0.0, 1.0);
                 float keep_main_blend = smoothstep(0.15, 0.45, w_asph_sec);
-                float new_main        = w_asph_main * keep_main_blend;
-                float removed_main    = w_asph_main - new_main;
+                float target_main     = w_asph_main * mix(1.0, keep_main_blend, t_out);
+                float removed_main    = w_asph_main - target_main;
                 if (removed_main > 0.0001)
                 {
                     float rest = w_asph_sec + w_sidewalk + w_grass + w_forest + w_dirt + w_water + w_building;
-                    if (rest > 0.001)
+                    if (rest > 0.01)
                     {
-                        float scale = (1.0 - new_main) / rest;
-                        w_asph_main = new_main;
+                        float scale = clamp((1.0 - target_main) / rest, 0.0, 100.0);
+                        w_asph_main = target_main;
                         w_asph_sec *= scale;
                         w_sidewalk *= scale;
                         w_grass    *= scale;
@@ -347,6 +350,22 @@ void main()
                         w_building *= scale;
                     }
                 }
+            }
+
+            // Renormalização defensiva final garantindo soma unitária estrita
+            float w_norm = w_asph_main + w_asph_sec + w_sidewalk + w_grass
+                         + w_forest + w_dirt + w_water + w_building;
+            if (w_norm > 0.0001)
+            {
+                float inv_w = 1.0 / w_norm;
+                w_asph_main *= inv_w;
+                w_asph_sec  *= inv_w;
+                w_sidewalk  *= inv_w;
+                w_grass     *= inv_w;
+                w_forest    *= inv_w;
+                w_dirt      *= inv_w;
+                w_water     *= inv_w;
+                w_building  *= inv_w;
             }
 
             // Amostragem métrica das 8 texturas placeholder no Texture2DArray (sem usar o satélite borrado como piso)
@@ -517,7 +536,7 @@ void main()
     // ========================================================================
     // 4. Correção Gamma (Linear -> sRGB)
     // ========================================================================
-    lit_color = pow(lit_color, vec3(1.0, 1.0, 1.0) / 2.2);
+    lit_color = pow(max(lit_color, vec3(0.0)), vec3(1.0, 1.0, 1.0) / 2.2);
 
     // ========================================================================
     // 5. Névoa Atmosférica Exponencial (Distance Fog)

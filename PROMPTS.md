@@ -91,17 +91,23 @@ PROMPT: Aplique à carroceria do ônibus um material que tenha aparência de um 
 
 # Meio-fio 3D em todo o asfalto com rebaixamento de 10 cm e topo rente ao relevo
 
-PROMPT: Eu tenho uma branch com meio fio 3D, mas ainda não está funcionando, eu quero que o meio fio apareça sempre que tiver asfalto, no canto, então, afunde o asfalto uns 10cm para que o meio fio fique 10cm acima da borda do asfalto, como uma paredezinha. Mas, em cima, ele deve ser completamente rente ao relevo do entorno
+PROMPT: Integre e finalize o meio-fio 3D ao longo de toda a borda do asfalto a partir da branch existente. Rebaixe a superfície do asfalto em 10 cm para formar um degrau vertical de 10 cm na borda da pista, mantendo o topo do meio-fio rente ao relevo do entorno.
 
 ---
 
 # Meio-fio sobre a borda do asfalto com topo liso e nivelamento do entorno plano
 
-PROMPT: Faça com que ele esteja acima do asfalto, com a borda final a borda final de onde o asfalto está, de forma que esteja melhor nivelado e não tão "bumpy", faça com que a parte de cima seja sempre lisa independente do terreno, lembre que o resto do terreno tem que ficar nivelado ao nível do meio fio a menos que seja uma subida ou descida
+PROMPT: Posicione o meio-fio 3D sobre a borda externa do asfalto, alinhando sua face externa exatamente ao limite da pista. Suavize a variação longitudinal do meio-fio e mantenha sua superfície superior plana e nivelada, ajustando também o terreno adjacente ao nível do meio-fio em trechos planos sem alterar subidas e descidas.
 
 ---
 
 # Remoção de sobreposição em terreno baixo, corte nítido de grama e meio-fio só no asfalto escuro
 
-PROMPT: Tem pontos de terreno mais baixos que está tendo overlap de grama por cima do asfalto. Além disso, o efeito de transição entre a textura do asfalto e da grama está fazendo a grama "vazar" para dentro do asfalto, tem como arrumar isso? Também, tire o meio fio de partes que não sejam asfalto escuro, o asfalto secundário (concreto) não deve ter meio fio. 
-Responda, também, uma dúvida: se eu editar as áreas de asfalto no .psd, o meio fio vai se adaptar para acompanhar?
+PROMPT: Corrija a sobreposição de grama sobre o asfalto em pontos de terreno baixo (como na Av. Bento Gonçalves) e elimine o vazamento da transição de textura de grama para dentro do asfalto. Restrinja a geração do meio-fio 3D e do rebaixamento exclusivamente ao asfalto escuro, removendo-os do asfalto secundário de concreto, e confirme se edições nas áreas de asfalto no .psd atualizam o meio-fio automaticamente.
+
+---
+
+# Correção de vazamentos nas junções sem meio-fio e bordas do terreno
+
+PROMPT: Salve a etapa atual no Git e corrija os artefatos de vazamento no terreno que surgiram em junções sem meio-fio (como nas transições entre asfalto escuro e concreto secundário).
+

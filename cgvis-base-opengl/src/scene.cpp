@@ -30,6 +30,7 @@
 #include <limits>
 #include <algorithm>
 #include <unordered_map>
+#include <unordered_set>
 #include <cstdint>
 #include <queue>
 
@@ -520,7 +521,7 @@ struct TerrainVertex
     glm::vec3 position;
     glm::vec3 normal;
     glm::vec2 uv;
-    float     zone; // 1.0 = asfalto escuro (interno ao meio-fio), 0.0 = entorno/outros
+    float     zone; // +1.0 = asfalto escuro com meio-fio, -1.0 = entorno com meio-fio, 0.0 = junção aberta
 };
 
 static float SampleHeightGridBilinear(
@@ -786,7 +787,7 @@ static void PrepareRoadsAndSmoothTerrain(
             sec_wave.push_back(i);
         }
     }
-    for (int ring = 0; ring < 4 && !sec_wave.empty(); ++ring)
+    for (int ring = 0; ring < 6 && !sec_wave.empty(); ++ring)
     {
         sec_next.clear();
         for (size_t wi = 0; wi < sec_wave.size(); ++wi)
@@ -808,7 +809,7 @@ static void PrepareRoadsAndSmoothTerrain(
                         continue;
                     float step = ((dx != 0 && dz != 0) ? 1.41421356f : 1.0f) * grid_spacing;
                     float nd   = dist_to_sec[cur] + step;
-                    if (nd <= 3.0f && nd + 1e-5f < dist_to_sec[nidx])
+                    if (nd <= 5.0f && nd + 1e-5f < dist_to_sec[nidx])
                     {
                         dist_to_sec[nidx] = nd;
                         sec_next.push_back(nidx);
@@ -820,7 +821,7 @@ static void PrepareRoadsAndSmoothTerrain(
     }
 
     for (size_t i = 0; i < N; ++i)
-        recess_factor[i] = (dist_to_sec[i] >= 2.5f) ? 1.0f : Smoothstep(1.2f, 2.5f, dist_to_sec[i]);
+        recess_factor[i] = (dist_to_sec[i] >= 4.0f) ? 1.0f : Smoothstep(2.7f, 4.0f, dist_to_sec[i]);
 
     // 3. Difusão geodésica 3x3 (45 iterações) sobre todas as vias (asfalto escuro + secundário)
     std::vector<unsigned char> in_any_road(N, 0);
@@ -1694,6 +1695,14 @@ void BuildHeightmapAndAddToVirtualScene(
         }
     }
 
+    std::unordered_set<uint64_t> curbed_edge_keys;
+    curbed_edge_keys.reserve(curb_edges.size() * 2);
+    for (size_t i = 0; i < curb_edges.size(); ++i)
+    {
+        curbed_edge_keys.insert(curb_edges[i].k0);
+        curbed_edge_keys.insert(curb_edges[i].k1);
+    }
+
     // Fase 2: Encadeia arestas em polilinhas e suaviza y_curb longitudinalmente (12 passagens)
     std::vector<CurbChain> chains;
     if (!curb_edges.empty())
@@ -2063,7 +2072,8 @@ void BuildHeightmapAndAddToVirtualScene(
             vertices[idx].position = glm::vec3(vx, vy, vz);
             vertices[idx].normal   = in_asph[idx] ? normals_in[idx] : normals_out[idx];
             vertices[idx].uv       = glm::vec2(u, v);
-            vertices[idx].zone     = in_asph[idx] ? 1.0f : 0.0f;
+            float cut_w = (dist_to_sec[idx] >= 2.5f) ? 1.0f : Smoothstep(1.2f, 2.5f, dist_to_sec[idx]);
+            vertices[idx].zone     = in_asph[idx] ? cut_w : -cut_w;
 
             if (valid_mask[idx] > 0)
             {
@@ -2081,6 +2091,10 @@ void BuildHeightmapAndAddToVirtualScene(
     for (std::unordered_map<uint64_t, EdgeCrossInfo>::iterator it = edge_cache.begin(); it != edge_cache.end(); ++it)
     {
         EdgeCrossInfo& ec = it->second;
+        bool is_curbed = (curbed_edge_keys.find(it->first) != curbed_edge_keys.end());
+        if (!is_curbed)
+            ec.recess = 0.0f;
+
         size_t ia = static_cast<size_t>(ec.gz0) * static_cast<size_t>(width) + static_cast<size_t>(ec.gx0);
         size_t ib = static_cast<size_t>(ec.gz1) * static_cast<size_t>(width) + static_cast<size_t>(ec.gx1);
 
@@ -2102,12 +2116,19 @@ void BuildHeightmapAndAddToVirtualScene(
             return (nlen > 1e-6f) ? glm::vec3(n4.x / nlen, n4.y / nlen, n4.z / nlen) : glm::vec3(0.0f, 1.0f, 0.0f);
         };
 
+        float ec_cut = 0.0f;
+        if (is_curbed)
+        {
+            float d_cross = dist_to_sec[ia] * (1.0f - t) + dist_to_sec[ib] * t;
+            ec_cut = (d_cross >= 2.5f) ? 1.0f : Smoothstep(1.2f, 2.5f, d_cross);
+        }
+
         ec.v_top_idx = static_cast<GLuint>(vertices.size());
-        vertices.push_back({ glm::vec3(ec.pos_xz.x, ec.h_curb, ec.pos_xz.y), interp_norm(normals_out), glm::vec2(u_c, v_c), 0.0f });
+        vertices.push_back({ glm::vec3(ec.pos_xz.x, ec.h_curb, ec.pos_xz.y), interp_norm(normals_out), glm::vec2(u_c, v_c), -ec_cut });
 
         float y_bot = ec.h_curb - kCurbHeight * ec.recess;
         ec.v_bot_idx = static_cast<GLuint>(vertices.size());
-        vertices.push_back({ glm::vec3(ec.pos_xz.x, y_bot, ec.pos_xz.y), interp_norm(normals_in), glm::vec2(u_c, v_c), 1.0f });
+        vertices.push_back({ glm::vec3(ec.pos_xz.x, y_bot, ec.pos_xz.y), interp_norm(normals_in), glm::vec2(u_c, v_c), ec_cut });
 
         bbox_min.y = std::min(bbox_min.y, y_bot);
         bbox_max.y = std::max(bbox_max.y, ec.h_curb);
@@ -2116,6 +2137,21 @@ void BuildHeightmapAndAddToVirtualScene(
     // Fase 4: Emite o EBO com split exato nos quads de borda
     std::vector<GLuint> indices;
     indices.reserve(static_cast<size_t>(width - 1) * static_cast<size_t>(height - 1) * 2);
+
+    auto emit_vertical_skirt = [&](const EdgeCrossInfo& e_from, const EdgeCrossInfo& e_to) {
+        if (e_to.recess > 1e-4f)
+        {
+            indices.push_back(e_from.v_top_idx);
+            indices.push_back(e_to.v_top_idx);
+            indices.push_back(e_to.v_bot_idx);
+        }
+        if (e_from.recess > 1e-4f)
+        {
+            indices.push_back(e_from.v_top_idx);
+            indices.push_back(e_to.v_bot_idx);
+            indices.push_back(e_from.v_bot_idx);
+        }
+    };
 
     for (int z = 0; z < height - 1; ++z)
     {
@@ -2146,6 +2182,12 @@ void BuildHeightmapAndAddToVirtualScene(
                 EmitUpwardTriangle(indices, vertices, static_cast<GLuint>(i10), static_cast<GLuint>(i01), static_cast<GLuint>(i11));
                 continue;
             }
+
+            bool all_eroded = (valid_eroded[i00] > 0 && valid_eroded[i10] > 0 &&
+                               valid_eroded[i01] > 0 && valid_eroded[i11] > 0);
+            bool allow_curb = all_eroded &&
+                              (dist_to_sec[i00] > 1.2f && dist_to_sec[i10] > 1.2f &&
+                               dist_to_sec[i01] > 1.2f && dist_to_sec[i11] > 1.2f);
 
             bool has_cross[4] = { false, false, false, false };
             EdgeCrossInfo ec[4];
@@ -2187,6 +2229,21 @@ void BuildHeightmapAndAddToVirtualScene(
                     EmitUpwardTriangle(indices, vertices, poly_in[0], poly_in[j], poly_in[j + 1]);
                 for (size_t j = 1; j + 1 < poly_out.size(); ++j)
                     EmitUpwardTriangle(indices, vertices, poly_out[0], poly_out[j], poly_out[j + 1]);
+
+                if (!allow_curb)
+                {
+                    int exit_e = -1, enter_e = -1;
+                    for (int k = 0; k < 4; ++k)
+                    {
+                        if (has_cross[k])
+                        {
+                            if (in_c[k]) exit_e = k;
+                            else         enter_e = k;
+                        }
+                    }
+                    if (exit_e >= 0 && enter_e >= 0)
+                        emit_vertical_skirt(ec[exit_e], ec[enter_e]);
+                }
             }
             else if (num_cross == 4)
             {
@@ -2214,8 +2271,10 @@ void BuildHeightmapAndAddToVirtualScene(
                 float nlen = norm(n4);
                 glm::vec3 n_c = (nlen > 1e-6f) ? glm::vec3(n4.x / nlen, n4.y / nlen, n4.z / nlen) : glm::vec3(0.0f, 1.0f, 0.0f);
 
+                float d_c   = 0.25f * (dist_to_sec[i00] + dist_to_sec[i10] + dist_to_sec[i01] + dist_to_sec[i11]);
+                float cut_c = (d_c >= 2.5f) ? 1.0f : Smoothstep(1.2f, 2.5f, d_c);
                 GLuint center_idx = static_cast<GLuint>(vertices.size());
-                vertices.push_back({ glm::vec3(px_c, h_c_y, pz_c), n_c, glm::vec2(u_c, v_c), center_in ? 1.0f : 0.0f });
+                vertices.push_back({ glm::vec3(px_c, h_c_y, pz_c), n_c, glm::vec2(u_c, v_c), center_in ? cut_c : -cut_c });
 
                 std::vector<GLuint> ring;
                 ring.reserve(6);
@@ -2230,6 +2289,8 @@ void BuildHeightmapAndAddToVirtualScene(
                             int curr_e = k;
                             EmitUpwardTriangle(indices, vertices,
                                                static_cast<GLuint>(ccw[k]), ec[curr_e].v_top_idx, ec[prev_e].v_top_idx);
+                            if (!allow_curb)
+                                emit_vertical_skirt(ec[prev_e], ec[curr_e]);
                         }
                         else
                         {
@@ -2248,6 +2309,8 @@ void BuildHeightmapAndAddToVirtualScene(
                             int curr_e = k;
                             EmitUpwardTriangle(indices, vertices,
                                                static_cast<GLuint>(ccw[k]), ec[curr_e].v_bot_idx, ec[prev_e].v_bot_idx);
+                            if (!allow_curb)
+                                emit_vertical_skirt(ec[curr_e], ec[prev_e]);
                         }
                         else
                         {
