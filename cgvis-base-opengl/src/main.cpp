@@ -17,8 +17,10 @@
 //      - Renderização da taxa de quadros por segundo (FPS).
 // ============================================================================
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
 #include <string>
 
 #include <glad/glad.h>
@@ -31,9 +33,11 @@
 #include "camera.h"
 #include "bus.h"
 #include "lighting.h"
+#include "splash.h"
 
 // Variáveis de controle de execução
 bool g_VsyncEnabled = true; // Sincronização vertical (V-Sync) ativa por padrão
+bool g_SplashActive = true; // Bloqueia comandos de gameplay enquanto a splash screen está ativa
 
 // ----------------------------------------------------------------------------
 // Declarações de Funções Auxiliares de Renderização de Texto (textrendering.cpp)
@@ -114,40 +118,103 @@ int main(int argc, char* argv[])
     printf("GPU: %s, %s, OpenGL %s, GLSL %s\n", vendor, renderer, glversion, glslversion);
 
     // ------------------------------------------------------------------------
-    // 2. Carregamento de Recursos (Shaders, Texturas e Malhas 3D)
+    // 2. Splash Screens e Carregamento Assíncrono (Thread CPU + Upload Fatiado GPU)
     // ------------------------------------------------------------------------
+    SplashScreen splash;
+    splash.Init();
 
-    // Compila e linka vertex e fragment shaders criando o programa de GPU
+    // Compila e linka vertex e fragment shaders na thread principal antes do worker
     LoadShadersFromFiles();
 
-    // Carregamos as imagens de textura utilizadas na cena
-    LoadTextureImage("../../data/red_brick_diff_1k.jpg");       // TextureImage0 (lataria/tijolos)
-    LoadTextureImage("../../data/rocky_terrain_02_diff_1k.jpg"); // TextureImage1 (detalhe do solo)
+    GLint maxTexSize = 8192;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTexSize);
 
-    // Textura de satélite do Campus do Vale (TextureImage2):
-    // Carregada com flip_vertically = false e GL_CLAMP_TO_EDGE para alinhar 1:1 com vale.png (alternada via F10).
-    g_HasSatelliteTexture = LoadTextureImage("../../../data/satelite_2012_low.png", false, GL_CLAMP_TO_EDGE, true);
+    SceneAsyncLoader loader;
+    loader.Start(static_cast<int>(maxTexSize));
 
-    // Carrega os splatmaps multi-material (8 canais), macro_albedo 4K e texturas de detalhe/árvores
-    LoadTerrainTextures();
+    const double kSplash1Duration      = 3.0;
+    const double kFadeDuration         = 0.35;
+    const double kCompleteHoldDuration = 0.25;
+    const float  kMaxBarSpeed          = 1.6f;
 
-    // Gera a malha de terreno do Campus do Vale em escala real (1px = 1.0m, 33.0m a 137.043m, UV 0..1)
-    // descartando as regiões em preto de bruto_2012_mascara.tiff
-    BuildHeightmapAndAddToVirtualScene("../../../data/vale_processed.png", "terrain", 1.0f, 33.0f, 104.043f, 1.0f);
+    // Fase 1: Splash inicial (INF + OpenGL em fundo branco, sem barra) por 3s enquanto carrega em segundo plano
+    const double splash1Start = glfwGetTime();
+    while (!glfwWindowShouldClose(window))
+    {
+        const double elapsed = glfwGetTime() - splash1Start;
+        if (elapsed >= kSplash1Duration || loader.HasError())
+            break;
+
+        float alpha = 1.0f;
+        if (elapsed < kFadeDuration)
+            alpha = static_cast<float>(elapsed / kFadeDuration);
+        else if (elapsed > kSplash1Duration - kFadeDuration)
+            alpha = static_cast<float>(std::max(0.0, (kSplash1Duration - elapsed) / kFadeDuration));
+
+        if (!loader.IsDone())
+            loader.PumpGpuUploadStep();
+
+        splash.Present(window, alpha);
+    }
+
+    // Fase 2: Segunda splash com barra de carregamento centralizada na parte inferior
+    const double splash2Start = glfwGetTime();
+    double lastTime           = splash2Start;
+    float  displayedProgress  = 0.0f;
+    double completeTime       = -1.0;
+
+    while (!glfwWindowShouldClose(window))
+    {
+        const double now = glfwGetTime();
+        const double dt  = std::max(0.0, now - lastTime);
+        lastTime = now;
+
+        if (!loader.IsDone())
+            loader.PumpGpuUploadStep();
+
+        if (loader.HasError())
+        {
+            fprintf(stderr, "ERROR: %s\n", loader.GetError().c_str());
+            loader.CancelAndJoin();
+            splash.Destroy();
+            glfwTerminate();
+            return EXIT_FAILURE;
+        }
+
+        const float targetProgress = loader.GetProgress();
+        if (displayedProgress < targetProgress)
+            displayedProgress = std::min(targetProgress, displayedProgress + kMaxBarSpeed * static_cast<float>(dt));
+
+        float alpha = static_cast<float>(std::min(1.0, (now - splash2Start) / kFadeDuration));
+        if (loader.IsDone() && displayedProgress >= 0.999f)
+        {
+            if (completeTime < 0.0)
+                completeTime = now;
+
+            const double sinceComplete = now - completeTime;
+            if (sinceComplete >= kCompleteHoldDuration + kFadeDuration)
+                break;
+
+            if (sinceComplete > kCompleteHoldDuration)
+            {
+                const float fadeOutAlpha = static_cast<float>(std::max(0.0, 1.0 - (sinceComplete - kCompleteHoldDuration) / kFadeDuration));
+                alpha = std::min(alpha, fadeOutAlpha);
+            }
+        }
+
+        splash.PresentLoading(window, displayedProgress, alpha);
+    }
+
+    if (glfwWindowShouldClose(window))
+    {
+        loader.CancelAndJoin();
+        splash.Destroy();
+        glfwTerminate();
+        return 0;
+    }
+
+    std::unique_ptr<ObjModel> branquinhomodel = loader.TakeBusModel();
     g_Bus.position.y = GetTerrainHeight(g_Bus.position.x, g_Bus.position.z);
-
-    // Carrega o modelo 3D placeholder de árvore e instancia a floresta no terreno
-    BuildTreeForestAndAddToVirtualScene("../../../data/tree.obj", "../../../data/terrain/trees.txt");
-
-    // Carregamos a malha tridimensional complexa do ônibus Mascarello Gran Midi
-    ObjModel branquinhomodel("../../../data/branquinho.obj");
-    ComputeNormals(&branquinhomodel);
-    BuildTrianglesAndAddToVirtualScene(&branquinhomodel);
-
-    // Carregamos o modelo do poste de iluminação (lightpole.obj)
-    ObjModel lightpolemodel("../../../data/lightpole.obj");
-    ComputeNormals(&lightpolemodel);
-    BuildTrianglesAndAddToVirtualScene(&lightpolemodel);
 
     // Registra um poste de luz posicionado no chão ao lado do ônibus com braço voltado para a pista (+90 graus)
     g_Lighting.AddStreetLamp(glm::vec3(-3.2f, 0.0f, -2.0f), 3.14159265f / 2.0f);
@@ -155,9 +222,14 @@ int main(int argc, char* argv[])
     // Inicializamos o subsistema de rasterização de fontes para o HUD
     TextRendering_Init();
 
+    splash.Destroy();
+    g_SplashActive = false;
+
     // ------------------------------------------------------------------------
     // 3. Configuração de Estado Global do OpenGL
     // ------------------------------------------------------------------------
+
+    glDisable(GL_BLEND);
 
     // Habilitamos o teste de profundidade (Z-buffer) para visibilidade correta
     glEnable(GL_DEPTH_TEST);
@@ -170,7 +242,7 @@ int main(int argc, char* argv[])
     // ------------------------------------------------------------------------
     // 4. Loop Principal de Renderização (Game Loop)
     // ------------------------------------------------------------------------
-    double prevTime = 0.0;
+    double prevTime = glfwGetTime();
 
     while (!glfwWindowShouldClose(window))
     {
@@ -209,7 +281,7 @@ int main(int argc, char* argv[])
         glUniformMatrix4fv(g_projection_uniform, 1, GL_FALSE, glm::value_ptr(projection));
         
         // Renderiza ônibus depois de atualizar a câmera
-        g_Bus.Draw(branquinhomodel);
+        g_Bus.Draw(*branquinhomodel);
 
         // Renderiza o terreno multi-material do Campus do Vale
         glm::mat4 model = Matrix_Translate(0.0f, 0.0f, 0.0f);
@@ -283,6 +355,13 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
     Correcao_KeyCallback(key, action, mod);
     // ========================================================================
 
+    // ESC fecha a janela da aplicação a qualquer momento (inclusive durante a splash screen)
+    if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS)
+        glfwSetWindowShouldClose(window, GL_TRUE);
+
+    if (g_SplashActive)
+        return;
+
     // Encaminha teclas J e K para o controle da posição do Sol (hora do dia)
     g_Lighting.OnKey(key, action);
 
@@ -330,10 +409,6 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
         g_Bus.keyW = g_Bus.keyA = g_Bus.keyS = g_Bus.keyD = false;
         g_Camera.ToggleFreeCamera(g_Bus.GetCenterGlobal());
     }
-
-    // ESC fecha a janela da aplicação
-    if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS)
-        glfwSetWindowShouldClose(window, GL_TRUE);
 
     // Tecla O alterna entre Projeção Perspectiva e Projeção Ortográfica (tecla P reservada para Luz Alta)
     if (key == GLFW_KEY_O && action == GLFW_PRESS)

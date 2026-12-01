@@ -5,6 +5,7 @@
 #include <vector>
 #include <map>
 #include <stack>
+#include <memory>
 
 #include <glad/glad.h>
 #include <glm/mat4x4.hpp>
@@ -104,5 +105,27 @@ extern GLuint g_NumLoadedTextures;
 extern bool   g_HasSatelliteTexture;
 extern bool   g_SatelliteTerrainMode;
 extern bool   g_HasTerrainSplatmaps;
+
+// Carregamento assíncrono em duas fases (CPU em thread secundária + upload fatiado na GPU)
+class SceneAsyncLoader
+{
+public:
+    SceneAsyncLoader();
+    ~SceneAsyncLoader();
+
+    void Start(int max_tex_size);
+    bool PumpGpuUploadStep();
+    void CancelAndJoin();
+
+    float GetProgress() const;
+    bool IsDone() const;
+    bool HasError() const;
+    const std::string& GetError() const;
+    std::unique_ptr<ObjModel> TakeBusModel();
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> m_Impl;
+};
 
 #endif // _SCENE_H

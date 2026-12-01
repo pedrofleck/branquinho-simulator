@@ -111,3 +111,15 @@ PROMPT: Corrija a sobreposição de grama sobre o asfalto em pontos de terreno b
 
 PROMPT: Salve a etapa atual no Git e corrija os artefatos de vazamento no terreno que surgiram em junções sem meio-fio (como nas transições entre asfalto escuro e concreto secundário).
 
+---
+
+# Splash screen escalável com logos INF e OpenGL
+
+PROMPT: Implemente uma splash screen 2D em OpenGL com fundo branco e layout responsivo à resolução da janela (preservando a razão de aspecto), exibindo os logotipos do INF/UFRGS (rasterizado em alta resolução a partir do SVG em `temp/`) e do OpenGL lado a lado no centro, acompanhados abaixo pelo texto `"INF01047 - Computação Gráfica e Visualização I"`.
+
+---
+
+# Carregamento assíncrono em background com duas splash screens
+
+PROMPT: Refatore o carregamento inicial da cena para execução assíncrona em duas fases (decodificação de texturas, heightmap, meio-fio e malhas `.obj` em thread secundária, seguida de upload fatiado por frame para a GPU na thread principal sem race conditions). Exiba inicialmente a splash screen institucional sem barra de progresso por 3 segundos enquanto os recursos carregam em segundo plano e, em seguida, faça a transição para uma segunda splash screen com barra de carregamento centralizada na parte inferior animada por $\Delta t$.
+

@@ -33,6 +33,8 @@
 #include <unordered_set>
 #include <cstdint>
 #include <queue>
+#include <atomic>
+#include <thread>
 
 #include <stb_image.h>
 #include <glm/gtc/type_ptr.hpp>
@@ -246,20 +248,25 @@ void ComputeNormals(ObjModel* model)
     }
 }
 
-void BuildTrianglesAndAddToVirtualScene(ObjModel* model)
+struct PreparedObjMesh
 {
-    GLuint vertex_array_object_id;
-    glGenVertexArrays(1, &vertex_array_object_id);
-    glBindVertexArray(vertex_array_object_id);
+    std::vector<GLuint>      indices;
+    std::vector<float>       model_coefficients;
+    std::vector<float>       normal_coefficients;
+    std::vector<float>       texture_coefficients;
+    std::vector<SceneObject> objects;
+    bool                     valid = false;
+};
 
-    std::vector<GLuint> indices;
-    std::vector<float>  model_coefficients;
-    std::vector<float>  normal_coefficients;
-    std::vector<float>  texture_coefficients;
+static PreparedObjMesh PrepareObjMeshCPU(ObjModel* model)
+{
+    PreparedObjMesh mesh;
+    if (!model)
+        return mesh;
 
     for (size_t shape = 0; shape < model->shapes.size(); ++shape)
     {
-        size_t first_index = indices.size();
+        size_t first_index = mesh.indices.size();
         size_t num_triangles = model->shapes[shape].mesh.num_face_vertices.size();
 
         const float minval = std::numeric_limits<float>::lowest();
@@ -276,16 +283,16 @@ void BuildTrianglesAndAddToVirtualScene(ObjModel* model)
             {
                 tinyobj::index_t idx = model->shapes[shape].mesh.indices[3 * triangle + vertex];
 
-                indices.push_back(first_index + 3 * triangle + vertex);
+                mesh.indices.push_back(static_cast<GLuint>(first_index + 3 * triangle + vertex));
 
                 const float vx = model->attrib.vertices[3 * idx.vertex_index + 0];
                 const float vy = model->attrib.vertices[3 * idx.vertex_index + 1];
                 const float vz = model->attrib.vertices[3 * idx.vertex_index + 2];
 
-                model_coefficients.push_back(vx);
-                model_coefficients.push_back(vy);
-                model_coefficients.push_back(vz);
-                model_coefficients.push_back(1.0f);
+                mesh.model_coefficients.push_back(vx);
+                mesh.model_coefficients.push_back(vy);
+                mesh.model_coefficients.push_back(vz);
+                mesh.model_coefficients.push_back(1.0f);
 
                 bbox_min.x = std::min(bbox_min.x, vx);
                 bbox_min.y = std::min(bbox_min.y, vy);
@@ -299,55 +306,74 @@ void BuildTrianglesAndAddToVirtualScene(ObjModel* model)
                     const float nx = model->attrib.normals[3 * idx.normal_index + 0];
                     const float ny = model->attrib.normals[3 * idx.normal_index + 1];
                     const float nz = model->attrib.normals[3 * idx.normal_index + 2];
-                    normal_coefficients.push_back(nx);
-                    normal_coefficients.push_back(ny);
-                    normal_coefficients.push_back(nz);
-                    normal_coefficients.push_back(0.0f);
+                    mesh.normal_coefficients.push_back(nx);
+                    mesh.normal_coefficients.push_back(ny);
+                    mesh.normal_coefficients.push_back(nz);
+                    mesh.normal_coefficients.push_back(0.0f);
                 }
 
                 if (idx.texcoord_index != -1)
                 {
                     const float u = model->attrib.texcoords[2 * idx.texcoord_index + 0];
                     const float v = model->attrib.texcoords[2 * idx.texcoord_index + 1];
-                    texture_coefficients.push_back(u);
-                    texture_coefficients.push_back(v);
+                    mesh.texture_coefficients.push_back(u);
+                    mesh.texture_coefficients.push_back(v);
                 }
             }
         }
 
-        size_t last_index = indices.size() - 1;
+        size_t last_index = mesh.indices.size() - 1;
 
         SceneObject theobject;
-        theobject.name           = model->shapes[shape].name;
-        theobject.first_index    = first_index;
-        theobject.num_indices    = last_index - first_index + 1;
-        theobject.rendering_mode = GL_TRIANGLES;
+        theobject.name                   = model->shapes[shape].name;
+        theobject.first_index            = first_index;
+        theobject.num_indices            = last_index - first_index + 1;
+        theobject.rendering_mode         = GL_TRIANGLES;
+        theobject.vertex_array_object_id = 0;
+        theobject.bbox_min               = bbox_min;
+        theobject.bbox_max               = bbox_max;
+
+        mesh.objects.push_back(theobject);
+    }
+
+    mesh.valid = true;
+    return mesh;
+}
+
+static void UploadObjMeshGPU(const PreparedObjMesh& mesh)
+{
+    if (!mesh.valid)
+        return;
+
+    GLuint vertex_array_object_id;
+    glGenVertexArrays(1, &vertex_array_object_id);
+    glBindVertexArray(vertex_array_object_id);
+
+    for (size_t i = 0; i < mesh.objects.size(); ++i)
+    {
+        SceneObject theobject = mesh.objects[i];
         theobject.vertex_array_object_id = vertex_array_object_id;
-
-        theobject.bbox_min = bbox_min;
-        theobject.bbox_max = bbox_max;
-
-        g_VirtualScene[model->shapes[shape].name] = theobject;
+        g_VirtualScene[theobject.name] = theobject;
     }
 
     GLuint VBO_model_coefficients_id;
     glGenBuffers(1, &VBO_model_coefficients_id);
     glBindBuffer(GL_ARRAY_BUFFER, VBO_model_coefficients_id);
-    glBufferData(GL_ARRAY_BUFFER, model_coefficients.size() * sizeof(float), NULL, GL_STATIC_DRAW);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, model_coefficients.size() * sizeof(float), model_coefficients.data());
+    glBufferData(GL_ARRAY_BUFFER, mesh.model_coefficients.size() * sizeof(float), NULL, GL_STATIC_DRAW);
+    glBufferSubData(GL_ARRAY_BUFFER, 0, mesh.model_coefficients.size() * sizeof(float), mesh.model_coefficients.data());
     GLuint location = 0;
     GLint  number_of_dimensions = 4;
     glVertexAttribPointer(location, number_of_dimensions, GL_FLOAT, GL_FALSE, 0, 0);
     glEnableVertexAttribArray(location);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 
-    if (!normal_coefficients.empty())
+    if (!mesh.normal_coefficients.empty())
     {
         GLuint VBO_normal_coefficients_id;
         glGenBuffers(1, &VBO_normal_coefficients_id);
         glBindBuffer(GL_ARRAY_BUFFER, VBO_normal_coefficients_id);
-        glBufferData(GL_ARRAY_BUFFER, normal_coefficients.size() * sizeof(float), NULL, GL_STATIC_DRAW);
-        glBufferSubData(GL_ARRAY_BUFFER, 0, normal_coefficients.size() * sizeof(float), normal_coefficients.data());
+        glBufferData(GL_ARRAY_BUFFER, mesh.normal_coefficients.size() * sizeof(float), NULL, GL_STATIC_DRAW);
+        glBufferSubData(GL_ARRAY_BUFFER, 0, mesh.normal_coefficients.size() * sizeof(float), mesh.normal_coefficients.data());
         location = 1;
         number_of_dimensions = 4;
         glVertexAttribPointer(location, number_of_dimensions, GL_FLOAT, GL_FALSE, 0, 0);
@@ -355,13 +381,13 @@ void BuildTrianglesAndAddToVirtualScene(ObjModel* model)
         glBindBuffer(GL_ARRAY_BUFFER, 0);
     }
 
-    if (!texture_coefficients.empty())
+    if (!mesh.texture_coefficients.empty())
     {
         GLuint VBO_texture_coefficients_id;
         glGenBuffers(1, &VBO_texture_coefficients_id);
         glBindBuffer(GL_ARRAY_BUFFER, VBO_texture_coefficients_id);
-        glBufferData(GL_ARRAY_BUFFER, texture_coefficients.size() * sizeof(float), NULL, GL_STATIC_DRAW);
-        glBufferSubData(GL_ARRAY_BUFFER, 0, texture_coefficients.size() * sizeof(float), texture_coefficients.data());
+        glBufferData(GL_ARRAY_BUFFER, mesh.texture_coefficients.size() * sizeof(float), NULL, GL_STATIC_DRAW);
+        glBufferSubData(GL_ARRAY_BUFFER, 0, mesh.texture_coefficients.size() * sizeof(float), mesh.texture_coefficients.data());
         location = 2;
         number_of_dimensions = 2;
         glVertexAttribPointer(location, number_of_dimensions, GL_FLOAT, GL_FALSE, 0, 0);
@@ -372,10 +398,16 @@ void BuildTrianglesAndAddToVirtualScene(ObjModel* model)
     GLuint indices_id;
     glGenBuffers(1, &indices_id);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indices_id);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(GLuint), NULL, GL_STATIC_DRAW);
-    glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, 0, indices.size() * sizeof(GLuint), indices.data());
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, mesh.indices.size() * sizeof(GLuint), NULL, GL_STATIC_DRAW);
+    glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, 0, mesh.indices.size() * sizeof(GLuint), mesh.indices.data());
 
     glBindVertexArray(0);
+}
+
+void BuildTrianglesAndAddToVirtualScene(ObjModel* model)
+{
+    PreparedObjMesh mesh = PrepareObjMeshCPU(model);
+    UploadObjMeshGPU(mesh);
 }
 
 void DrawVirtualObject(const char* object_name)
@@ -1094,7 +1126,17 @@ static void AddCurbQuadSmooth(
     }
 }
 
-static void BuildRoadCurbsMesh(
+struct PreparedCurbMesh
+{
+    std::vector<TerrainVertex> curb_verts;
+    std::vector<GLuint>        curb_indices;
+    glm::vec3                  bbox_min = glm::vec3(0.0f);
+    glm::vec3                  bbox_max = glm::vec3(0.0f);
+    size_t                     chain_count = 0;
+    bool                       valid = false;
+};
+
+static PreparedCurbMesh PrepareRoadCurbsMeshCPU(
     const std::vector<CurbChain>& chains,
     const std::vector<float>&     h_road_extrap,
     const std::vector<float>&     recess_factor,
@@ -1103,11 +1145,12 @@ static void BuildRoadCurbsMesh(
     float                         grid_spacing
 )
 {
+    PreparedCurbMesh result;
     if (chains.empty())
-        return;
+        return result;
 
-    std::vector<TerrainVertex> curb_verts;
-    std::vector<GLuint>        curb_indices;
+    std::vector<TerrainVertex>& curb_verts = result.curb_verts;
+    std::vector<GLuint>&        curb_indices = result.curb_indices;
     glm::vec3 bbox_min(std::numeric_limits<float>::max());
     glm::vec3 bbox_max(std::numeric_limits<float>::lowest());
 
@@ -1354,6 +1397,18 @@ static void BuildRoadCurbsMesh(
     }
 
     if (curb_indices.empty())
+        return result;
+
+    result.bbox_min    = bbox_min;
+    result.bbox_max    = bbox_max;
+    result.chain_count = chains.size();
+    result.valid       = true;
+    return result;
+}
+
+static void UploadRoadCurbsMeshGPU(const PreparedCurbMesh& mesh)
+{
+    if (!mesh.valid || mesh.curb_indices.empty())
         return;
 
     GLuint vao = 0, vbo = 0, ebo = 0;
@@ -1362,7 +1417,7 @@ static void BuildRoadCurbsMesh(
 
     glGenBuffers(1, &vbo);
     glBindBuffer(GL_ARRAY_BUFFER, vbo);
-    glBufferData(GL_ARRAY_BUFFER, curb_verts.size() * sizeof(TerrainVertex), curb_verts.data(), GL_STATIC_DRAW);
+    glBufferData(GL_ARRAY_BUFFER, mesh.curb_verts.size() * sizeof(TerrainVertex), mesh.curb_verts.data(), GL_STATIC_DRAW);
 
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(TerrainVertex), (void*)offsetof(TerrainVertex, position));
     glEnableVertexAttribArray(0);
@@ -1375,7 +1430,7 @@ static void BuildRoadCurbsMesh(
 
     glGenBuffers(1, &ebo);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, curb_indices.size() * sizeof(GLuint), curb_indices.data(), GL_STATIC_DRAW);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, mesh.curb_indices.size() * sizeof(GLuint), mesh.curb_indices.data(), GL_STATIC_DRAW);
 
     glBindVertexArray(0);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -1383,15 +1438,15 @@ static void BuildRoadCurbsMesh(
     SceneObject curb_obj;
     curb_obj.name                   = "road_curb";
     curb_obj.first_index            = 0;
-    curb_obj.num_indices            = curb_indices.size();
+    curb_obj.num_indices            = mesh.curb_indices.size();
     curb_obj.rendering_mode         = GL_TRIANGLES;
     curb_obj.vertex_array_object_id = vao;
-    curb_obj.bbox_min               = bbox_min;
-    curb_obj.bbox_max               = bbox_max;
+    curb_obj.bbox_min               = mesh.bbox_min;
+    curb_obj.bbox_max               = mesh.bbox_max;
     g_VirtualScene["road_curb"]     = curb_obj;
 
     printf("Malha 3D do meio-fio construida: %zu linhas, %zu triangulos (sobre a borda do asfalto, topo liso).\n",
-           chains.size(), curb_indices.size() / 3);
+           mesh.chain_count, mesh.curb_indices.size() / 3);
 }
 
 void DrawRoadCurbs()
@@ -1419,16 +1474,34 @@ void DrawRoadCurbs()
 //   - Suaviza asfalto + meio-fio liso sobre a borda e nivela entorno plano;
 //   - Split exato nos quads de borda do asfalto (rebaixado -10 cm).
 // ----------------------------------------------------------------------------
-void BuildHeightmapAndAddToVirtualScene(
-    const char* filename,
-    const char* object_name,
-    float       grid_spacing,
-    float       min_altitude,
-    float       delta_h,
-    float       uv_tile,
-    const char* mask_filename
+struct PreparedHeightmapData
+{
+    std::string                object_name;
+    std::vector<TerrainVertex> vertices;
+    std::vector<GLuint>        indices;
+    glm::vec3                  bbox_min = glm::vec3(0.0f);
+    glm::vec3                  bbox_max = glm::vec3(0.0f);
+    PreparedCurbMesh           curbs;
+    bool                       valid = false;
+};
+
+static PreparedHeightmapData PrepareHeightmapCPU(
+    const char*         filename,
+    const char*         object_name,
+    float               grid_spacing,
+    float               min_altitude,
+    float               delta_h,
+    float               uv_tile,
+    const char*         mask_filename,
+    std::atomic<float>* progress_out = nullptr,
+    float               p_start      = 0.0f,
+    float               p_end        = 0.0f,
+    std::string*        error_out    = nullptr
 )
 {
+    PreparedHeightmapData result;
+    result.object_name = object_name ? object_name : "terrain";
+
     printf("Carregando heightmap 16-bit \"%s\"... ", filename);
 
     // Garante que não haja inversão vertical ao carregar o heightmap (X cresce p/ Leste, Z cresce p/ Sul)
@@ -1444,6 +1517,11 @@ void BuildHeightmapAndAddToVirtualScene(
         raw_pixels = stbi_load_16(fallback, &width, &height, &channels, 1);
         if (raw_pixels == NULL)
         {
+            if (error_out)
+            {
+                *error_out = std::string("Nao foi possivel abrir o heightmap 16-bit \"") + filename + "\".";
+                return result;
+            }
             fprintf(stderr, "ERROR: Nao foi possivel abrir o heightmap 16-bit \"%s\".\n", filename);
             std::exit(EXIT_FAILURE);
         }
@@ -2030,10 +2108,14 @@ void BuildHeightmapAndAddToVirtualScene(
     for (size_t i = 0; i < num_vertices; ++i)
         g_TerrainHeights[i] = in_asph[i] ? (g_TerrainHeightsBase[i] - kCurbHeight * g_TerrainRecessFactor[i]) : g_TerrainHeightsBase[i];
 
+    if (progress_out)
+        progress_out->store(p_start + (p_end - p_start) * 0.45f);
+
     // 2. Normais separadas (pista suave de h_road_extrap; entorno de h_base) e vértices do grid
     std::vector<glm::vec3> normals_in(num_vertices);
     std::vector<glm::vec3> normals_out(num_vertices);
-    std::vector<TerrainVertex> vertices(num_vertices);
+    std::vector<TerrainVertex>& vertices = result.vertices;
+    vertices.resize(num_vertices);
 
     const float minval = std::numeric_limits<float>::lowest();
     const float maxval = std::numeric_limits<float>::max();
@@ -2328,6 +2410,23 @@ void BuildHeightmapAndAddToVirtualScene(
 
     printf("Malha do terreno construida: %zu triangulos ativos.\n", indices.size() / 3);
 
+    result.indices  = std::move(indices);
+    result.bbox_min = bbox_min;
+    result.bbox_max = bbox_max;
+    result.curbs    = PrepareRoadCurbsMeshCPU(chains, h_road_extrap, g_TerrainRecessFactor, width, height, grid_spacing);
+    result.valid    = true;
+
+    if (progress_out)
+        progress_out->store(p_end);
+
+    return result;
+}
+
+static void UploadHeightmapGPU(const PreparedHeightmapData& data)
+{
+    if (!data.valid)
+        return;
+
     // 4. Configura VAO, VBO único intercalado e EBO na GPU
     GLuint vertex_array_object_id;
     glGenVertexArrays(1, &vertex_array_object_id);
@@ -2336,7 +2435,7 @@ void BuildHeightmapAndAddToVirtualScene(
     GLuint vbo_id;
     glGenBuffers(1, &vbo_id);
     glBindBuffer(GL_ARRAY_BUFFER, vbo_id);
-    glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(TerrainVertex), vertices.data(), GL_STATIC_DRAW);
+    glBufferData(GL_ARRAY_BUFFER, data.vertices.size() * sizeof(TerrainVertex), data.vertices.data(), GL_STATIC_DRAW);
 
     // Atributo 0: Posição (vec3 -> expandido pela GPU para vec4 com w = 1.0)
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(TerrainVertex), (void*)offsetof(TerrainVertex, position));
@@ -2357,24 +2456,39 @@ void BuildHeightmapAndAddToVirtualScene(
     GLuint ebo_id;
     glGenBuffers(1, &ebo_id);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo_id);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(GLuint), indices.data(), GL_STATIC_DRAW);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, data.indices.size() * sizeof(GLuint), data.indices.data(), GL_STATIC_DRAW);
 
     glBindVertexArray(0);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 
     SceneObject theobject;
-    theobject.name                   = object_name;
+    theobject.name                   = data.object_name;
     theobject.first_index            = 0;
-    theobject.num_indices            = indices.size();
+    theobject.num_indices            = data.indices.size();
     theobject.rendering_mode         = GL_TRIANGLES;
     theobject.vertex_array_object_id = vertex_array_object_id;
-    theobject.bbox_min               = bbox_min;
-    theobject.bbox_max               = bbox_max;
+    theobject.bbox_min               = data.bbox_min;
+    theobject.bbox_max               = data.bbox_max;
 
-    g_VirtualScene[object_name] = theobject;
+    g_VirtualScene[data.object_name] = theobject;
 
-    // 5. Constrói a geometria 3D real do meio-fio sobre a borda interna do asfalto escuro
-    BuildRoadCurbsMesh(chains, h_road_extrap, g_TerrainRecessFactor, width, height, grid_spacing);
+    // 5. Envia para a GPU a geometria 3D real do meio-fio sobre a borda interna do asfalto escuro
+    UploadRoadCurbsMeshGPU(data.curbs);
+}
+
+void BuildHeightmapAndAddToVirtualScene(
+    const char* filename,
+    const char* object_name,
+    float       grid_spacing,
+    float       min_altitude,
+    float       delta_h,
+    float       uv_tile,
+    const char* mask_filename
+)
+{
+    PreparedHeightmapData data = PrepareHeightmapCPU(
+        filename, object_name, grid_spacing, min_altitude, delta_h, uv_tile, mask_filename);
+    UploadHeightmapGPU(data);
 }
 
 // ----------------------------------------------------------------------------
@@ -2387,21 +2501,35 @@ void BuildHeightmapAndAddToVirtualScene(
 // batches estáticos (`trees_trunk_batch` e `trees_canopy_batch`) para
 // renderizar milhares de árvores em apenas 2 draw calls!
 // ----------------------------------------------------------------------------
-void BuildTreeForestAndAddToVirtualScene(
+struct PreparedTreeForestData
+{
+    PreparedObjMesh            tree_obj_mesh;
+    std::vector<TerrainVertex> batch_vertices;
+    std::vector<GLuint>        batch_indices;
+    SceneObject                trunk_obj;
+    SceneObject                canopy_obj;
+    bool                       use_batched_mesh = false;
+    bool                       loaded           = false;
+    size_t                     instance_count   = 0;
+};
+
+static PreparedTreeForestData PrepareTreeForestCPU(
     const char* obj_filename,
     const char* instances_filename
 )
 {
+    PreparedTreeForestData result;
+
     std::ifstream inst_file(instances_filename);
     if (!inst_file.is_open())
     {
         printf("Aviso: Lista de arvores \"%s\" nao encontrada.\n", instances_filename);
-        return;
+        return result;
     }
 
     ObjModel treemodel(obj_filename);
     ComputeNormals(&treemodel);
-    BuildTrianglesAndAddToVirtualScene(&treemodel);
+    result.tree_obj_mesh = PrepareObjMeshCPU(&treemodel);
 
     g_TreeTrunkShapes.clear();
     g_TreeCanopyShapes.clear();
@@ -2442,19 +2570,21 @@ void BuildTreeForestAndAddToVirtualScene(
     }
 
     if (g_TreeInstances.empty())
-        return;
+        return result;
+
+    result.instance_count = g_TreeInstances.size();
 
     // Se o modelo de árvore for low-poly, consolida todas as instâncias em 2 VBOs estáticos
     if (total_triangles_per_tree <= 600)
     {
-        g_TreeUseBatchedMesh = true;
+        result.use_batched_mesh = true;
 
-        std::vector<TerrainVertex> batch_vertices;
-        std::vector<GLuint>        batch_indices;
+        std::vector<TerrainVertex>& batch_vertices = result.batch_vertices;
+        std::vector<GLuint>&        batch_indices  = result.batch_indices;
         batch_vertices.reserve(g_TreeInstances.size() * total_triangles_per_tree * 3);
         batch_indices.reserve(g_TreeInstances.size() * total_triangles_per_tree * 3);
 
-        auto append_part_batch = [&](const std::vector<std::string>& shape_names, const char* batch_obj_name)
+        auto append_part_batch = [&](const std::vector<std::string>& shape_names, const char* batch_obj_name) -> SceneObject
         {
             size_t first_idx = batch_indices.size();
             glm::vec3 bbox_min(std::numeric_limits<float>::max());
@@ -2532,17 +2662,41 @@ void BuildTreeForestAndAddToVirtualScene(
             }
 
             SceneObject batch_obj;
-            batch_obj.name           = batch_obj_name;
-            batch_obj.first_index    = first_idx;
-            batch_obj.num_indices    = batch_indices.size() - first_idx;
-            batch_obj.rendering_mode = GL_TRIANGLES;
-            batch_obj.bbox_min       = bbox_min;
-            batch_obj.bbox_max       = bbox_max;
-            g_VirtualScene[batch_obj_name] = batch_obj;
+            batch_obj.name                   = batch_obj_name;
+            batch_obj.first_index            = first_idx;
+            batch_obj.num_indices            = batch_indices.size() - first_idx;
+            batch_obj.rendering_mode         = GL_TRIANGLES;
+            batch_obj.vertex_array_object_id = 0;
+            batch_obj.bbox_min               = bbox_min;
+            batch_obj.bbox_max               = bbox_max;
+            return batch_obj;
         };
 
-        append_part_batch(g_TreeTrunkShapes,  "trees_trunk_batch");
-        append_part_batch(g_TreeCanopyShapes, "trees_canopy_batch");
+        result.trunk_obj  = append_part_batch(g_TreeTrunkShapes,  "trees_trunk_batch");
+        result.canopy_obj = append_part_batch(g_TreeCanopyShapes, "trees_canopy_batch");
+    }
+    else
+    {
+        result.use_batched_mesh = false;
+    }
+
+    result.loaded = true;
+    return result;
+}
+
+static void UploadTreeForestGPU(const PreparedTreeForestData& data)
+{
+    if (!data.loaded)
+        return;
+
+    UploadObjMeshGPU(data.tree_obj_mesh);
+
+    g_TreeUseBatchedMesh = data.use_batched_mesh;
+
+    if (data.use_batched_mesh)
+    {
+        g_VirtualScene["trees_trunk_batch"]  = data.trunk_obj;
+        g_VirtualScene["trees_canopy_batch"] = data.canopy_obj;
 
         GLuint vao_id, vbo_id, ebo_id;
         glGenVertexArrays(1, &vao_id);
@@ -2550,7 +2704,7 @@ void BuildTreeForestAndAddToVirtualScene(
 
         glGenBuffers(1, &vbo_id);
         glBindBuffer(GL_ARRAY_BUFFER, vbo_id);
-        glBufferData(GL_ARRAY_BUFFER, batch_vertices.size() * sizeof(TerrainVertex), batch_vertices.data(), GL_STATIC_DRAW);
+        glBufferData(GL_ARRAY_BUFFER, data.batch_vertices.size() * sizeof(TerrainVertex), data.batch_vertices.data(), GL_STATIC_DRAW);
 
         glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(TerrainVertex), (void*)offsetof(TerrainVertex, position));
         glEnableVertexAttribArray(0);
@@ -2561,7 +2715,7 @@ void BuildTreeForestAndAddToVirtualScene(
 
         glGenBuffers(1, &ebo_id);
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo_id);
-        glBufferData(GL_ELEMENT_ARRAY_BUFFER, batch_indices.size() * sizeof(GLuint), batch_indices.data(), GL_STATIC_DRAW);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, data.batch_indices.size() * sizeof(GLuint), data.batch_indices.data(), GL_STATIC_DRAW);
 
         glBindVertexArray(0);
         glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -2569,13 +2723,18 @@ void BuildTreeForestAndAddToVirtualScene(
         g_VirtualScene["trees_trunk_batch"].vertex_array_object_id  = vao_id;
         g_VirtualScene["trees_canopy_batch"].vertex_array_object_id = vao_id;
     }
-    else
-    {
-        g_TreeUseBatchedMesh = false;
-    }
 
     g_TreeLoaded = true;
-    printf("Floresta 3D carregada: %zu arvores posicionadas no terreno.\n", g_TreeInstances.size());
+    printf("Floresta 3D carregada: %zu arvores posicionadas no terreno.\n", data.instance_count);
+}
+
+void BuildTreeForestAndAddToVirtualScene(
+    const char* obj_filename,
+    const char* instances_filename
+)
+{
+    PreparedTreeForestData data = PrepareTreeForestCPU(obj_filename, instances_filename);
+    UploadTreeForestGPU(data);
 }
 
 void DrawTreeForest()
@@ -2630,36 +2789,62 @@ static std::vector<unsigned char> ResampleRGBNearest(const unsigned char* src, i
     return dst;
 }
 
-bool LoadTextureImage(const char* filename, bool flip_vertically, GLint wrap_mode, bool optional)
+struct PreparedTexture2D
 {
-    printf("Carregando imagem \"%s\"... ", filename);
+    int                        width     = 0;
+    int                        height    = 0;
+    GLint                      wrap_mode = GL_REPEAT;
+    bool                       is_rgba   = false;
+    bool                       valid     = false;
+    std::vector<unsigned char> pixels;
+};
+
+static PreparedTexture2D PrepareTexture2DCPU(
+    const char*  filename,
+    bool         flip_vertically,
+    GLint        wrap_mode,
+    bool         optional,
+    bool         is_rgba,
+    int          max_tex_size,
+    std::string* error_out = nullptr
+)
+{
+    PreparedTexture2D tex;
+    tex.wrap_mode = wrap_mode;
+    tex.is_rgba   = is_rgba;
+
+    if (is_rgba)
+        printf("Carregando mapa RGBA \"%s\"... ", filename);
+    else
+        printf("Carregando imagem \"%s\"... ", filename);
 
     stbi_set_flip_vertically_on_load(flip_vertically);
-    int width;
-    int height;
-    int channels;
-    unsigned char *data = stbi_load(filename, &width, &height, &channels, 3);
+    int width = 0, height = 0, channels = 0;
+    const int desired_channels = is_rgba ? 4 : 3;
+    unsigned char* data = stbi_load(filename, &width, &height, &channels, desired_channels);
 
     if (data == NULL)
     {
         if (optional)
         {
-            printf("NAO ENCONTRADA (opcional).\n");
-            return false;
+            printf(is_rgba ? "NAO ENCONTRADO (opcional).\n" : "NAO ENCONTRADA (opcional).\n");
+            return tex;
         }
-        fprintf(stderr, "ERROR: Cannot open image file \"%s\".\n", filename);
+        if (error_out)
+        {
+            *error_out = std::string(is_rgba ? "Cannot open RGBA file \"" : "Cannot open image file \"") + filename + "\".";
+            return tex;
+        }
+        fprintf(stderr, "ERROR: Cannot open %s \"%s\".\n", is_rgba ? "RGBA file" : "image file", filename);
         std::exit(EXIT_FAILURE);
     }
 
-    printf("OK (%dx%d).\n", width, height);
+    if (is_rgba)
+        printf("OK (%dx%d, 4 canais RGBA).\n", width, height);
+    else
+        printf("OK (%dx%d).\n", width, height);
 
-    GLint max_tex_size = 8192;
-    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_tex_size);
-
-    std::vector<unsigned char> resized_buffer;
-    const unsigned char* upload_data = data;
-
-    if (width > max_tex_size || height > max_tex_size)
+    if (!is_rgba && max_tex_size > 0 && (width > max_tex_size || height > max_tex_size))
     {
         float scale = (float)max_tex_size / (float)std::max(width, height);
         int new_w   = std::max(1, (int)std::floor((float)width  * scale));
@@ -2668,19 +2853,35 @@ bool LoadTextureImage(const char* filename, bool flip_vertically, GLint wrap_mod
         printf("  -> Redimensionando textura gigante (%dx%d) para caber no limite da GPU (%dx%d)...\n",
                width, height, new_w, new_h);
 
-        resized_buffer = ResampleRGBNearest(data, width, height, new_w, new_h);
-        width       = new_w;
-        height      = new_h;
-        upload_data = resized_buffer.data();
+        tex.pixels = ResampleRGBNearest(data, width, height, new_w, new_h);
+        tex.width  = new_w;
+        tex.height = new_h;
     }
+    else
+    {
+        const size_t byte_count = static_cast<size_t>(width) * static_cast<size_t>(height) * static_cast<size_t>(desired_channels);
+        tex.pixels.assign(data, data + byte_count);
+        tex.width  = width;
+        tex.height = height;
+    }
+
+    stbi_image_free(data);
+    tex.valid = true;
+    return tex;
+}
+
+static bool UploadTexture2DGPU(const PreparedTexture2D& tex)
+{
+    if (!tex.valid)
+        return false;
 
     GLuint texture_id;
     GLuint sampler_id;
     glGenTextures(1, &texture_id);
     glGenSamplers(1, &sampler_id);
 
-    glSamplerParameteri(sampler_id, GL_TEXTURE_WRAP_S, wrap_mode);
-    glSamplerParameteri(sampler_id, GL_TEXTURE_WRAP_T, wrap_mode);
+    glSamplerParameteri(sampler_id, GL_TEXTURE_WRAP_S, tex.wrap_mode);
+    glSamplerParameteri(sampler_id, GL_TEXTURE_WRAP_T, tex.wrap_mode);
     glSamplerParameteri(sampler_id, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glSamplerParameteri(sampler_id, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 
@@ -2692,14 +2893,23 @@ bool LoadTextureImage(const char* filename, bool flip_vertically, GLint wrap_mod
     GLuint textureunit = g_NumLoadedTextures;
     glActiveTexture(GL_TEXTURE0 + textureunit);
     glBindTexture(GL_TEXTURE_2D, texture_id);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_SRGB8, width, height, 0, GL_RGB, GL_UNSIGNED_BYTE, upload_data);
+    if (tex.is_rgba)
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, tex.width, tex.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, tex.pixels.data());
+    else
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_SRGB8, tex.width, tex.height, 0, GL_RGB, GL_UNSIGNED_BYTE, tex.pixels.data());
     glGenerateMipmap(GL_TEXTURE_2D);
     glBindSampler(textureunit, sampler_id);
 
-    stbi_image_free(data);
-
     g_NumLoadedTextures += 1;
     return true;
+}
+
+bool LoadTextureImage(const char* filename, bool flip_vertically, GLint wrap_mode, bool optional)
+{
+    GLint max_tex_size = 8192;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_tex_size);
+    PreparedTexture2D tex = PrepareTexture2DCPU(filename, flip_vertically, wrap_mode, optional, false, max_tex_size);
+    return UploadTexture2DGPU(tex);
 }
 
 // ----------------------------------------------------------------------------
@@ -2709,65 +2919,32 @@ bool LoadTextureImage(const char* filename, bool flip_vertically, GLint wrap_mod
 // ----------------------------------------------------------------------------
 bool LoadTextureImageRGBA(const char* filename, bool flip_vertically, GLint wrap_mode, bool optional)
 {
-    printf("Carregando mapa RGBA \"%s\"... ", filename);
-
-    stbi_set_flip_vertically_on_load(flip_vertically);
-    int width = 0, height = 0, channels = 0;
-    unsigned char* data = stbi_load(filename, &width, &height, &channels, 4);
-
-    if (data == NULL)
-    {
-        if (optional)
-        {
-            printf("NAO ENCONTRADO (opcional).\n");
-            return false;
-        }
-        fprintf(stderr, "ERROR: Cannot open RGBA file \"%s\".\n", filename);
-        std::exit(EXIT_FAILURE);
-    }
-
-    printf("OK (%dx%d, 4 canais RGBA).\n", width, height);
-
-    GLuint texture_id;
-    GLuint sampler_id;
-    glGenTextures(1, &texture_id);
-    glGenSamplers(1, &sampler_id);
-
-    glSamplerParameteri(sampler_id, GL_TEXTURE_WRAP_S, wrap_mode);
-    glSamplerParameteri(sampler_id, GL_TEXTURE_WRAP_T, wrap_mode);
-    glSamplerParameteri(sampler_id, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glSamplerParameteri(sampler_id, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-    glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
-    glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
-
-    GLuint textureunit = g_NumLoadedTextures;
-    glActiveTexture(GL_TEXTURE0 + textureunit);
-    glBindTexture(GL_TEXTURE_2D, texture_id);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
-    glGenerateMipmap(GL_TEXTURE_2D);
-    glBindSampler(textureunit, sampler_id);
-
-    stbi_image_free(data);
-
-    g_NumLoadedTextures += 1;
-    return true;
+    PreparedTexture2D tex = PrepareTexture2DCPU(filename, flip_vertically, wrap_mode, optional, true, 0);
+    return UploadTexture2DGPU(tex);
 }
 
-// ----------------------------------------------------------------------------
-// LoadTextureArray()
-// Carrega N imagens RGB (sRGB) como camadas de um único GL_TEXTURE_2D_ARRAY,
-// garantindo o mesmo tamanho de camada via reamostragem quando necessário.
-// ----------------------------------------------------------------------------
-static bool LoadTextureArray(const std::vector<std::string>& filenames, bool flip_vertically, GLint wrap_mode, bool optional)
+struct PreparedTexture2DArray
 {
-    if (filenames.empty())
-        return false;
+    int                                     layer_w   = 0;
+    int                                     layer_h   = 0;
+    GLint                                   wrap_mode = GL_REPEAT;
+    bool                                    valid     = false;
+    std::vector<std::vector<unsigned char>> layers;
+};
 
-    GLint max_tex_size = 8192;
-    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_tex_size);
+static PreparedTexture2DArray PrepareTextureArrayCPU(
+    const std::vector<std::string>& filenames,
+    bool                            flip_vertically,
+    GLint                           wrap_mode,
+    bool                            optional,
+    int                             max_tex_size,
+    std::string*                    error_out = nullptr
+)
+{
+    PreparedTexture2DArray arr;
+    arr.wrap_mode = wrap_mode;
+    if (filenames.empty())
+        return arr;
 
     stbi_set_flip_vertically_on_load(flip_vertically);
 
@@ -2802,7 +2979,13 @@ static bool LoadTextureArray(const std::vector<std::string>& filenames, bool fli
             {
                 printf("NAO ENCONTRADA (opcional).\n");
                 free_loaded();
-                return false;
+                return arr;
+            }
+            if (error_out)
+            {
+                *error_out = std::string("Cannot open texture array layer \"") + filenames[i] + "\".";
+                free_loaded();
+                return arr;
             }
             fprintf(stderr, "ERROR: Cannot open texture array layer \"%s\".\n", filenames[i].c_str());
             free_loaded();
@@ -2812,19 +2995,45 @@ static bool LoadTextureArray(const std::vector<std::string>& filenames, bool fli
 
         if (i == 0)
         {
-            layer_w = std::min(w, (int)max_tex_size);
-            layer_h = std::min(h, (int)max_tex_size);
+            layer_w = (max_tex_size > 0) ? std::min(w, max_tex_size) : w;
+            layer_h = (max_tex_size > 0) ? std::min(h, max_tex_size) : h;
         }
         loaded.push_back({w, h, data});
     }
+
+    arr.layer_w = layer_w;
+    arr.layer_h = layer_h;
+    arr.layers.resize(loaded.size());
+    for (size_t i = 0; i < loaded.size(); ++i)
+    {
+        if (loaded[i].w != layer_w || loaded[i].h != layer_h)
+        {
+            arr.layers[i] = ResampleRGBNearest(loaded[i].raw, loaded[i].w, loaded[i].h, layer_w, layer_h);
+        }
+        else
+        {
+            const size_t byte_count = static_cast<size_t>(layer_w) * static_cast<size_t>(layer_h) * 3u;
+            arr.layers[i].assign(loaded[i].raw, loaded[i].raw + byte_count);
+        }
+    }
+
+    free_loaded();
+    arr.valid = true;
+    return arr;
+}
+
+static bool UploadTextureArrayGPU(const PreparedTexture2DArray& arr)
+{
+    if (!arr.valid || arr.layers.empty())
+        return false;
 
     GLuint texture_id = 0;
     GLuint sampler_id = 0;
     glGenTextures(1, &texture_id);
     glGenSamplers(1, &sampler_id);
 
-    glSamplerParameteri(sampler_id, GL_TEXTURE_WRAP_S, wrap_mode);
-    glSamplerParameteri(sampler_id, GL_TEXTURE_WRAP_T, wrap_mode);
+    glSamplerParameteri(sampler_id, GL_TEXTURE_WRAP_S, arr.wrap_mode);
+    glSamplerParameteri(sampler_id, GL_TEXTURE_WRAP_T, arr.wrap_mode);
     glSamplerParameteri(sampler_id, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glSamplerParameteri(sampler_id, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 
@@ -2836,26 +3045,31 @@ static bool LoadTextureArray(const std::vector<std::string>& filenames, bool fli
     GLuint textureunit = g_NumLoadedTextures;
     glActiveTexture(GL_TEXTURE0 + textureunit);
     glBindTexture(GL_TEXTURE_2D_ARRAY, texture_id);
-    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_SRGB8, layer_w, layer_h, (GLsizei)loaded.size(), 0, GL_RGB, GL_UNSIGNED_BYTE, nullptr);
+    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_SRGB8, arr.layer_w, arr.layer_h, (GLsizei)arr.layers.size(), 0, GL_RGB, GL_UNSIGNED_BYTE, nullptr);
 
-    std::vector<unsigned char> resized;
-    for (size_t i = 0; i < loaded.size(); ++i)
+    for (size_t i = 0; i < arr.layers.size(); ++i)
     {
-        const unsigned char* src_ptr = loaded[i].raw;
-        if (loaded[i].w != layer_w || loaded[i].h != layer_h)
-        {
-            resized = ResampleRGBNearest(loaded[i].raw, loaded[i].w, loaded[i].h, layer_w, layer_h);
-            src_ptr = resized.data();
-        }
-        glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, (GLint)i, layer_w, layer_h, 1, GL_RGB, GL_UNSIGNED_BYTE, src_ptr);
+        glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, (GLint)i, arr.layer_w, arr.layer_h, 1, GL_RGB, GL_UNSIGNED_BYTE, arr.layers[i].data());
     }
 
     glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
     glBindSampler(textureunit, sampler_id);
 
-    free_loaded();
     g_NumLoadedTextures += 1;
     return true;
+}
+
+// ----------------------------------------------------------------------------
+// LoadTextureArray()
+// Carrega N imagens RGB (sRGB) como camadas de um único GL_TEXTURE_2D_ARRAY,
+// garantindo o mesmo tamanho de camada via reamostragem quando necessário.
+// ----------------------------------------------------------------------------
+static bool LoadTextureArray(const std::vector<std::string>& filenames, bool flip_vertically, GLint wrap_mode, bool optional)
+{
+    GLint max_tex_size = 8192;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_tex_size);
+    PreparedTexture2DArray arr = PrepareTextureArrayCPU(filenames, flip_vertically, wrap_mode, optional, max_tex_size);
+    return UploadTextureArrayGPU(arr);
 }
 
 // ----------------------------------------------------------------------------
@@ -3023,4 +3237,323 @@ void LoadShadersFromFiles()
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "has_satellite_texture"), (g_HasSatelliteTexture && g_SatelliteTerrainMode) ? 1 : 0);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "has_terrain_splatmaps"), g_HasTerrainSplatmaps ? 1 : 0);
     glUseProgram(0);
+}
+
+// ============================================================================
+// Carregamento Assíncrono (Thread CPU + Upload Fatiado na GPU)
+// ============================================================================
+
+struct SceneAsyncLoader::Impl
+{
+    int max_tex_size = 8192;
+
+    std::atomic<float> progress;
+    std::atomic<bool>  cpu_done;
+    std::atomic<bool>  cancel_requested;
+    std::atomic<bool>  has_error;
+    bool               all_done = false;
+    int                gpu_step = 0;
+
+    std::string error_message;
+    std::thread worker;
+
+    // Staging de texturas base e terreno
+    PreparedTexture2D      tex_brick;
+    PreparedTexture2D      tex_rocky;
+    PreparedTexture2D      tex_satellite;
+    PreparedTexture2D      tex_splat0;
+    PreparedTexture2D      tex_splat1;
+    PreparedTexture2D      tex_macro;
+    PreparedTexture2DArray tex_materials;
+    PreparedTexture2D      tex_bark;
+    PreparedTexture2D      tex_foliage;
+
+    bool ok_splat0    = false;
+    bool ok_splat1    = false;
+    bool ok_macro     = false;
+    bool ok_materials = false;
+    bool ok_bark      = false;
+    bool ok_foliage   = false;
+
+    // Staging de malhas
+    PreparedHeightmapData     terrain_data;
+    PreparedTreeForestData    tree_data;
+    std::unique_ptr<ObjModel> bus_model;
+    PreparedObjMesh           bus_mesh;
+    PreparedObjMesh           lightpole_mesh;
+
+    Impl()
+        : progress(0.0f)
+        , cpu_done(false)
+        , cancel_requested(false)
+        , has_error(false)
+    {}
+
+    void RunWorker()
+    {
+        auto cancelled = [&]() -> bool { return cancel_requested.load(); };
+
+        try
+        {
+            std::string err;
+
+            // 1. Texturas base
+            tex_brick = PrepareTexture2DCPU("../../data/red_brick_diff_1k.jpg", true, GL_REPEAT, false, false, max_tex_size, &err);
+            if (!err.empty()) { error_message = err; has_error.store(true); cpu_done.store(true); return; }
+            progress.store(0.04f);
+            if (cancelled()) { cpu_done.store(true); return; }
+
+            tex_rocky = PrepareTexture2DCPU("../../data/rocky_terrain_02_diff_1k.jpg", true, GL_REPEAT, false, false, max_tex_size, &err);
+            if (!err.empty()) { error_message = err; has_error.store(true); cpu_done.store(true); return; }
+            progress.store(0.08f);
+            if (cancelled()) { cpu_done.store(true); return; }
+
+            tex_satellite = PrepareTexture2DCPU("../../../data/satelite_2012_low.png", false, GL_CLAMP_TO_EDGE, true, false, max_tex_size, &err);
+            if (!err.empty()) { error_message = err; has_error.store(true); cpu_done.store(true); return; }
+            progress.store(0.14f);
+            if (cancelled()) { cpu_done.store(true); return; }
+
+            // 2. Texturas do terreno multi-material
+            tex_splat0 = PrepareTexture2DCPU("../../../data/terrain/splatmap_0.png", false, GL_CLAMP_TO_EDGE, true, true, 0, &err);
+            if (!err.empty()) { error_message = err; has_error.store(true); cpu_done.store(true); return; }
+            progress.store(0.18f);
+            if (cancelled()) { cpu_done.store(true); return; }
+
+            tex_splat1 = PrepareTexture2DCPU("../../../data/terrain/splatmap_1.png", false, GL_CLAMP_TO_EDGE, true, true, 0, &err);
+            if (!err.empty()) { error_message = err; has_error.store(true); cpu_done.store(true); return; }
+            progress.store(0.22f);
+            if (cancelled()) { cpu_done.store(true); return; }
+
+            tex_macro = PrepareTexture2DCPU("../../../data/terrain/macro_albedo.png", false, GL_CLAMP_TO_EDGE, true, false, max_tex_size, &err);
+            if (!err.empty()) { error_message = err; has_error.store(true); cpu_done.store(true); return; }
+            progress.store(0.28f);
+            if (cancelled()) { cpu_done.store(true); return; }
+
+            std::vector<std::string> material_layers = {
+                "../../../data/terrain/mat_0_asphalt_main.png",
+                "../../../data/terrain/mat_1_asphalt_sec.png",
+                "../../../data/terrain/mat_2_sidewalk.png",
+                "../../../data/terrain/mat_3_grass.png",
+                "../../../data/terrain/mat_4_forest.png",
+                "../../../data/terrain/mat_5_dirt.png",
+                "../../../data/terrain/mat_6_water.png",
+                "../../../data/terrain/mat_7_building.png"
+            };
+            tex_materials = PrepareTextureArrayCPU(material_layers, true, GL_REPEAT, true, max_tex_size, &err);
+            if (!err.empty()) { error_message = err; has_error.store(true); cpu_done.store(true); return; }
+            progress.store(0.34f);
+            if (cancelled()) { cpu_done.store(true); return; }
+
+            tex_bark = PrepareTexture2DCPU("../../../data/terrain/tree_bark.png", true, GL_REPEAT, true, false, max_tex_size, &err);
+            if (!err.empty()) { error_message = err; has_error.store(true); cpu_done.store(true); return; }
+            tex_foliage = PrepareTexture2DCPU("../../../data/terrain/tree_foliage.png", true, GL_REPEAT, true, false, max_tex_size, &err);
+            if (!err.empty()) { error_message = err; has_error.store(true); cpu_done.store(true); return; }
+            progress.store(0.37f);
+            if (cancelled()) { cpu_done.store(true); return; }
+
+            // 3. Heightmap + suavização viária + meio-fio
+            terrain_data = PrepareHeightmapCPU(
+                "../../../data/vale_processed.png",
+                "terrain",
+                1.0f,
+                33.0f,
+                104.043f,
+                1.0f,
+                "../../../data/terrain/valid_mask.png",
+                &progress,
+                0.37f,
+                0.62f,
+                &err
+            );
+            if (!err.empty()) { error_message = err; has_error.store(true); cpu_done.store(true); return; }
+            if (cancelled()) { cpu_done.store(true); return; }
+
+            // 4. Floresta de árvores
+            tree_data = PrepareTreeForestCPU("../../../data/tree.obj", "../../../data/terrain/trees.txt");
+            progress.store(0.70f);
+            if (cancelled()) { cpu_done.store(true); return; }
+
+            // 5. Modelo do ônibus Mascarello Gran Midi
+            bus_model.reset(new ObjModel("../../../data/branquinho.obj"));
+            progress.store(0.76f);
+            if (cancelled()) { cpu_done.store(true); return; }
+
+            ComputeNormals(bus_model.get());
+            progress.store(0.79f);
+            if (cancelled()) { cpu_done.store(true); return; }
+
+            bus_mesh = PrepareObjMeshCPU(bus_model.get());
+            progress.store(0.82f);
+            if (cancelled()) { cpu_done.store(true); return; }
+
+            // 6. Modelo do poste de iluminação
+            ObjModel lightpole("../../../data/lightpole.obj");
+            ComputeNormals(&lightpole);
+            lightpole_mesh = PrepareObjMeshCPU(&lightpole);
+            progress.store(0.85f);
+        }
+        catch (const std::exception& e)
+        {
+            error_message = e.what();
+            has_error.store(true);
+        }
+        catch (...)
+        {
+            error_message = "Erro desconhecido durante o carregamento assincrono.";
+            has_error.store(true);
+        }
+
+        cpu_done.store(true);
+    }
+};
+
+SceneAsyncLoader::SceneAsyncLoader()
+    : m_Impl(new Impl())
+{}
+
+SceneAsyncLoader::~SceneAsyncLoader()
+{
+    CancelAndJoin();
+}
+
+void SceneAsyncLoader::Start(int max_tex_size)
+{
+    CancelAndJoin();
+    m_Impl.reset(new Impl());
+    m_Impl->max_tex_size = max_tex_size;
+    m_Impl->worker = std::thread(&Impl::RunWorker, m_Impl.get());
+}
+
+bool SceneAsyncLoader::PumpGpuUploadStep()
+{
+    if (m_Impl->all_done)
+        return true;
+
+    if (!m_Impl->cpu_done.load())
+        return false;
+
+    if (m_Impl->worker.joinable())
+        m_Impl->worker.join();
+
+    if (m_Impl->has_error.load())
+    {
+        m_Impl->all_done = true;
+        return true;
+    }
+
+    switch (m_Impl->gpu_step++)
+    {
+        case 0:
+            UploadTexture2DGPU(m_Impl->tex_brick);
+            m_Impl->tex_brick = PreparedTexture2D();
+            UploadTexture2DGPU(m_Impl->tex_rocky);
+            m_Impl->tex_rocky = PreparedTexture2D();
+            m_Impl->progress.store(0.87f);
+            break;
+
+        case 1:
+            g_HasSatelliteTexture = UploadTexture2DGPU(m_Impl->tex_satellite);
+            m_Impl->tex_satellite = PreparedTexture2D();
+            m_Impl->progress.store(0.89f);
+            break;
+
+        case 2:
+            m_Impl->ok_splat0 = UploadTexture2DGPU(m_Impl->tex_splat0);
+            m_Impl->tex_splat0 = PreparedTexture2D();
+            m_Impl->ok_splat1 = UploadTexture2DGPU(m_Impl->tex_splat1);
+            m_Impl->tex_splat1 = PreparedTexture2D();
+            m_Impl->progress.store(0.91f);
+            break;
+
+        case 3:
+            m_Impl->ok_macro = UploadTexture2DGPU(m_Impl->tex_macro);
+            m_Impl->tex_macro = PreparedTexture2D();
+            m_Impl->progress.store(0.93f);
+            break;
+
+        case 4:
+            m_Impl->ok_materials = UploadTextureArrayGPU(m_Impl->tex_materials);
+            m_Impl->tex_materials = PreparedTexture2DArray();
+            m_Impl->ok_bark = UploadTexture2DGPU(m_Impl->tex_bark);
+            m_Impl->tex_bark = PreparedTexture2D();
+            m_Impl->ok_foliage = UploadTexture2DGPU(m_Impl->tex_foliage);
+            m_Impl->tex_foliage = PreparedTexture2D();
+
+            g_HasTerrainSplatmaps = (m_Impl->ok_splat0 && m_Impl->ok_splat1 &&
+                                     m_Impl->ok_macro && m_Impl->ok_materials &&
+                                     m_Impl->ok_bark && m_Impl->ok_foliage);
+            glUseProgram(g_GpuProgramID);
+            glUniform1i(glGetUniformLocation(g_GpuProgramID, "has_terrain_splatmaps"),
+                        g_HasTerrainSplatmaps ? 1 : 0);
+            glUseProgram(0);
+            m_Impl->progress.store(0.95f);
+            break;
+
+        case 5:
+            UploadHeightmapGPU(m_Impl->terrain_data);
+            m_Impl->terrain_data = PreparedHeightmapData();
+            m_Impl->progress.store(0.97f);
+            break;
+
+        case 6:
+            UploadTreeForestGPU(m_Impl->tree_data);
+            m_Impl->tree_data = PreparedTreeForestData();
+            m_Impl->progress.store(0.98f);
+            break;
+
+        case 7:
+            UploadObjMeshGPU(m_Impl->bus_mesh);
+            m_Impl->bus_mesh = PreparedObjMesh();
+            m_Impl->progress.store(0.99f);
+            break;
+
+        case 8:
+            UploadObjMeshGPU(m_Impl->lightpole_mesh);
+            m_Impl->lightpole_mesh = PreparedObjMesh();
+            m_Impl->progress.store(1.0f);
+            m_Impl->all_done = true;
+            break;
+
+        default:
+            m_Impl->progress.store(1.0f);
+            m_Impl->all_done = true;
+            break;
+    }
+
+    return m_Impl->all_done;
+}
+
+void SceneAsyncLoader::CancelAndJoin()
+{
+    if (!m_Impl)
+        return;
+
+    m_Impl->cancel_requested.store(true);
+    if (m_Impl->worker.joinable())
+        m_Impl->worker.join();
+}
+
+float SceneAsyncLoader::GetProgress() const
+{
+    return m_Impl ? m_Impl->progress.load() : 0.0f;
+}
+
+bool SceneAsyncLoader::IsDone() const
+{
+    return m_Impl ? m_Impl->all_done : true;
+}
+
+bool SceneAsyncLoader::HasError() const
+{
+    return m_Impl ? m_Impl->has_error.load() : false;
+}
+
+const std::string& SceneAsyncLoader::GetError() const
+{
+    return m_Impl->error_message;
+}
+
+std::unique_ptr<ObjModel> SceneAsyncLoader::TakeBusModel()
+{
+    return std::move(m_Impl->bus_model);
 }

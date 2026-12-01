@@ -12,6 +12,7 @@ set(SOURCES
   src/camera.cpp        # Câmera orbital (Look-At) e cálculo das matrizes View e Projection
   src/bus.cpp           # Entidade do ônibus Mascarello Gran Midi e composição da matriz Model
   src/lighting.cpp      # Dinâmica de iluminação solar (hora do dia), céu e névoa exponencial
+  src/splash.cpp        # Tela de abertura (Splash Screen) escalável com a resolução
 
   # Infraestrutura da disciplina e utilitários
   src/correcao.cpp      # Callback mandatório para testes automatizados da disciplina (não alterar)
@@ -69,6 +70,9 @@ target_compile_definitions(${EXECUTABLE_NAME} PRIVATE GLFW_INCLUDE_NONE)
 
 target_include_directories(${EXECUTABLE_NAME} BEFORE PRIVATE ${PROJECT_SOURCE_DIR}/include)
 
+set(THREADS_PREFER_PTHREAD_FLAG ON)
+find_package(Threads REQUIRED)
+
 if(WIN32)
 
   if(MINGW)
@@ -109,7 +113,7 @@ if(WIN32)
 
   message(STATUS "LIBGLFW = ${LIBGLFW}")
 
-  target_link_libraries(${EXECUTABLE_NAME} ${LIBGLFW} gdi32 opengl32)
+  target_link_libraries(${EXECUTABLE_NAME} ${LIBGLFW} ${CMAKE_THREAD_LIBS_INIT} gdi32 opengl32)
 
 elseif(UNIX)
 
@@ -125,8 +129,6 @@ elseif(UNIX)
   find_package(OpenGL REQUIRED)
   find_package(X11 REQUIRED)
   find_library(MATH_LIBRARY m)
-  set(THREADS_PREFER_PTHREAD_FLAG ON)
-  find_package(Threads REQUIRED)
   target_link_libraries(${EXECUTABLE_NAME}
     ${CMAKE_DL_LIBS}
     ${MATH_LIBRARY}
