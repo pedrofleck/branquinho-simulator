@@ -23,6 +23,7 @@
 #define TREE_CANOPY     8
 #define BUS_PAINT       9 // Material da carroceria
 #define BUS_RUBBER      10 // Material da borracha
+#define CURB            11 // Meio-fio 3D geométrico
 
 // Estrutura que representa um modelo geométrico carregado a partir de um arquivo .obj
 struct ObjModel
@@ -77,6 +78,7 @@ void BuildTreeForestAndAddToVirtualScene(
     const char* instances_filename = "../../../data/terrain/trees.txt"
 );
 void DrawTreeForest();
+void DrawRoadCurbs();
 
 // Funções de shaders e GPU
 void LoadShadersFromFiles();

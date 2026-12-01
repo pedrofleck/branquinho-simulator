@@ -86,3 +86,22 @@ Quando está subindo, as molas são comprimidas e o ônibus fica mais baixo que 
 # Material da carroceria do ônibus
 
 PROMPT: Aplique à carroceria do ônibus um material que tenha aparência de um veículo pintado de branco.
+
+---
+
+# Meio-fio 3D em todo o asfalto com rebaixamento de 10 cm e topo rente ao relevo
+
+PROMPT: Eu tenho uma branch com meio fio 3D, mas ainda não está funcionando, eu quero que o meio fio apareça sempre que tiver asfalto, no canto, então, afunde o asfalto uns 10cm para que o meio fio fique 10cm acima da borda do asfalto, como uma paredezinha. Mas, em cima, ele deve ser completamente rente ao relevo do entorno
+
+---
+
+# Meio-fio sobre a borda do asfalto com topo liso e nivelamento do entorno plano
+
+PROMPT: Faça com que ele esteja acima do asfalto, com a borda final a borda final de onde o asfalto está, de forma que esteja melhor nivelado e não tão "bumpy", faça com que a parte de cima seja sempre lisa independente do terreno, lembre que o resto do terreno tem que ficar nivelado ao nível do meio fio a menos que seja uma subida ou descida
+
+---
+
+# Remoção de sobreposição em terreno baixo, corte nítido de grama e meio-fio só no asfalto escuro
+
+PROMPT: Tem pontos de terreno mais baixos que está tendo overlap de grama por cima do asfalto. Além disso, o efeito de transição entre a textura do asfalto e da grama está fazendo a grama "vazar" para dentro do asfalto, tem como arrumar isso? Também, tire o meio fio de partes que não sejam asfalto escuro, o asfalto secundário (concreto) não deve ter meio fio. 
+Responda, também, uma dúvida: se eu editar as áreas de asfalto no .psd, o meio fio vai se adaptar para acompanhar?

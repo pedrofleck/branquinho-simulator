@@ -55,6 +55,7 @@ in vec4 position_world;  // Posição do ponto no sistema de coordenadas do mund
 in vec4 normal;          // Vetor normal à superfície no ponto atual (World)
 in vec4 position_model;  // Posição local do vértice dentro do modelo OBJ original
 in vec2 texcoords;       // Coordenadas de textura UV obtidas do arquivo OBJ
+in float v_terrain_zone; // 1.0 = asfalto escuro (interno ao meio-fio), 0.0 = entorno/outros
 
 // ----------------------------------------------------------------------------
 // Uniforms de Transformação (Comuns da cena)
@@ -77,6 +78,7 @@ uniform mat4 projection;  // Matriz Projection: coordenadas da câmera -> NDC
 #define TREE_CANOPY    8
 #define BUS_PAINT      9
 #define BUS_RUBBER      10
+#define CURB           11
 uniform int object_id;
 
 uniform vec4 bbox_min;  // Menor coordenada XYZ da caixa delimitadora do objeto
@@ -308,6 +310,45 @@ void main()
             float w_water     = s1.b;
             float w_building  = s1.a;
 
+            if (v_terrain_zone > 0.5)
+            {
+                // Dentro do asfalto escuro (lado interno do meio-fio): elimina 100% o vazamento de grama/calçada/terra
+                // Preserva transição suave apenas ao encontrar asfalto secundário de concreto (s0.g)
+                float keep_sec = clamp(w_asph_sec, 0.0, 1.0);
+                w_asph_main = 1.0 - keep_sec;
+                w_asph_sec  = keep_sec;
+                w_sidewalk  = 0.0;
+                w_grass     = 0.0;
+                w_forest    = 0.0;
+                w_dirt      = 0.0;
+                w_water     = 0.0;
+                w_building  = 0.0;
+            }
+            else
+            {
+                // Fora do asfalto escuro (lado externo do meio-fio): remove vazamento de asfalto escuro sobre grama/calçada,
+                // mantendo transição suave somente onde encontra concreto secundário (w_asph_sec)
+                float keep_main_blend = smoothstep(0.15, 0.45, w_asph_sec);
+                float new_main        = w_asph_main * keep_main_blend;
+                float removed_main    = w_asph_main - new_main;
+                if (removed_main > 0.0001)
+                {
+                    float rest = w_asph_sec + w_sidewalk + w_grass + w_forest + w_dirt + w_water + w_building;
+                    if (rest > 0.001)
+                    {
+                        float scale = (1.0 - new_main) / rest;
+                        w_asph_main = new_main;
+                        w_asph_sec *= scale;
+                        w_sidewalk *= scale;
+                        w_grass    *= scale;
+                        w_forest   *= scale;
+                        w_dirt     *= scale;
+                        w_water    *= scale;
+                        w_building *= scale;
+                    }
+                }
+            }
+
             // Amostragem métrica das 8 texturas placeholder no Texture2DArray (sem usar o satélite borrado como piso)
             vec2 world_m = vec2(U, V) * TERRAIN_WORLD_METERS;
 
@@ -381,6 +422,35 @@ void main()
         Kd0 = mix(fol_tex, local_sat * 1.15, 0.32) * shade_grad;
         Ks  = vec3(0.04, 0.05, 0.03);
         q   = 10.0;
+    }
+    else if ( object_id == CURB )
+    {
+        // Meio-fio 3D pré-moldado pintado de branco (geométrico, zero vazamento para o terreno)
+        // texcoords.x = distância em metros ao longo da guia; texcoords.y: [0..0.45] topo, [0.50..1.15] parede vertical
+        float conc_lum = 0.5;
+        if (has_terrain_splatmaps == 1)
+        {
+            vec2 grain_uv = fract(vec2(texcoords.x * 1.35, texcoords.y * 2.10)) * 0.14 + vec2(0.08);
+            vec3 conc_tex = texture(TerrainMaterials, vec3(grain_uv, 2.0)).rgb;
+            conc_lum      = dot(conc_tex, vec3(0.333));
+        }
+
+        // Junta de dilatação sutil entre peças pré-moldadas de 1.0m ao longo da via
+        float frac_m    = fract(texcoords.x);
+        float seam_dist = min(frac_m, 1.0 - frac_m);
+        float joint     = 1.0 - smoothstep(0.008, 0.024, seam_dist);
+
+        // Leve escurecimento apenas no contato inferior com a sarjeta/asfalto (parede vertical texcoords.y >= 0.48)
+        float is_side      = step(0.48, texcoords.y);
+        float bottom_grime = smoothstep(0.82, 1.00, clamp(texcoords.y, 0.0, 1.0)) * is_side;
+
+        vec3 curb_paint = vec3(0.80, 0.81, 0.79) * (0.90 + 0.18 * conc_lum);
+        curb_paint *= (1.0 - 0.30 * joint);
+        curb_paint *= (1.0 - 0.24 * bottom_grime);
+
+        Kd0 = curb_paint;
+        Ks  = vec3(0.20, 0.20, 0.21); // Reflete faróis do ônibus, postes e Sol
+        q   = 36.0;
     }
     else if ( object_id == LIGHTPOLE )
     {
