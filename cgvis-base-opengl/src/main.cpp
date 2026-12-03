@@ -39,6 +39,13 @@
 bool g_VsyncEnabled = true; // Sincronização vertical (V-Sync) ativa por padrão
 bool g_SplashActive = true; // Bloqueia comandos de gameplay enquanto a splash screen está ativa
 
+// Variáveis globais de estado da janela e do modo de exibição
+bool g_IsFullscreen   = true;
+int  g_WindowedX      = 100;
+int  g_WindowedY      = 100;
+int  g_WindowedWidth  = 1280; // tamanho padrão ao sair do fullscreen pela 1ª vez
+int  g_WindowedHeight = 720;
+
 // ----------------------------------------------------------------------------
 // Declarações de Funções Auxiliares de Renderização de Texto (textrendering.cpp)
 // ----------------------------------------------------------------------------
@@ -58,6 +65,7 @@ void MouseButtonCallback(GLFWwindow* window, int button, int action, int mods);
 void CursorPosCallback(GLFWwindow* window, double xpos, double ypos);
 void ScrollCallback(GLFWwindow* window, double xoffset, double yoffset);
 void Correcao_KeyCallback(int key, int action, int mod);
+void ToggleFullscreen(GLFWwindow* window);
 
 int main(int argc, char* argv[])
 {
@@ -83,7 +91,25 @@ int main(int argc, char* argv[])
 
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
 
-    GLFWwindow* window = glfwCreateWindow(800, 600, "INF01047 - Branquinho Simulator", NULL, NULL);
+    // Obtém o monitor primário e seu modo de vídeo atual para iniciar em tela cheia
+    GLFWmonitor* monitor = glfwGetPrimaryMonitor();
+    const GLFWvidmode* mode = glfwGetVideoMode(monitor);
+
+    // Centraliza a posição padrão da janela para quando sair da tela cheia pela 1ª vez
+    g_WindowedX = (mode->width - g_WindowedWidth) / 2;
+    g_WindowedY = (mode->height - g_WindowedHeight) / 2;
+
+    // Mantém o mesmo formato de cor/refresh do desktop (borderless fullscreen)
+    glfwWindowHint(GLFW_RED_BITS, mode->redBits);
+    glfwWindowHint(GLFW_GREEN_BITS, mode->greenBits);
+    glfwWindowHint(GLFW_BLUE_BITS, mode->blueBits);
+    glfwWindowHint(GLFW_REFRESH_RATE, mode->refreshRate);
+
+    GLFWwindow* window = glfwCreateWindow(
+        mode->width, mode->height,
+        "INF01047 - Branquinho Simulator",
+        monitor, NULL
+    );
     if (!window)
     {
         glfwTerminate();
@@ -106,9 +132,11 @@ int main(int argc, char* argv[])
     // Configuração inicial do V-Sync (1 = ativado limitando à taxa do monitor, 0 = desativado)
     glfwSwapInterval(g_VsyncEnabled ? 1 : 0);
 
-    // Registramos e forçamos a chamada do callback de redimensionamento para definir a proporção inicial da tela
+    // Registramos e forçamos o callback de redimensionamento usando o tamanho real do framebuffer
     glfwSetFramebufferSizeCallback(window, FramebufferSizeCallback);
-    FramebufferSizeCallback(window, 800, 600);
+    int fbWidth, fbHeight;
+    glfwGetFramebufferSize(window, &fbWidth, &fbHeight);
+    FramebufferSizeCallback(window, fbWidth, fbHeight);
 
     // Exibimos informações da GPU no terminal para diagnóstico
     const GLubyte *vendor      = glGetString(GL_VENDOR);
@@ -321,6 +349,9 @@ int main(int argc, char* argv[])
 
 void FramebufferSizeCallback(GLFWwindow* window, int width, int height)
 {
+    if (width <= 0 || height <= 0)
+        return;
+
     // Mapeamento das coordenadas normalizadas de dispositivo (NDC) para pixels da tela
     glViewport(0, 0, width, height);
 
@@ -349,6 +380,30 @@ void ScrollCallback(GLFWwindow* window, double xoffset, double yoffset)
     g_Camera.OnScroll(xoffset, yoffset);
 }
 
+void ToggleFullscreen(GLFWwindow* window)
+{
+    g_IsFullscreen = !g_IsFullscreen;
+
+    if (g_IsFullscreen)
+    {
+        // Salva posição e tamanho atuais da janela antes de ir para tela cheia
+        glfwGetWindowPos(window, &g_WindowedX, &g_WindowedY);
+        glfwGetWindowSize(window, &g_WindowedWidth, &g_WindowedHeight);
+
+        GLFWmonitor* monitor = glfwGetPrimaryMonitor();
+        const GLFWvidmode* mode = glfwGetVideoMode(monitor);
+        glfwSetWindowMonitor(window, monitor, 0, 0, mode->width, mode->height, mode->refreshRate);
+    }
+    else
+    {
+        // Volta para janela com a posição e o tamanho salvos
+        glfwSetWindowMonitor(window, nullptr, g_WindowedX, g_WindowedY, g_WindowedWidth, g_WindowedHeight, 0);
+    }
+
+    // Reaplica V-Sync, pois alguns drivers resetam ao trocar de modo
+    glfwSwapInterval(g_VsyncEnabled ? 1 : 0);
+}
+
 void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
 {
     // ========================================================================
@@ -359,6 +414,15 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
     // ESC fecha a janela da aplicação a qualquer momento (inclusive durante a splash screen)
     if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS)
         glfwSetWindowShouldClose(window, GL_TRUE);
+
+    // Alt + Enter alterna entre modo tela cheia e modo janela a qualquer momento (inclusive na splash screen)
+    if ((key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER) &&
+        action == GLFW_PRESS &&
+        (mod & GLFW_MOD_ALT))
+    {
+        ToggleFullscreen(window);
+        return;
+    }
 
     if (g_SplashActive)
         return;
