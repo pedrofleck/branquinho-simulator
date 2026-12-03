@@ -39,6 +39,11 @@
 bool g_VsyncEnabled = true; // Sincronização vertical (V-Sync) ativa por padrão
 bool g_SplashActive = true; // Bloqueia comandos de gameplay enquanto a splash screen está ativa
 
+// Configuração inicial do ônibus na cena (coordenadas do mapa e orientação em graus)
+constexpr float BUS_INITIAL_X       = -42.0f;
+constexpr float BUS_INITIAL_Z       = -45.0f;
+constexpr float BUS_INITIAL_YAW_DEG = 180.0f;
+
 // Variáveis globais de estado da janela e do modo de exibição
 bool g_IsFullscreen   = true;
 int  g_WindowedX      = 100;
@@ -242,7 +247,10 @@ int main(int argc, char* argv[])
     }
 
     std::unique_ptr<ObjModel> branquinhomodel = loader.TakeBusModel();
+    g_Bus.position.x = BUS_INITIAL_X;
+    g_Bus.position.z = BUS_INITIAL_Z;
     g_Bus.position.y = GetTerrainHeight(g_Bus.position.x, g_Bus.position.z);
+    g_Bus.yaw        = BUS_INITIAL_YAW_DEG * (3.14159265f / 180.0f);
 
     // Registra um poste de luz posicionado no chão ao lado do ônibus com braço voltado para a pista (+90 graus)
     g_Lighting.AddStreetLamp(glm::vec3(-3.2f, 0.0f, -2.0f), 3.14159265f / 2.0f);
