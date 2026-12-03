@@ -123,3 +123,13 @@ PROMPT: Implemente uma splash screen 2D em OpenGL com fundo branco e layout resp
 
 PROMPT: Refatore o carregamento inicial da cena para execução assíncrona em duas fases (decodificação de texturas, heightmap, meio-fio e malhas `.obj` em thread secundária, seguida de upload fatiado por frame para a GPU na thread principal sem race conditions). Exiba inicialmente a splash screen institucional sem barra de progresso por 3 segundos enquanto os recursos carregam em segundo plano e, em seguida, faça a transição para uma segunda splash screen com barra de carregamento centralizada na parte inferior animada por $\Delta t$.
 
+# Freio e gravidade do ônibus
+
+PROMPT: Implemente aceleração, freio e a força da gravidade (quando o ônibus está num terreno inclinado). A aceleração (tecla W) já está implementada. Faça com que a força do freio comece devagar e aumente até um certo limite quando a tecla S é apertada, e caia pra zero (mais rapidamente) quando S é solta. Faça com que S aplique apenas a força do freio. Depois que o ônibus para completamente, com a tecla S ainda sendo pressionada, o freio continua aplicado, ou seja o ônibus não se movimenta nem para frente nem para trás. Quando a tecla S é solta e depois pressionada novamente, aí a marcha a ré é engatada e o ônibus se movimenta para trás, e então a tecla W passa a funcionar como freio.
+
+
+---
+
+# Curva de potência do motor (marcha reduzida automática)
+
+PROMPT: Agora o ônibus está muito lento para subir terrenos ingremes, tem como simular uma marcha mais reduzida na força de aceleração do ônibus? Talvez usando a velocidade do próprio ônibus para simular, quanto mais devagar o ônibus, mais força ele tem, e conforme acelera a força cai e fica como está agora, por exemplo. Ou existe algum outro jeito melhor?

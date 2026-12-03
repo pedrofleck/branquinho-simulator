@@ -24,7 +24,11 @@ public:
     int turn;
     float air_resistance;
     float rolling_resistance;
-    float engine_power;
+    float engine_power;          // aceleração mínima do motor, em alta velocidade (m/s²)
+    // Curva de potência constante (simula marcha reduzida automática):
+    //   a_motor(v) = clamp(engine_specific_power / |v|, engine_power, engine_max_accel)
+    float engine_specific_power; // potência por massa (W/kg = m²/s³)
+    float engine_max_accel;      // aceleração máxima em baixa velocidade (limite de tração, m/s²)
     
     // Physics
     float speed;
@@ -33,6 +37,22 @@ public:
     float steering_rate;
     float pitch, yaw, roll;
     float pitch_target, yaw_target, roll_target;
+
+    // Freio, câmbio e gravidade
+    //   gear = +1 (marcha à frente): W acelera, S freia.
+    //   gear = -1 (marcha à ré):     S acelera para trás, W freia.
+    //   Parado com o pedal de freio pressionado, o ônibus fica travado (brake_hold).
+    //   Soltar o freio e pressioná-lo de novo, ainda parado, troca a marcha.
+    int   gear;
+    float brake_force;          // desaceleração atual do freio (m/s²)
+    float brake_max;            // limite da desaceleração do freio (m/s²)
+    float brake_rise_rate;      // aumento do freio com o pedal pressionado (m/s³)
+    float brake_release_rate;   // queda do freio ao soltar o pedal (m/s³), mais rápida
+    bool  brake_hold;           // parado com o freio pressionado: não se move
+    bool  gear_change_armed;    // parou segurando o freio e soltou: próximo toque troca a marcha
+    float gravity;              // aceleração da gravidade (m/s²)
+    float terrain_pitch;        // inclinação longitudinal do terreno sob o ônibus (rad, + = frente mais alta)
+    bool  prev_keyW, prev_keyS; // estado das teclas no quadro anterior (detecção de toque)
 
     // Suspensão
     //   A carroceria é um sistema massa-mola-amortecedor em 3 graus de liberdade

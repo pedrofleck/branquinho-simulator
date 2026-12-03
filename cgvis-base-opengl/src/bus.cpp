@@ -40,6 +40,8 @@ Bus::Bus(){
     air_resistance = 0.002f;
     rolling_resistance = 0.5f;
     engine_power = 2.0f;
+    engine_specific_power = 15.0f; // ~220 kW / 15 t, típico de um ônibus urbano
+    engine_max_accel      = 4.0f;  // sobe rampas de até ~20° em baixa velocidade
 
     // Physics
     speed = 0.0f;
@@ -52,6 +54,18 @@ Bus::Bus(){
     pitch_target = 0.0f;
     yaw_target = 0.0f;
     roll_target = 0.0f;
+
+    // Freio, câmbio e gravidade
+    gear               = 1;
+    brake_force        = 0.0f;
+    brake_max          = 6.0f;   // ~0.6 g
+    brake_rise_rate    = 10.0f;   // Velocidade para atingir o máximo
+    brake_release_rate = 12.0f;  // zera em ~0.5 s ao soltar
+    brake_hold         = false;
+    gear_change_armed  = false;
+    gravity            = 9.81f;
+    terrain_pitch      = 0.0f;
+    prev_keyW = prev_keyS = false;
 
     // Suspensão
     heave        = 0.0f;
@@ -223,6 +237,7 @@ void Bus::UpdateSuspension(double deltaT){
     // Parte que vem do terreno (o que as rodas "carregam") ...
     const float pitch_terrain = std::atan2(h_front - h_rear, wheel_base);
     const float roll_terrain  = std::atan2(h_right - h_left, track_width);
+    terrain_pitch = pitch_terrain; // usado pela gravidade em UpdatePos (quadro seguinte)
     // ... e parte inercial (forças sobre a carroceria, não movem o "chão" do amortecedor)
     const float pitch_inertial = squat_gain * accel;
     const float roll_inertial  = -lean_gain * lat_acc;
@@ -311,21 +326,76 @@ void Bus::UpdatePos(double deltaT){
         }
     }
 
-    // Drive direction
-    if (keyW)       direction = 1.0f;
-    else if (keyS)  direction = -1.0f;
-    else            direction = 0.0f;
+    const float dt = (float)deltaT;
 
-    // Calculate speed
-    speed += direction * engine_power * deltaT;
-    float drag = (speed * speed * air_resistance + rolling_resistance) * deltaT;
+    // --- Pedais conforme a marcha: em ré, S acelera e W freia ---
+    bool throttle_pedal = (gear > 0) ? keyW : keyS;
+    bool brake_pedal    = (gear > 0) ? keyS : keyW;
+    bool brake_prev     = (gear > 0) ? prev_keyS : prev_keyW;
 
-    // apply drag against speed (positive if going backwards)
-    if (speed > 0) speed -= drag;
-    else speed += drag;
+    // Soltou o freio com o ônibus travado: libera e arma a troca de marcha
+    if (brake_hold && !brake_pedal)
+    {
+        brake_hold        = false;
+        gear_change_armed = true;
+    }
+    // A troca deixa de valer se o ônibus começar a andar ou se acelerar
+    if (gear_change_armed && (std::abs(speed) > 0.5f || throttle_pedal))
+        gear_change_armed = false;
 
-    // stop movement once speed is very low
-    if (std::abs(speed) <= drag) speed = 0;
+    // Novo toque no freio, ainda parado: troca a marcha. A tecla tocada passa a ser o acelerador.
+    if (gear_change_armed && brake_pedal && !brake_prev)
+    {
+        gear              = -gear;
+        gear_change_armed = false;
+        std::swap(throttle_pedal, brake_pedal);
+        printf("Cambio: %s\n", gear > 0 ? "MARCHA A FRENTE (D)" : "MARCHA A RE (R)");
+    }
+    prev_keyW = keyW;
+    prev_keyS = keyS;
+
+    // --- Força do freio: sobe devagar até o limite, cai rápido ao soltar ---
+    if (brake_pedal) brake_force = std::min(brake_max, brake_force + brake_rise_rate * dt);
+    else             brake_force = std::max(0.0f,      brake_force - brake_release_rate * dt);
+
+    // --- Dinâmica longitudinal (acelerações em m/s², + = para frente do ônibus) ---
+    if (brake_hold)
+    {
+        // Parado com o freio pressionado: não anda nem para frente nem para trás
+        speed = 0.0f;
+    }
+    else
+    {
+        // Potência constante: força = P / v. Devagar o motor tem muita força (marcha reduzida),
+        // limitada pela tração; rápido, cai até o mínimo engine_power.
+        const float engine_accel = glm::clamp(engine_specific_power / std::max(std::abs(speed), 0.1f),
+                                              engine_power, engine_max_accel);
+        const float a_engine  = throttle_pedal ? gear * engine_accel : 0.0f;
+        const float a_gravity = -gravity * std::sin(terrain_pitch); // componente do peso ao longo da rampa
+        const float a_applied = a_engine + a_gravity;
+        // Rolamento + freio agem como atrito: opõem-se ao movimento, mas nunca o invertem
+        const float a_friction = rolling_resistance + brake_force;
+
+        if (speed == 0.0f)
+        {
+            // Parado: o atrito segura o ônibus até seu limite (atrito estático)
+            if (std::abs(a_applied) > a_friction)
+                speed = (a_applied > 0.0f ? 1.0f : -1.0f) * (std::abs(a_applied) - a_friction) * dt;
+        }
+        else
+        {
+            // Em movimento: atrito e resistência do ar contra o sentido da velocidade
+            const float s = (speed > 0.0f) ? 1.0f : -1.0f;
+            const float a_drag = air_resistance * speed * speed;
+            const float new_speed = speed + (a_applied - s * (a_friction + a_drag)) * dt;
+            // Cruzou o zero neste quadro: o ônibus para (se a rampa vencer o atrito, volta a andar no próximo)
+            speed = (new_speed * s <= 0.0f) ? 0.0f : new_speed;
+        }
+
+        // Parou com o freio pressionado: trava
+        if (brake_pedal && speed == 0.0f)
+            brake_hold = true;
+    }
 
     // Calculate turning rate/direction
     turn = keyA - keyD;
