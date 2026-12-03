@@ -293,8 +293,9 @@ int main(int argc, char* argv[])
         if (!g_SatelliteTerrainMode)
             DrawRoadCurbs();
 
-        // Renderiza as árvores 3D instanciadas no terreno
-        DrawTreeForest();
+        // Renderiza as árvores 3D conforme o raio configurado (F6/F7/F8); em câmera livre (F11), o círculo acompanha a câmera
+        const glm::vec4& tree_cull_source = is_free_cam ? g_Camera.free_position : g_Bus.position;
+        DrawTreeForest(glm::vec3(tree_cull_source.x, tree_cull_source.y, tree_cull_source.z), g_TreeDrawRadius);
 
         // Renderiza todos os postes de iluminação e suas lâmpadas superiores
         g_Lighting.DrawLightPoles();
@@ -388,6 +389,23 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
     // Tecla C alterna visão orbit/bumper
     if (key == GLFW_KEY_C && action == GLFW_PRESS){
         g_Camera.ToggleCameraMode();
+    }
+
+    // Teclas F6 / F7 / F8 alternam o alcance de renderização das árvores 3D
+    if (key == GLFW_KEY_F6 && action == GLFW_PRESS)
+    {
+        g_TreeDrawRadius = kTreeRadiusLow;
+        printf("Arvores (F6): Circulo reduzido (raio %.0fm - maior performance).\n", g_TreeDrawRadius);
+    }
+    if (key == GLFW_KEY_F7 && action == GLFW_PRESS)
+    {
+        g_TreeDrawRadius = kTreeRadiusMed;
+        printf("Arvores (F7): Circulo padrao (raio %.0fm).\n", g_TreeDrawRadius);
+    }
+    if (key == GLFW_KEY_F8 && action == GLFW_PRESS)
+    {
+        g_TreeDrawRadius = kTreeRadiusAll;
+        printf("Arvores (F8): 100%% das arvores (%zu instancias, sem culling de raio).\n", GetTotalTreeCount());
     }
 
     // Tecla F10 alterna o terreno entre o modo jogável (multi-material) e a imagem de satélite

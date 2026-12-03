@@ -6,9 +6,13 @@
 #include <map>
 #include <stack>
 #include <memory>
+#include <cmath>
+#include <algorithm>
 
 #include <glad/glad.h>
 #include <glm/mat4x4.hpp>
+#include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 #include <tiny_obj_loader.h>
 
@@ -72,13 +76,144 @@ void BuildHeightmapAndAddToVirtualScene(
 );
 float GetTerrainHeight(float world_x, float world_z);
 void DrawVirtualObject(const char* object_name);
+void DrawVirtualObjectInstanced(const char* object_name, GLsizei instance_count);
+
+// Grade espacial 2D (layout CSR em vetores planos) para consultas rápidas por raio no plano XZ
+class SpatialGrid2D
+{
+public:
+    void Clear()
+    {
+        m_CellOffsets.clear();
+        m_ItemIndices.clear();
+        m_ItemPositions.clear();
+        m_MinX = 0.0f;
+        m_MinZ = 0.0f;
+        m_MaxX = 0.0f;
+        m_MaxZ = 0.0f;
+        m_CellSize = 64.0f;
+        m_GridW = 0;
+        m_GridH = 0;
+    }
+
+    bool Empty() const { return m_ItemIndices.empty(); }
+    int GetGridWidth() const { return m_GridW; }
+    int GetGridHeight() const { return m_GridH; }
+
+    template <typename PositionFunc>
+    void Build(size_t item_count, PositionFunc get_xz, float cell_size = 64.0f)
+    {
+        if (item_count == 0)
+        {
+            Clear();
+            return;
+        }
+
+        glm::vec2 p0 = get_xz(0);
+        m_MinX = m_MaxX = p0.x;
+        m_MinZ = m_MaxZ = p0.y;
+        for (size_t i = 1; i < item_count; ++i)
+        {
+            glm::vec2 p = get_xz(i);
+            m_MinX = std::min(m_MinX, p.x);
+            m_MaxX = std::max(m_MaxX, p.x);
+            m_MinZ = std::min(m_MinZ, p.y);
+            m_MaxZ = std::max(m_MaxZ, p.y);
+        }
+
+        m_CellSize = std::max(1.0f, cell_size);
+        m_GridW = std::max(1, static_cast<int>(std::floor((m_MaxX - m_MinX) / m_CellSize)) + 1);
+        m_GridH = std::max(1, static_cast<int>(std::floor((m_MaxZ - m_MinZ) / m_CellSize)) + 1);
+
+        const size_t num_cells = static_cast<size_t>(m_GridW) * static_cast<size_t>(m_GridH);
+        std::vector<size_t> counts(num_cells, 0);
+
+        for (size_t i = 0; i < item_count; ++i)
+        {
+            glm::vec2 p = get_xz(i);
+            int cx = std::max(0, std::min(m_GridW - 1, static_cast<int>(std::floor((p.x - m_MinX) / m_CellSize))));
+            int cz = std::max(0, std::min(m_GridH - 1, static_cast<int>(std::floor((p.y - m_MinZ) / m_CellSize))));
+            counts[static_cast<size_t>(cz) * static_cast<size_t>(m_GridW) + static_cast<size_t>(cx)] += 1;
+        }
+
+        m_CellOffsets.assign(num_cells + 1, 0);
+        for (size_t c = 0; c < num_cells; ++c)
+            m_CellOffsets[c + 1] = m_CellOffsets[c] + counts[c];
+
+        m_ItemIndices.resize(item_count);
+        m_ItemPositions.resize(item_count);
+        std::vector<size_t> cursor = m_CellOffsets;
+
+        for (size_t i = 0; i < item_count; ++i)
+        {
+            glm::vec2 p = get_xz(i);
+            int cx = std::max(0, std::min(m_GridW - 1, static_cast<int>(std::floor((p.x - m_MinX) / m_CellSize))));
+            int cz = std::max(0, std::min(m_GridH - 1, static_cast<int>(std::floor((p.y - m_MinZ) / m_CellSize))));
+            size_t cell = static_cast<size_t>(cz) * static_cast<size_t>(m_GridW) + static_cast<size_t>(cx);
+            size_t dst = cursor[cell]++;
+            m_ItemIndices[dst] = i;
+            m_ItemPositions[dst] = p;
+        }
+    }
+
+    template <typename Callback>
+    void QueryRadius(float cx, float cz, float radius, Callback callback) const
+    {
+        if (m_GridW <= 0 || m_GridH <= 0 || radius <= 0.0f)
+            return;
+
+        if (cx + radius < m_MinX || cx - radius > m_MaxX ||
+            cz + radius < m_MinZ || cz - radius > m_MaxZ)
+            return;
+
+        int ix0 = std::max(0, std::min(m_GridW - 1, static_cast<int>(std::floor((cx - radius - m_MinX) / m_CellSize))));
+        int ix1 = std::max(0, std::min(m_GridW - 1, static_cast<int>(std::floor((cx + radius - m_MinX) / m_CellSize))));
+        int iz0 = std::max(0, std::min(m_GridH - 1, static_cast<int>(std::floor((cz - radius - m_MinZ) / m_CellSize))));
+        int iz1 = std::max(0, std::min(m_GridH - 1, static_cast<int>(std::floor((cz + radius - m_MinZ) / m_CellSize))));
+
+        const float radius_sq = radius * radius;
+        for (int gz = iz0; gz <= iz1; ++gz)
+        {
+            const size_t row_base = static_cast<size_t>(gz) * static_cast<size_t>(m_GridW);
+            for (int gx = ix0; gx <= ix1; ++gx)
+            {
+                const size_t cell = row_base + static_cast<size_t>(gx);
+                const size_t begin_k = m_CellOffsets[cell];
+                const size_t end_k   = m_CellOffsets[cell + 1];
+                for (size_t k = begin_k; k < end_k; ++k)
+                {
+                    const float dx = m_ItemPositions[k].x - cx;
+                    const float dz = m_ItemPositions[k].y - cz;
+                    const float d2 = dx * dx + dz * dz;
+                    if (d2 <= radius_sq)
+                        callback(m_ItemIndices[k], d2);
+                }
+            }
+        }
+    }
+
+private:
+    float                    m_MinX = 0.0f;
+    float                    m_MinZ = 0.0f;
+    float                    m_MaxX = 0.0f;
+    float                    m_MaxZ = 0.0f;
+    float                    m_CellSize = 64.0f;
+    int                      m_GridW = 0;
+    int                      m_GridH = 0;
+    std::vector<size_t>      m_CellOffsets;
+    std::vector<size_t>      m_ItemIndices;
+    std::vector<glm::vec2>   m_ItemPositions;
+};
 
 // Carregamento e renderização das árvores 3D instanciadas no terreno
+// DrawTreeForest: radius < 0.0f usa g_TreeDrawRadius; radius == 0.0f (ou g_TreeDrawRadius <= 0.0f) renderiza 100% das árvores.
 void BuildTreeForestAndAddToVirtualScene(
     const char* obj_filename       = "../../../data/tree.obj",
     const char* instances_filename = "../../../data/terrain/trees.txt"
 );
-void DrawTreeForest();
+void DrawTreeForest(const glm::vec3& center, float radius = -1.0f);
+size_t GetVisibleTreeCount();
+size_t GetTotalTreeCount();
 void DrawRoadCurbs();
 
 // Funções de shaders e GPU
@@ -101,6 +236,11 @@ extern GLint  g_projection_uniform;
 extern GLint  g_object_id_uniform;
 extern GLint  g_bbox_min_uniform;
 extern GLint  g_bbox_max_uniform;
+extern GLint  g_use_instancing_uniform;
+extern float  g_TreeDrawRadius;
+const float   kTreeRadiusLow = 180.0f; // F6: círculo menor (maior performance)
+const float   kTreeRadiusMed = 350.0f; // F7: círculo padrão
+const float   kTreeRadiusAll = 0.0f;   // F8: 100% das árvores (sem culling de raio)
 extern GLuint g_NumLoadedTextures;
 extern bool   g_HasSatelliteTexture;
 extern bool   g_SatelliteTerrainMode;
