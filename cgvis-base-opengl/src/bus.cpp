@@ -25,6 +25,7 @@
 
 #include "scene.h"
 #include "matrices.h"
+#include "collisions.h"
 
 Bus g_Bus;
 
@@ -331,9 +332,14 @@ void Bus::UpdatePos(double deltaT){
 
     // Wheel base (distance between rear and front axles), from the wheel bboxes
     const SceneObject& wheel_fl = g_VirtualScene["wheel_fl"];
+    const SceneObject& wheel_fr = g_VirtualScene["wheel_fr"];
     const SceneObject& wheel_rl = g_VirtualScene["wheel_rl"];
     const SceneObject& wheel_rr = g_VirtualScene["wheel_rr"];
     const float wheel_base = std::abs(WheelCenter(wheel_fl).z - WheelCenter(wheel_rl).z) * scale.z;
+
+    // Salva pose anterior para o teste contínuo de trajetória
+    glm::vec4 prev_pos = position;
+    float     prev_yaw = yaw;
 
     // Update steering angle
     steering_target = glm::clamp(turn * 3.0f / (std::abs(speed) + 1.0f), -0.6f, 0.6f);
@@ -347,6 +353,27 @@ void Bus::UpdatePos(double deltaT){
     glm::vec4 forward = Matrix_Rotate_Y(yaw) * forward_local;
     position += forward * speed * (float)deltaT;
     position.w = 1.0f;
+
+    // Monta os 4 colisores esféricos das rodas a partir das bounding boxes do .obj
+    auto make_wheel = [&](const SceneObject& w) -> WheelCollider {
+        glm::vec3 c = WheelCenter(w);
+        float half_width = (w.bbox_max.x - w.bbox_min.x) * 0.5f * scale.x;
+        return { glm::vec4(c.x, 0.0f, c.z, 1.0f), std::max(0.22f, half_width) };
+    };
+    WheelCollider wheels[4] = {
+        make_wheel(wheel_fl),
+        make_wheel(wheel_fr),
+        make_wheel(wheel_rl),
+        make_wheel(wheel_rr)
+    };
+
+    // Resolve colisão das rodas com o meio-fio ANTES da suspensão!
+    Collisions::ResolveBusCurbCollision(
+        prev_pos, prev_yaw,
+        position, yaw, speed,
+        scale, forward_local,
+        wheels
+    );
 
     // Update wheel rotation
     wheel_angle += (speed * deltaT) / (WheelRadius(wheel_rr) * scale.y);

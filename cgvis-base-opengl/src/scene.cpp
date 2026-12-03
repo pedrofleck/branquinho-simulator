@@ -39,6 +39,7 @@
 #include <stb_image.h>
 #include <glm/gtc/type_ptr.hpp>
 
+#include "collisions.h"
 #include "matrices.h"
 #include "utils.h"
 
@@ -1167,6 +1168,7 @@ struct PreparedCurbMesh
 {
     std::vector<TerrainVertex> curb_verts;
     std::vector<GLuint>        curb_indices;
+    std::vector<CurbSegment>   curb_segments;
     glm::vec3                  bbox_min = glm::vec3(0.0f);
     glm::vec3                  bbox_max = glm::vec3(0.0f);
     size_t                     chain_count = 0;
@@ -1367,6 +1369,28 @@ static PreparedCurbMesh PrepareRoadCurbsMeshCPU(
                 glm::vec3 nseg = (nl > 1e-6f) ? glm::vec3(n4.x / nl, n4.y / nl, n4.z / nl) : glm::vec3(0.0f, 1.0f, 0.0f);
                 if (nseg.y < 0.0f) nseg = -nseg;
                 nt0 = nt1 = nseg;
+            }
+
+            // Segmento 2D da parede interna (voltada para o asfalto)
+            glm::vec2 seg_d = i1_xz - i0_xz;
+            float seg_len = std::hypot(seg_d.x, seg_d.y);
+            if (seg_len > 1e-4f) // garante que o vetor não é 0 ou quase 0
+            {
+                // Normal perpendicular ao segmento, orientada para o mesmo lado de (ni0 + ni1) (para dentro da pista)
+                glm::vec2 n_cand(-seg_d.y / seg_len, seg_d.x / seg_len);
+                glm::vec2 n_ref(ni0.x + ni1.x, ni0.z + ni1.z);
+                if (n_cand.x * n_ref.x + n_cand.y * n_ref.y < 0.0f)
+                    n_cand = -n_cand;
+
+                CurbSegment seg;
+                seg.p0     = glm::vec4(i0_xz.x, 0.0f, i0_xz.y, 1.0f); 
+                seg.p1     = glm::vec4(i1_xz.x, 0.0f, i1_xz.y, 1.0f);
+                seg.normal = glm::vec4(n_cand.x, 0.0f, n_cand.y, 0.0f);
+                seg.bbox.min_x = std::min(i0_xz.x, i1_xz.x);
+                seg.bbox.max_x = std::max(i0_xz.x, i1_xz.x);
+                seg.bbox.min_z = std::min(i0_xz.y, i1_xz.y);
+                seg.bbox.max_z = std::max(i0_xz.y, i1_xz.y);
+                result.curb_segments.push_back(seg);
             }
 
             glm::vec3 i_top0(i0_xz.x,      y_curb[i],     i0_xz.y);
@@ -2511,6 +2535,9 @@ static void UploadHeightmapGPU(const PreparedHeightmapData& data)
 
     // 5. Envia para a GPU a geometria 3D real do meio-fio sobre a borda interna do asfalto escuro
     UploadRoadCurbsMeshGPU(data.curbs);
+
+    // 6. Constrói a BVH de colisão para o meio-fio
+    Collisions::BuildCurbBVH(data.curbs.curb_segments);
 }
 
 void BuildHeightmapAndAddToVirtualScene(

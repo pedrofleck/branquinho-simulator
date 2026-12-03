@@ -13,6 +13,7 @@ set(SOURCES
   src/bus.cpp           # Entidade do ônibus Mascarello Gran Midi e composição da matriz Model
   src/lighting.cpp      # Dinâmica de iluminação solar (hora do dia), céu e névoa exponencial
   src/splash.cpp        # Tela de abertura (Splash Screen) escalável com a resolução
+  src/collisions.cpp    # Cálculo de colisões entre o ônibus e a pista (AABB2D e BVH)
 
   # Infraestrutura da disciplina e utilitários
   src/correcao.cpp      # Callback mandatório para testes automatizados da disciplina (não alterar)
