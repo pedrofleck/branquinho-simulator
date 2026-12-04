@@ -40,7 +40,7 @@ static const BusMaterial kBusMaterials[] =
     { "Interna",       glm::vec3(0.5f),                      glm::vec3(0.04f),      400.0f,  false, nullptr },
     { "Suportes",      glm::vec3(0.3f),                      glm::vec3(0.04f),      400.0f,  false, nullptr },
     { "Amarelo",       glm::vec3(0.7f, 0.7f, 0.0f),          glm::vec3(0.04f),      400.0f,  false, nullptr },
-    { "Bancos",        glm::vec3(0.25f),                     glm::vec3(0.04f),      400.0f,  false, nullptr },
+    { "Bancos",        glm::vec3(0.08f, 0.19f, 0.36f),       glm::vec3(0.01f),      100.0f,  false, nullptr },
     { "Preferencial",  glm::vec3(0.25f),                     glm::vec3(0.04f),      400.0f,  false, "textires/bancos.png" },
     { "Metal",         glm::vec3(0.35f),                     glm::vec3(1.0f),       1000.0f,  true, nullptr },
     { "Emergencia",    glm::vec3(0.9f, 0.0f, 0.0f),          glm::vec3(0.8f),       400.0f,  false, nullptr },
@@ -56,6 +56,7 @@ static const BusMaterial kBusMaterials[] =
 
     // --- Vidro (por enquanto opaco: escuro, com reflexo do céu pelo verniz) ---
     { "Vidro",         glm::vec3(0.015f, 0.020f, 0.020f),    glm::vec3(0.04f),     1000.0f,  true,  nullptr },
+    { "Parabrisa",     glm::vec3(0.015f, 0.020f, 0.020f),    glm::vec3(0.04f),     1000.0f,  true,  nullptr },
 
     // --- Borrachas, plásticos e chassi ---
     { "Borracha",      glm::vec3(0.010f),                    glm::vec3(0.04f),        8.0f,  false, nullptr },
