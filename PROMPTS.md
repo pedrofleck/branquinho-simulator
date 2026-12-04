@@ -169,3 +169,8 @@ PROMPT: Existem outros objetos no ônibus que tem mais de um material, como as r
 # Câmera Orbit controlada pelo mouse com retorno automático à traseira
 
 PROMPT: Faça com que a câmera Oribt (que é a default) use o mouse para girar, sem precisar clicar com o botão do mouse, e esconda o cursor da tela. A câmera Bumper permanece do jeito que está. Quando a câmera Orbit é movida, ela fica parada no máximo 3 segundos na posição que o jogador deixou, depois ela suavemente retorna para a traseira do ônibus e acompanhe sua rotação.
+---
+
+# Troca automática de marcha ao segurar o freio
+
+PROMPT: Mude o comportamento do freio. Com o ônibus em movimento para frente, quando o jogador segura a tecla S, o ônibus freia até parar. Depois de parado, ainda segurando a tecla S, ele automaticamente engata a marcha ré e anda para trás, sem que seja necessário soltar o S e pressionar novamente. O inverso também vale, com o ônibus andando para trás e segurando W, primeiro o freio aciona, depois o motor acelera o ônibus para frente.

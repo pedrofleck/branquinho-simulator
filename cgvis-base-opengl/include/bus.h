@@ -42,17 +42,18 @@ public:
     //   gear = +1 (marcha à frente): W acelera, S freia.
     //   gear = -1 (marcha à ré):     S acelera para trás, W freia.
     //   Parado com o pedal de freio pressionado, o ônibus fica travado (brake_hold).
-    //   Soltar o freio e pressioná-lo de novo, ainda parado, troca a marcha.
+    //   Continuando a segurar o freio por gear_change_delay segundos, a marcha é trocada
+    //   automaticamente e a mesma tecla passa a ser o acelerador no sentido oposto.
     int   gear;
     float brake_force;          // desaceleração atual do freio (m/s²)
     float brake_max;            // limite da desaceleração do freio (m/s²)
     float brake_rise_rate;      // aumento do freio com o pedal pressionado (m/s³)
     float brake_release_rate;   // queda do freio ao soltar o pedal (m/s³), mais rápida
     bool  brake_hold;           // parado com o freio pressionado: não se move
-    bool  gear_change_armed;    // parou segurando o freio e soltou: próximo toque troca a marcha
+    float brake_hold_time;      // tempo (s) parado com o freio pressionado
+    float gear_change_delay;    // tempo (s) parado segurando o freio até engatar a marcha oposta
     float gravity;              // aceleração da gravidade (m/s²)
     float terrain_pitch;        // inclinação longitudinal do terreno sob o ônibus (rad, + = frente mais alta)
-    bool  prev_keyW, prev_keyS; // estado das teclas no quadro anterior (detecção de toque)
 
     // Suspensão
     //   A carroceria é um sistema massa-mola-amortecedor em 3 graus de liberdade

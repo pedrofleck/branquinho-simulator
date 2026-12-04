@@ -63,10 +63,10 @@ Bus::Bus(){
     brake_rise_rate    = 10.0f;   // Velocidade para atingir o máximo
     brake_release_rate = 12.0f;  // zera em ~0.5 s ao soltar
     brake_hold         = false;
-    gear_change_armed  = false;
+    brake_hold_time    = 0.0f;
+    gear_change_delay  = 0.25f;  // breve pausa parado antes de engatar a marcha oposta
     gravity            = 9.81f;
     terrain_pitch      = 0.0f;
-    prev_keyW = prev_keyS = false;
 
     // Suspensão
     heave        = 0.0f;
@@ -332,28 +332,27 @@ void Bus::UpdatePos(double deltaT){
     // --- Pedais conforme a marcha: em ré, S acelera e W freia ---
     bool throttle_pedal = (gear > 0) ? keyW : keyS;
     bool brake_pedal    = (gear > 0) ? keyS : keyW;
-    bool brake_prev     = (gear > 0) ? prev_keyS : prev_keyW;
-
-    // Soltou o freio com o ônibus travado: libera e arma a troca de marcha
+    // Soltou o freio com o ônibus travado: libera
     if (brake_hold && !brake_pedal)
     {
-        brake_hold        = false;
-        gear_change_armed = true;
+        brake_hold      = false;
+        brake_hold_time = 0.0f;
     }
-    // A troca deixa de valer se o ônibus começar a andar ou se acelerar
-    if (gear_change_armed && (std::abs(speed) > 0.5f || throttle_pedal))
-        gear_change_armed = false;
 
-    // Novo toque no freio, ainda parado: troca a marcha. A tecla tocada passa a ser o acelerador.
-    if (gear_change_armed && brake_pedal && !brake_prev)
+    // Parado e ainda segurando só o freio: após uma breve pausa, engata a marcha oposta.
+    // A tecla segurada passa a ser o acelerador, sem precisar soltá-la e pressionar de novo.
+    if (brake_hold && brake_pedal && !throttle_pedal)
     {
-        gear              = -gear;
-        gear_change_armed = false;
-        std::swap(throttle_pedal, brake_pedal);
-        printf("Cambio: %s\n", gear > 0 ? "MARCHA A FRENTE (D)" : "MARCHA A RE (R)");
+        brake_hold_time += dt;
+        if (brake_hold_time >= gear_change_delay)
+        {
+            gear            = -gear;
+            brake_hold      = false;
+            brake_hold_time = 0.0f;
+            std::swap(throttle_pedal, brake_pedal);
+            printf("Cambio: %s\n", gear > 0 ? "MARCHA A FRENTE (D)" : "MARCHA A RE (R)");
+        }
     }
-    prev_keyW = keyW;
-    prev_keyS = keyS;
 
     // --- Força do freio: sobe devagar até o limite, cai rápido ao soltar ---
     if (brake_pedal) brake_force = std::min(brake_max, brake_force + brake_rise_rate * dt);
