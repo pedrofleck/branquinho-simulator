@@ -52,6 +52,12 @@ public:
     bool  brake_hold;           // parado com o freio pressionado: não se move
     float brake_hold_time;      // tempo (s) parado com o freio pressionado
     float gear_change_delay;    // tempo (s) parado segurando o freio até engatar a marcha oposta
+    // Freio de mão (Espaço, segurar): soma-se ao atrito do freio de pé. É mais forte que o motor,
+    //   então mantém o ônibus parado mesmo acelerando ou em rampa, sem interferir no câmbio.
+    float handbrake_force;      // desaceleração atual do freio de mão (m/s²)
+    float handbrake_max;        // limite da desaceleração do freio de mão (m/s²)
+    float handbrake_rise_rate;  // aumento com a tecla pressionada (m/s³)
+    float handbrake_release_rate; // queda ao soltar a tecla (m/s³)
     float gravity;              // aceleração da gravidade (m/s²)
     float terrain_pitch;        // inclinação longitudinal do terreno sob o ônibus (rad, + = frente mais alta)
 
@@ -84,6 +90,7 @@ public:
     bool keyA;
     bool keyS;
     bool keyD;
+    bool keySpace;              // freio de mão (segurar)
 
     // Estado dos faróis frontais:
     //   headlight_state (tecla L):

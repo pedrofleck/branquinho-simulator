@@ -65,6 +65,10 @@ Bus::Bus(){
     brake_hold         = false;
     brake_hold_time    = 0.0f;
     gear_change_delay  = 0.25f;  // breve pausa parado antes de engatar a marcha oposta
+    handbrake_force        = 0.0f;
+    handbrake_max          = 7.0f;   // > engine_max_accel: segura o ônibus mesmo acelerando
+    handbrake_rise_rate    = 20.0f;  // atinge o máximo em ~0.35 s
+    handbrake_release_rate = 20.0f;
     gravity            = 9.81f;
     terrain_pitch      = 0.0f;
 
@@ -96,6 +100,7 @@ Bus::Bus(){
     keyA = false;
     keyS = false;
     keyD = false;
+    keySpace = false;
     headlight_state       = 0;
     high_beam_held        = false;
     high_beam_latched     = false;
@@ -116,6 +121,10 @@ void Bus::OnKey(int key, int action){
         keyA = isPressed;
     } else if (key == GLFW_KEY_D){
         keyD = isPressed;
+    } else if (key == GLFW_KEY_SPACE){
+        if (isPressed != keySpace)
+            printf("Freio de mao (Espaco): %s\n", isPressed ? "PUXADO" : "SOLTO");
+        keySpace = isPressed;
     }
 
     // Tecla L alterna em ciclo os estágios do farol frontal:
@@ -358,6 +367,10 @@ void Bus::UpdatePos(double deltaT){
     if (brake_pedal) brake_force = std::min(brake_max, brake_force + brake_rise_rate * dt);
     else             brake_force = std::max(0.0f,      brake_force - brake_release_rate * dt);
 
+    // --- Freio de mão: mesma lógica, independente do câmbio ---
+    if (keySpace) handbrake_force = std::min(handbrake_max, handbrake_force + handbrake_rise_rate * dt);
+    else          handbrake_force = std::max(0.0f,          handbrake_force - handbrake_release_rate * dt);
+
     // --- Dinâmica longitudinal (acelerações em m/s², + = para frente do ônibus) ---
     if (brake_hold)
     {
@@ -374,7 +387,7 @@ void Bus::UpdatePos(double deltaT){
         const float a_gravity = -gravity * std::sin(terrain_pitch); // componente do peso ao longo da rampa
         const float a_applied = a_engine + a_gravity;
         // Rolamento + freio agem como atrito: opõem-se ao movimento, mas nunca o invertem
-        const float a_friction = rolling_resistance + brake_force;
+        const float a_friction = rolling_resistance + brake_force + handbrake_force;
 
         if (speed == 0.0f)
         {

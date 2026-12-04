@@ -174,3 +174,9 @@ PROMPT: Faça com que a câmera Oribt (que é a default) use o mouse para girar,
 # Troca automática de marcha ao segurar o freio
 
 PROMPT: Mude o comportamento do freio. Com o ônibus em movimento para frente, quando o jogador segura a tecla S, o ônibus freia até parar. Depois de parado, ainda segurando a tecla S, ele automaticamente engata a marcha ré e anda para trás, sem que seja necessário soltar o S e pressionar novamente. O inverso também vale, com o ônibus andando para trás e segurando W, primeiro o freio aciona, depois o motor acelera o ônibus para frente.
+
+---
+
+# Freio de mão na tecla Espaço
+
+PROMPT: Adicione um freio de mão na tecla Espaço

@@ -460,7 +460,7 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
     }
     else
     {
-        // Encaminha teclas de movimentação (W, A, S, D) e faróis (L, P) para o controle do ônibus
+        // Encaminha teclas de movimentação (W, A, S, D), freio de mão (Espaço) e faróis (L, P) para o controle do ônibus
         g_Bus.OnKey(key, action);
     }
 
