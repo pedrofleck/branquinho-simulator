@@ -33,7 +33,8 @@ namespace Collisions {
         float&               speed,
         const glm::vec3&     scale,
         const glm::vec4&     forward_local,
-        const WheelCollider  wheels[4]
+        const WheelCollider  wheels[4],
+        float                dt
     );
 }
 

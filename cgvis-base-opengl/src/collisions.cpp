@@ -113,7 +113,8 @@ void ResolveBusCurbCollision(
     float&               speed,
     const glm::vec3&     scale,
     const glm::vec4&     forward_local,
-    const WheelCollider  wheels[4]
+    const WheelCollider  wheels[4],
+    float                dt
 )
 {
     if (g_BVHNodes.empty())
@@ -249,20 +250,37 @@ void ResolveBusCurbCollision(
         collided_any = true;
     }
 
-    // Deslizamento suave ao longo do meio-fio
+    // Resposta à colisão: punição clara de velocidade sem parar seco nem alterar o yaw
     if (collided_any)
     {
         glm::vec4 fwd = Matrix_Rotate_Y(yaw) * forward_local;
+        fwd.y = 0.0f;
+        fwd.w = 0.0f;
+        float flen = norm(fwd);
+        if (flen > 1e-6f)
+            fwd = fwd / flen;
+
+        glm::vec4 move_dir = (speed >= 0.0f) ? fwd : -fwd;
+        float impact_cos = std::max(0.0f, -dotproduct(move_dir, last_normal));
         float vn = dotproduct(fwd * speed, last_normal);
-        if (vn < 0.0f)
+
+        if (vn < -0.5f && impact_cos <= 0.70f)
         {
-            glm::vec4 v_tan = fwd * speed - last_normal * vn;
-            float tan_speed = norm(v_tan);
-            float frontal = std::fabs(dotproduct(fwd, last_normal));
-            if (frontal > 0.85f)
+            float bounce = std::min(0.025f, std::fabs(vn) * dt * 0.30f);
+            pos += last_normal * bounce;
+            pos.w = 1.0f;
+        }
+
+        if (impact_cos > 0.70f)
+        {
+            speed *= std::exp(-10.0f * dt);
+            if (std::fabs(speed) < 0.25f)
                 speed = 0.0f;
-            else
-                speed = (speed >= 0.0f ? 1.0f : -1.0f) * tan_speed * 0.85f;
+        }
+        else
+        {
+            float curb_drag = 2.2f + 4.0f * impact_cos;
+            speed *= std::exp(-curb_drag * dt);
         }
     }
 }
