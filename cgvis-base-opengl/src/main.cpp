@@ -252,6 +252,7 @@ int main(int argc, char* argv[])
     g_Bus.position.z = BUS_INITIAL_Z;
     g_Bus.position.y = GetTerrainHeight(g_Bus.position.x, g_Bus.position.z);
     g_Bus.yaw        = BUS_INITIAL_YAW_DEG * (3.14159265f / 180.0f);
+    g_Camera.theta   = g_Bus.yaw;   // câmera Orbit inicia na traseira do ônibus
 
     // Carrega os postes de iluminação do mapa (ou usa poste de fallback caso o arquivo não exista)
     if (!g_Lighting.LoadStreetLampsFromFile("../../../data/terrain/lightpoles.txt"))
@@ -300,6 +301,10 @@ int main(int argc, char* argv[])
         // Atualiza a física/cinemática do ônibus e a câmera livre (se ativa) antes de calcular câmera e faróis
         g_Bus.UpdatePos(deltaT);
         g_Camera.UpdateFreeCamera(deltaT);
+        g_Camera.UpdateOrbitCamera(deltaT, g_Bus);
+
+        // Oculta/captura o cursor nas câmeras Orbit e Bumper e o libera na câmera Livre
+        g_Camera.ApplyCursorMode(window);
 
         // Atualiza a posição e direção dos faróis frontais conforme o estágio (L) e luz alta separada (P)
         g_Lighting.UpdateBusHeadlights(g_Bus.GetModelMatrix(), g_Bus.yaw, g_Bus.headlight_state, g_Bus.IsHighBeamActive());

@@ -5,6 +5,7 @@
 #include <glm/vec4.hpp>
 
 class Bus;  // declaração antecipada
+struct GLFWwindow;
 
 // Classe que encapsula a câmera Look-At em coordenadas esféricas e projeções
 class Camera
@@ -36,6 +37,16 @@ public:
     bool   left_button_pressed;
     double last_cursor_x;
     double last_cursor_y;
+    bool   cursor_reset_pending;   // ignora o primeiro evento após capturar/liberar o cursor
+
+    // Câmera Orbit controlada pelo mouse (sem clique) com retorno automático à traseira
+    float mouse_sensitivity;       // radianos por pixel de movimento do mouse
+    float orbit_idle_time;         // segundos desde o último movimento do mouse na Orbit
+    float orbit_hold_duration;     // tempo máximo parado na posição deixada pelo jogador
+    float orbit_return_ramp;       // duração da rampa de aceleração do retorno (suaviza o início)
+    float orbit_return_rate;       // taxa (1/s) da aproximação exponencial à traseira
+    float orbit_default_phi;       // inclinação vertical padrão atrás do ônibus
+    bool  cursor_captured;         // estado atualmente aplicado à janela (GLFW_CURSOR_DISABLED)
 
     // Eventos de entrada
     void OnCursorPos(double xpos, double ypos);
@@ -46,6 +57,8 @@ public:
     void ToggleFreeCamera(const glm::vec4& focus_position);
     void OnKey(int key, int action);
     void UpdateFreeCamera(double deltaT);
+    void UpdateOrbitCamera(double deltaT, const Bus& bus);
+    void ApplyCursorMode(GLFWwindow* window);
 
     // Métodos de cálculo de matrizes usando matrices.h
     glm::vec4 GetFreeViewDirection() const;

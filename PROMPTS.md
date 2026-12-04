@@ -162,3 +162,10 @@ PROMPT: Aplique as texturas no ônibus conforme foi mapeado no Blender.
 # Tabela de materiais do ônibus definida em código
 
 PROMPT: Existem outros objetos no ônibus que tem mais de um material, como as rodas e as portas. Implemente uma tabela de materiais que será utilizada para aplicar os materiais corretos às diferentes partes do ônibus. Note que nós queremos definir os parâmetros do material em código, e não usar os que foram gerados pelo .mtl.
+
+
+---
+
+# Câmera Orbit controlada pelo mouse com retorno automático à traseira
+
+PROMPT: Faça com que a câmera Oribt (que é a default) use o mouse para girar, sem precisar clicar com o botão do mouse, e esconda o cursor da tela. A câmera Bumper permanece do jeito que está. Quando a câmera Orbit é movida, ela fica parada no máximo 3 segundos na posição que o jogador deixou, depois ela suavemente retorna para a traseira do ônibus e acompanhe sua rotação.

@@ -5,8 +5,11 @@
 //   - Manter o estado da câmera em coordenadas esféricas (theta, phi,
 //     distance) em torno de um ponto de interesse (look-at), tipicamente o
 //     ônibus;
-//   - Tratar a entrada do mouse que controla a câmera (arrastar com o botão
-//     esquerdo altera theta/phi; scroll altera a distância);
+//   - Tratar a entrada do mouse que controla a câmera (na Orbit, o simples
+//     movimento do mouse — cursor oculto e capturado — altera theta/phi; na
+//     câmera livre, arrastar com o botão esquerdo; scroll altera a distância);
+//   - Na Orbit, após no máximo 3 s sem movimento do mouse, retornar
+//     suavemente para a traseira do ônibus e acompanhar sua rotação;
 //   - Calcular a matriz View via Matrix_Camera_View() e a matriz Projection
 //     (perspectiva ou ortográfica) via Matrix_Perspective()/Matrix_Orthographic(),
 //     considerando a razão de aspecto da janela e os planos near/far.
@@ -41,6 +44,15 @@ Camera::Camera(){
     left_button_pressed = false;
     last_cursor_x = 0.0;
     last_cursor_y = 0.0;
+    cursor_reset_pending = true;
+    mouse_sensitivity   = 0.002f;
+    orbit_hold_duration = 2.0f;
+    orbit_return_ramp   = 0.8f;
+    orbit_return_rate   = 3.0f;
+    orbit_default_phi   = phi;
+    // Começa "ocioso" para já iniciar atrás do ônibus acompanhando sua rotação
+    orbit_idle_time     = orbit_hold_duration + orbit_return_ramp;
+    cursor_captured     = false;
     mode = Orbit;
     previous_mode = Orbit;
     bumper_offset_local = glm::vec4(0.0f, 1.6f, -8.0f, 1.0f);
@@ -51,31 +63,51 @@ Camera::Camera(){
     keyD = false;
 }
 
+// Reduz um ângulo ao intervalo [-pi, pi]
+static float WrapAngle(float a)
+{
+    const float kPi = 3.14159265f;
+    const float kTwoPi = 2.0f * kPi;
+    a = std::fmod(a + kPi, kTwoPi);
+    if (a < 0.0f) a += kTwoPi;
+    return a - kPi;
+}
+
 void Camera::OnCursorPos(double xpos, double ypos)
 {
     // Só executa se câmera estiver em Orbit ou Free
     if (mode == Bumper) return;
 
-    if (left_button_pressed)
+    // Orbit: o cursor fica oculto/capturado e qualquer movimento gira a câmera
+    if (mode == Orbit)
     {
+        // Após capturar o cursor, a GLFW reposiciona-o; descarta esse salto
+        if (cursor_reset_pending)
+        {
+            last_cursor_x = xpos;
+            last_cursor_y = ypos;
+            cursor_reset_pending = false;
+            return;
+        }
+
         float dx = (float)(xpos - last_cursor_x);
         float dy = (float)(ypos - last_cursor_y);
-
-        theta -= 0.01f * dx;
-        phi   += 0.01f * dy;
-
-        // No modo Orbit limita phimin > 0 para não atravessar o chão;
-        // no modo Free permite olhar livremente para cima e para baixo
-        float phimax = 3.141592f / 2.0f - 0.05f;
-        float phimin = (mode == Free) ? -phimax : 0.02f;
-
-        if (phi > phimax)
-            phi = phimax;
-        if (phi < phimin)
-            phi = phimin;
-
         last_cursor_x = xpos;
         last_cursor_y = ypos;
+
+        if (dx == 0.0f && dy == 0.0f) return;
+
+        theta = WrapAngle(theta - mouse_sensitivity * dx);
+        phi  += mouse_sensitivity * dy;
+
+        const float phimax = 3.141592f / 2.0f - 0.05f;
+        const float phimin = 0.02f;
+        if (phi > phimax) phi = phimax;
+        if (phi < phimin) phi = phimin;
+
+        // Jogador moveu a câmera: reinicia a contagem de espera
+        orbit_idle_time = 0.0f;
+        return;
     }
 }
 
@@ -147,6 +179,48 @@ void Camera::UpdateFreeCamera(double deltaT)
     free_position.w = 1.0f;
 }
 
+// Retorno automático da câmera Orbit para a traseira do ônibus.
+// Toda a atualização é baseada em Delta t (sem passos fixos por quadro).
+void Camera::UpdateOrbitCamera(double deltaT, const Bus& bus)
+{
+    if (mode != Orbit) return;
+
+    const float dt = (float)deltaT;
+    orbit_idle_time += dt;
+
+    // Ainda dentro do tempo de espera: mantém a posição deixada pelo jogador
+    if (orbit_idle_time <= orbit_hold_duration) return;
+
+    // Rampa suave (smoothstep) para a velocidade de retorno não começar bruscamente
+    float t = (orbit_idle_time - orbit_hold_duration) / orbit_return_ramp;
+    if (t > 1.0f) t = 1.0f;
+    const float ramp = t * t * (3.0f - 2.0f * t);
+
+    // Aproximação exponencial independente da taxa de quadros: 1 - e^(-k*dt)
+    const float alpha = ramp * (1.0f - std::exp(-orbit_return_rate * dt));
+
+    // Traseira do ônibus: forward = Rotate_Y(yaw) * (0,0,-1) = (-sin yaw, 0, -cos yaw);
+    // o offset da câmera (sin theta, cos theta) aponta para trás quando theta = yaw.
+    const float theta_target = bus.yaw;
+    theta = WrapAngle(theta + alpha * WrapAngle(theta_target - theta));
+    phi  += alpha * (orbit_default_phi - phi);
+}
+
+// Captura e oculta o cursor nas câmeras Orbit e Bumper (a câmera Livre usa cursor normal)
+void Camera::ApplyCursorMode(GLFWwindow* window)
+{
+    const bool want_captured = (mode == Orbit || mode == Bumper);
+    if (want_captured == cursor_captured) return;
+
+    glfwSetInputMode(window, GLFW_CURSOR, want_captured ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+    if (want_captured && glfwRawMouseMotionSupported())
+        glfwSetInputMode(window, GLFW_RAW_MOUSE_MOTION, GLFW_TRUE);
+
+    cursor_captured = want_captured;
+    cursor_reset_pending = true;
+    left_button_pressed = false;
+}
+
 void Camera::SetScreenRatio(int width, int height)
 {
     screen_ratio = (float)width / (float)height;
@@ -198,6 +272,11 @@ void Camera::ToggleCameraMode(){
     {
         mode = Orbit;
         if (phi < 0.02f) phi = 0.02f;
+        // Volta acompanhando a traseira do ônibus (sem esperar os 2 s)
+        orbit_idle_time = orbit_hold_duration;
+        // O cursor continua capturado vindo da Bumper, mas seus movimentos foram
+        // ignorados lá; descarta o primeiro evento para evitar um salto da câmera
+        cursor_reset_pending = true;
     }
 }
 
@@ -217,6 +296,7 @@ void Camera::ToggleFreeCamera(const glm::vec4& focus_position){
     {
         mode = previous_mode;
         if (mode == Orbit && phi < 0.02f) phi = 0.02f;
+        if (mode == Orbit) orbit_idle_time = orbit_hold_duration;
         printf("Camera: %s\n", (mode == Orbit) ? "Orbit" : "Bumper");
     }
 }
