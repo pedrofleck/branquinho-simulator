@@ -33,6 +33,7 @@
 #include "camera.h"
 #include "bus.h"
 #include "lighting.h"
+#include "antialiasing.h"
 #include "splash.h"
 
 // Variáveis de controle de execução
@@ -264,6 +265,10 @@ int main(int argc, char* argv[])
     splash.Destroy();
     g_SplashActive = false;
 
+    int curFbW = 800, curFbH = 600;
+    glfwGetFramebufferSize(window, &curFbW, &curFbH);
+    g_AntiAliasing.Init(curFbW, curFbH);
+
     // ------------------------------------------------------------------------
     // 3. Configuração de Estado Global do OpenGL
     // ------------------------------------------------------------------------
@@ -285,6 +290,9 @@ int main(int argc, char* argv[])
 
     while (!glfwWindowShouldClose(window))
     {
+        // Direciona a renderização da cena 3D para o FBO do modo de anti-aliasing ativo
+        g_AntiAliasing.BeginScenePass();
+
         // Limpamos o framebuffer com a cor dinâmica do céu (variando com a hora do dia)
         glm::vec3 sky_color = g_Lighting.GetSkyColor();
         glClearColor(sky_color.r, sky_color.g, sky_color.b, 1.0f);
@@ -346,6 +354,9 @@ int main(int argc, char* argv[])
         // Renderiza os postes de iluminação e suas lâmpadas superiores (com culling de distância no modo normal)
         g_Lighting.DrawLightPoles(active_focus_pos, is_free_cam ? 0.0f : 450.0f);
 
+        // Finaliza a passada de cena (aplica FXAA ou faz blit do MSAA para o framebuffer 0)
+        g_AntiAliasing.EndScenePass();
+
         // Exibe rótulos "#ID" flutuantes acima dos postes próximos quando ativo (F9)
         if (g_ShowPoleIDs)
             g_Lighting.DrawLightPoleIDs(window, view, projection, active_focus_pos, is_free_cam ? 220.0f : 130.0f);
@@ -360,7 +371,8 @@ int main(int argc, char* argv[])
         glfwPollEvents();
     }
 
-    // Finalizamos e liberamos recursos da GLFW
+    // Finalizamos e liberamos recursos de AA e da GLFW
+    g_AntiAliasing.Destroy();
     glfwTerminate();
     return 0;
 }
@@ -377,8 +389,9 @@ void FramebufferSizeCallback(GLFWwindow* window, int width, int height)
     // Mapeamento das coordenadas normalizadas de dispositivo (NDC) para pixels da tela
     glViewport(0, 0, width, height);
 
-    // Atualiza a razão de aspecto da câmera para evitar distorções nas matrizes de projeção
+    // Atualiza a razão de aspecto da câmera e os FBOs de anti-aliasing
     g_Camera.SetScreenRatio(width, height);
+    g_AntiAliasing.Resize(width, height);
 }
 
 void MouseButtonCallback(GLFWwindow* window, int button, int action, int mods)
@@ -521,6 +534,10 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
         g_Camera.ToggleFreeCamera(g_Bus.GetCenterGlobal());
     }
 
+    // Tecla F12 alterna o modo de Anti-Aliasing (FXAA -> MSAA 2x -> MSAA 4x -> MSAA 8x -> OFF)
+    if (key == GLFW_KEY_F12 && action == GLFW_PRESS)
+        g_AntiAliasing.CycleMode();
+
     // Tecla O alterna entre Projeção Perspectiva e Projeção Ortográfica (tecla P reservada para Luz Alta)
     if (key == GLFW_KEY_O && action == GLFW_PRESS)
         g_Camera.use_perspective = !g_Camera.use_perspective;
@@ -529,6 +546,7 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
     if (key == GLFW_KEY_R && action == GLFW_PRESS)
     {
         LoadShadersFromFiles();
+        g_AntiAliasing.ReloadShaders();
         fprintf(stdout, "Shaders recarregados com sucesso!\n");
         fflush(stdout);
     }
@@ -569,4 +587,8 @@ void TextRendering_ShowFramesPerSecond(GLFWwindow* window)
     float charwidth = TextRendering_CharWidth(window);
 
     TextRendering_PrintString(window, buffer, 1.0f - (numchars + 1) * charwidth, 1.0f - lineheight, 1.0f);
+
+    char aa_buf[48];
+    int  aa_len = snprintf(aa_buf, sizeof(aa_buf), "AA: %s (F12)", g_AntiAliasing.GetModeLabel());
+    TextRendering_PrintString(window, aa_buf, 1.0f - (aa_len + 1) * charwidth, 1.0f - 2.0f * lineheight, 1.0f);
 }

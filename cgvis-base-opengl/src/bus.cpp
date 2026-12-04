@@ -455,7 +455,8 @@ void Bus::UpdatePos(double deltaT){
         prev_pos, prev_yaw,
         position, yaw, speed,
         scale, forward_local,
-        wheels
+        wheels,
+        dt
     );
 
     // Update wheel rotation
