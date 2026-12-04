@@ -20,6 +20,18 @@
 #include <glm/vec4.hpp>
 #include <glm/mat4x4.hpp>
 
+struct GLFWwindow;
+
+// ----------------------------------------------------------------------------
+// Instância individual de poste com ID estável para identificação visual
+// ----------------------------------------------------------------------------
+struct LightPoleInstance
+{
+    int       id;
+    glm::vec3 ground_position;
+    glm::mat4 model_matrix;
+};
+
 // ----------------------------------------------------------------------------
 // Estrutura para fontes de luz locais direcionadas (Postes de Luz e Faróis)
 // ----------------------------------------------------------------------------
@@ -48,8 +60,8 @@ public:
     // Lista de luzes pontuais/direcionadas presentes na cena (ex.: postes de luz)
     std::vector<PointLight> point_lights;
 
-    // Lista de matrizes Model dos postes de iluminação posicionados no mapa
-    std::vector<glm::mat4> light_pole_matrices;
+    // Lista de postes de iluminação posicionados no mapa (com ID estável)
+    std::vector<LightPoleInstance> light_poles;
 
     // Faróis frontais do ônibus controlados pela tecla L (0 = Esquerdo, 1 = Direito)
     PointLight bus_headlights[2];
@@ -104,20 +116,27 @@ public:
     void OnKey(int key, int action);
 
     // Localiza e envia todos os uniforms de luz e névoa para o programa de shaders
-    // ativo na GPU (sun_direction, sun_color, ambient_color, fog_color, fog_density).
-    void ApplyUniforms(GLuint gpu_program_id, bool fog_enabled = true) const;
+    // ativo na GPU (sun_direction, sun_color, ambient_color, fog_color, fog_density,
+    // além dos faróis ativos e dos postes mais próximos de focus_pos).
+    void ApplyUniforms(GLuint gpu_program_id, bool fog_enabled = true, glm::vec3 focus_pos = glm::vec3(0.0f)) const;
 
     // Adiciona um poste de luz (lightpole.obj) na posição de chão especificada (X, Y, Z),
     // calculando sua matriz Model e registrando automaticamente o ponto de luz no topo.
-    void AddStreetLamp(glm::vec3 ground_position, float rotation_y = 0.0f, float scale = 0.5f);
+    void AddStreetLamp(glm::vec3 ground_position, float rotation_y = 0.0f, float scale = 0.5f, int id = -1);
+
+    // Carrega lista de postes de um arquivo texto (# comentarios, "id world_x world_z rot_deg scale").
+    bool LoadStreetLampsFromFile(const char* filename);
 
     // Atualiza a posição e orientação dos faróis frontais do ônibus a cada frame
     // conforme o estágio da tecla L (0=off, 1=luz menor do meio, 2=farol principal maior)
     // e o estado do farol separado de Luz Alta (tecla P).
     void UpdateBusHeadlights(const glm::mat4& bus_model_matrix, float bus_yaw, int headlight_state, bool high_beam_active);
 
-    // Renderiza todos os postes de luz e seus bulbos luminosos registrados na cena.
-    void DrawLightPoles() const;
+    // Renderiza os postes de luz dentro de max_dist (<= 0 desativa culling) de cull_pos.
+    void DrawLightPoles(const glm::vec3& cull_pos = glm::vec3(0.0f), float max_dist = 450.0f) const;
+
+    // Renderiza rótulos "#ID" flutuantes acima dos postes próximos a focus_pos.
+    void DrawLightPoleIDs(GLFWwindow* window, const glm::mat4& view, const glm::mat4& projection, const glm::vec3& focus_pos, float max_dist = 130.0f) const;
 };
 
 // Instância global do sistema de iluminação

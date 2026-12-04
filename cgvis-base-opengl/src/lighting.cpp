@@ -16,6 +16,8 @@
 
 #include <cmath>
 #include <cstdio>
+#include <fstream>
+#include <sstream>
 #include <string>
 #include <algorithm>
 #include <GLFW/glfw3.h>
@@ -23,6 +25,9 @@
 
 #include "matrices.h"
 #include "scene.h"
+
+void TextRendering_PrintString(GLFWwindow* window, const std::string &str, float x, float y, float scale = 1.0f);
+float TextRendering_CharWidth(GLFWwindow* window);
 
 // Instância global declarada em lighting.h
 Lighting g_Lighting;
@@ -148,7 +153,7 @@ void Lighting::OnKey(int key, int action)
 // Transfere o estado de iluminação da CPU para a memória da GPU (Fragment Shader)
 // através de variáveis uniformes declaradas em shader_fragment.glsl.
 // ----------------------------------------------------------------------------
-void Lighting::ApplyUniforms(GLuint gpu_program_id, bool fog_enabled) const
+void Lighting::ApplyUniforms(GLuint gpu_program_id, bool fog_enabled, glm::vec3 focus_pos) const
 {
     glm::vec4 sun_dir = GetSunDirection();
     glm::vec3 sun_col = GetSunColor();
@@ -177,26 +182,66 @@ void Lighting::ApplyUniforms(GLuint gpu_program_id, bool fog_enabled) const
         glUniform1f(glGetUniformLocation(gpu_program_id,  (prefix + "outer_cutoff_cos").c_str()), pl.outer_cutoff_cos);
     };
 
-    // Envia as fontes de luz fixas do mapa (postes) + faróis L + faróis separados de Luz Alta (P)
+    const int kMaxPointLights = 24;
     int total_sent = 0;
-    for (size_t i = 0; i < point_lights.size() && total_sent < 12; ++i)
-    {
-        UploadPointLight(total_sent++, point_lights[i]);
-    }
 
+    // 1. Faróis do ônibus têm prioridade absoluta (não podem ser deslocados pelos postes)
     if (bus_headlights_active)
     {
-        for (int h = 0; h < 2 && total_sent < 12; ++h)
-        {
+        for (int h = 0; h < 2 && total_sent < kMaxPointLights; ++h)
             UploadPointLight(total_sent++, bus_headlights[h]);
-        }
     }
 
     if (bus_high_beams_active)
     {
-        for (int h = 0; h < 2 && total_sent < 12; ++h)
-        {
+        for (int h = 0; h < 2 && total_sent < kMaxPointLights; ++h)
             UploadPointLight(total_sent++, bus_high_beams[h]);
+    }
+
+    // 2. Seleciona os postes mais próximos de focus_pos dentro de 200 m (XZ) com fade suave 150..200 m
+    const float kLightMaxDist   = 200.0f;
+    const float kLightFadeStart = 150.0f;
+    const float kLightMaxDist2  = kLightMaxDist * kLightMaxDist;
+
+    struct LampCandidate
+    {
+        size_t idx;
+        float  dist2;
+    };
+    std::vector<LampCandidate> nearby;
+    nearby.reserve(128);
+
+    for (size_t i = 0; i < point_lights.size(); ++i)
+    {
+        float dx = point_lights[i].position.x - focus_pos.x;
+        float dz = point_lights[i].position.z - focus_pos.z;
+        float d2 = dx * dx + dz * dz;
+        if (d2 <= kLightMaxDist2)
+            nearby.push_back({ i, d2 });
+    }
+
+    int slots_left = kMaxPointLights - total_sent;
+    if (slots_left > 0 && !nearby.empty())
+    {
+        size_t take = std::min(static_cast<size_t>(slots_left), nearby.size());
+        std::partial_sort(
+            nearby.begin(),
+            nearby.begin() + take,
+            nearby.end(),
+            [](const LampCandidate& a, const LampCandidate& b) { return a.dist2 < b.dist2; }
+        );
+
+        for (size_t k = 0; k < take; ++k)
+        {
+            PointLight pl = point_lights[nearby[k].idx];
+            float d = std::sqrt(nearby[k].dist2);
+            if (d > kLightFadeStart)
+            {
+                float u = std::min(1.0f, (d - kLightFadeStart) / (kLightMaxDist - kLightFadeStart));
+                float fade = 1.0f - (u * u * (3.0f - 2.0f * u));
+                pl.intensity *= fade;
+            }
+            UploadPointLight(total_sent++, pl);
         }
     }
 
@@ -348,7 +393,7 @@ void Lighting::UpdateBusHeadlights(const glm::mat4& bus_model_matrix, float bus_
 // armazena sua matriz Model para renderização e cria automaticamente o ponto
 // de luz direcionado para baixo na posição exata da lâmpada superior.
 // ----------------------------------------------------------------------------
-void Lighting::AddStreetLamp(glm::vec3 ground_position, float rotation_y, float scale)
+void Lighting::AddStreetLamp(glm::vec3 ground_position, float rotation_y, float scale, int id)
 {
     // Ajusta automaticamente a cota Y para tocar o relevo do terreno em (X, Z)
     ground_position.y = GetTerrainHeight(ground_position.x, ground_position.z);
@@ -361,7 +406,8 @@ void Lighting::AddStreetLamp(glm::vec3 ground_position, float rotation_y, float 
                          * Matrix_Rotate_Y(rotation_y)
                          * Matrix_Scale(scale, scale, scale);
 
-    light_pole_matrices.push_back(model_pole);
+    int pole_id = (id >= 0) ? id : (static_cast<int>(light_poles.size()) + 1);
+    light_poles.push_back({ pole_id, ground_position, model_pole });
 
     // Coordenada local da lâmpada superior (light_Cube.001) no arquivo lightpole.obj
     glm::vec4 lamp_world_pos = model_pole * glm::vec4(0.03f, 11.90f, 3.71f, 1.0f);
@@ -380,21 +426,100 @@ void Lighting::AddStreetLamp(glm::vec3 ground_position, float rotation_y, float 
     point_lights.push_back(lamp);
 }
 
+bool Lighting::LoadStreetLampsFromFile(const char* filename)
+{
+    std::ifstream file(filename);
+    if (!file.is_open())
+    {
+        fprintf(stderr, "WARNING: Could not open street lamps file: %s\n", filename);
+        return false;
+    }
+
+    const float kDegToRad = 3.14159265358979323846f / 180.0f;
+    std::string line;
+    int count = 0;
+
+    while (std::getline(file, line))
+    {
+        if (line.empty() || line[0] == '#')
+            continue;
+        std::istringstream iss(line);
+        int id = 0;
+        float wx = 0.0f, wz = 0.0f, rot_deg = 0.0f, scale = 0.5f;
+        if (!(iss >> id >> wx >> wz >> rot_deg >> scale))
+            continue;
+        AddStreetLamp(glm::vec3(wx, 0.0f, wz), rot_deg * kDegToRad, scale, id);
+        count++;
+    }
+
+    printf("Loaded %d street lamps from %s.\n", count, filename);
+    return count > 0;
+}
+
 // ----------------------------------------------------------------------------
 // DrawLightPoles()
 // Renderiza a estrutura metálica (pole_Cube) e o bulbo luminoso (light_Cube.001)
-// de todos os postes cadastrados na cena.
+// dos postes dentro do raio max_dist (<= 0 desativa culling).
 // ----------------------------------------------------------------------------
-void Lighting::DrawLightPoles() const
+void Lighting::DrawLightPoles(const glm::vec3& cull_pos, float max_dist) const
 {
-    for (size_t i = 0; i < light_pole_matrices.size(); ++i)
+    const float max_dist2 = (max_dist > 0.0f) ? (max_dist * max_dist) : 0.0f;
+
+    for (size_t i = 0; i < light_poles.size(); ++i)
     {
-        glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(light_pole_matrices[i]));
+        if (max_dist > 0.0f)
+        {
+            float dx = light_poles[i].ground_position.x - cull_pos.x;
+            float dz = light_poles[i].ground_position.z - cull_pos.z;
+            if (dx * dx + dz * dz > max_dist2)
+                continue;
+        }
+
+        glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(light_poles[i].model_matrix));
 
         glUniform1i(g_object_id_uniform, LIGHTPOLE);
         DrawVirtualObject("pole_Cube");
 
         glUniform1i(g_object_id_uniform, LIGHTBULB);
         DrawVirtualObject("light_Cube.001");
+    }
+}
+
+void Lighting::DrawLightPoleIDs(
+    GLFWwindow*      window,
+    const glm::mat4& view,
+    const glm::mat4& projection,
+    const glm::vec3& focus_pos,
+    float            max_dist
+) const
+{
+    const float max_dist2 = (max_dist > 0.0f) ? (max_dist * max_dist) : 0.0f;
+    const float char_w    = TextRendering_CharWidth(window);
+
+    for (size_t i = 0; i < light_poles.size(); ++i)
+    {
+        const LightPoleInstance& pole = light_poles[i];
+        if (max_dist > 0.0f)
+        {
+            float dx = pole.ground_position.x - focus_pos.x;
+            float dz = pole.ground_position.z - focus_pos.z;
+            if (dx * dx + dz * dz > max_dist2)
+                continue;
+        }
+
+        glm::vec4 world_p(pole.ground_position.x, pole.ground_position.y + 7.6f, pole.ground_position.z, 1.0f);
+        glm::vec4 clip = projection * view * world_p;
+        if (clip.w <= 0.5f)
+            continue;
+
+        float ndc_x = clip.x / clip.w;
+        float ndc_y = clip.y / clip.w;
+        if (std::fabs(ndc_x) > 0.96f || std::fabs(ndc_y) > 0.96f)
+            continue;
+
+        std::string label = "#" + std::to_string(pole.id);
+        float scale = 1.1f;
+        float x = ndc_x - 0.5f * static_cast<float>(label.size()) * char_w * scale;
+        TextRendering_PrintString(window, label, x, ndc_y, scale);
     }
 }
