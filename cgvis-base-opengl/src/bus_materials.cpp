@@ -35,7 +35,15 @@ static const BusMaterial kBusMaterials[] =
     { "MascaraPreta",  glm::vec3(0.010f),                    glm::vec3(0.04f),      400.0f,  false, nullptr }, // preto brilhante
     { "MascaraFarol",  glm::vec3(0.37f),                     glm::vec3(0.50f),      144.0f,  false, nullptr },
     { "Placa",         glm::vec3(0.37f),                     glm::vec3(0.50f),      400.0f,  false, "textures/placa.png" },
+
+    // --- Interior ---
     { "Interna",       glm::vec3(0.5f),                      glm::vec3(0.04f),      400.0f,  false, nullptr },
+    { "Suportes",      glm::vec3(0.3f),                      glm::vec3(0.04f),      400.0f,  false, nullptr },
+    { "Amarelo",       glm::vec3(0.7f, 0.7f, 0.0f),          glm::vec3(0.04f),      400.0f,  false, nullptr },
+    { "Bancos",        glm::vec3(0.25f),                     glm::vec3(0.04f),      400.0f,  false, nullptr },
+    { "Preferencial",  glm::vec3(0.25f),                     glm::vec3(0.04f),      400.0f,  false, "textires/bancos.png" },
+    { "Metal",         glm::vec3(0.35f),                     glm::vec3(1.0f),       1000.0f,  true, nullptr },
+    { "Emergencia",    glm::vec3(0.9f, 0.0f, 0.0f),          glm::vec3(0.8f),       400.0f,  false, nullptr },
 
     // --- Luzes ---
     { "highbeam",      glm::vec3(0.85f),                     glm::vec3(0.10f),      800.0f,  true, "textures/lights.png" },
