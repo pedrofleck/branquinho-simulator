@@ -31,9 +31,20 @@ static const BusMaterial kBusMaterials[] =
     { "Carroceria",    glm::vec3(0.85f),                     glm::vec3(0.04f),      400.0f,  false, "textures/carroceria.png" },
     { "GranVia",       glm::vec3(0.85f),                     glm::vec3(0.04f),      400.0f,  true,  "textures/granvia.png" },
     { "Mascarello",    glm::vec3(0.85f),                     glm::vec3(0.04f),      400.0f,  true,  "textures/Logo Mascarello.png" },
-    { "Refletivo",     glm::vec3(0.85f),                     glm::vec3(0.10f),      128.0f,  false, "textures/refletivo.png" },
+    { "Refletivo",     glm::vec3(0.85f),                     glm::vec3(0.10f),      128.0f,  true,  "textures/refletivo.png" },
     { "MascaraPreta",  glm::vec3(0.010f),                    glm::vec3(0.04f),      400.0f,  false, nullptr }, // preto brilhante
     { "MascaraFarol",  glm::vec3(0.37f),                     glm::vec3(0.50f),      144.0f,  false, nullptr },
+    { "Placa",         glm::vec3(0.37f),                     glm::vec3(0.50f),      400.0f,  false, "textures/placa.png" },
+    { "Interna",       glm::vec3(0.5f),                      glm::vec3(0.04f),      400.0f,  false, nullptr },
+
+    // --- Luzes ---
+    { "highbeam",      glm::vec3(0.85f),                     glm::vec3(0.10f),      800.0f,  true, "textures/lights.png" },
+    { "lowbeam",       glm::vec3(0.85f),                     glm::vec3(0.10f),      800.0f,  true, "textures/lights.png" },
+    { "blinkerL",      glm::vec3(0.85f),                     glm::vec3(0.10f),      800.0f,  true, "textures/lights.png" },
+    { "blinkerR",      glm::vec3(0.85f),                     glm::vec3(0.10f),      800.0f,  true, "textures/lights.png" },
+    { "reverse",       glm::vec3(0.85f),                     glm::vec3(0.10f),      800.0f,  true, "textures/lights.png" },
+    { "brake",         glm::vec3(0.85f),                     glm::vec3(0.10f),      800.0f,  true, "textures/lights.png" },
+    { "electric",      glm::vec3(0.85f),                     glm::vec3(0.10f),      800.0f,  true, "textures/lights.png" },
 
     // --- Vidro (por enquanto opaco: escuro, com reflexo do céu pelo verniz) ---
     { "Vidro",         glm::vec3(0.015f, 0.020f, 0.020f),    glm::vec3(0.04f),     1000.0f,  true,  nullptr },
