@@ -123,7 +123,7 @@ struct PointLight
     float outer_cutoff_cos; // Cosseno do ângulo externo de corte (0 luz fora dele)
 };
 
-#define MAX_POINT_LIGHTS 12
+#define MAX_POINT_LIGHTS 24
 uniform int        num_point_lights;
 uniform PointLight point_lights[MAX_POINT_LIGHTS];
 

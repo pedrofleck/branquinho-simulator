@@ -38,6 +38,7 @@
 // Variáveis de controle de execução
 bool g_VsyncEnabled = true; // Sincronização vertical (V-Sync) ativa por padrão
 bool g_SplashActive = true; // Bloqueia comandos de gameplay enquanto a splash screen está ativa
+bool g_ShowPoleIDs  = true; // Exibe rótulos "#ID" acima dos postes próximos (alternável com F9)
 
 // Configuração inicial do ônibus na cena (coordenadas do mapa e orientação em graus)
 constexpr float BUS_INITIAL_X       = -42.0f;
@@ -252,8 +253,9 @@ int main(int argc, char* argv[])
     g_Bus.position.y = GetTerrainHeight(g_Bus.position.x, g_Bus.position.z);
     g_Bus.yaw        = BUS_INITIAL_YAW_DEG * (3.14159265f / 180.0f);
 
-    // Registra um poste de luz posicionado no chão ao lado do ônibus com braço voltado para a pista (+90 graus)
-    g_Lighting.AddStreetLamp(glm::vec3(-3.2f, 0.0f, -2.0f), 3.14159265f / 2.0f);
+    // Carrega os postes de iluminação do mapa (ou usa poste de fallback caso o arquivo não exista)
+    if (!g_Lighting.LoadStreetLampsFromFile("../../../data/terrain/lightpoles.txt"))
+        g_Lighting.AddStreetLamp(glm::vec3(-3.2f, 0.0f, -2.0f), 3.14159265f / 2.0f);
 
     // Inicializamos o subsistema de rasterização de fontes para o HUD
     TextRendering_Init();
@@ -302,11 +304,14 @@ int main(int argc, char* argv[])
         // Atualiza a posição e direção dos faróis frontais conforme o estágio (L) e luz alta separada (P)
         g_Lighting.UpdateBusHeadlights(g_Bus.GetModelMatrix(), g_Bus.yaw, g_Bus.headlight_state, g_Bus.IsHighBeamActive());
 
-        // Envia parâmetros do Sol, postes e faróis do ônibus para o Fragment Shader.
+        // Envia parâmetros do Sol, postes mais próximos e faróis do ônibus para o Fragment Shader.
         // F11 ativa câmera livre sem alterar o terreno; F10 alterna o terreno entre modo jogável e satélite.
         bool is_free_cam       = (g_Camera.mode == Camera::Free);
         bool is_satellite_mode = (g_HasSatelliteTexture && g_SatelliteTerrainMode);
-        g_Lighting.ApplyUniforms(g_GpuProgramID, !is_free_cam && !is_satellite_mode);
+        glm::vec3 active_focus_pos = is_free_cam
+            ? glm::vec3(g_Camera.free_position.x, g_Camera.free_position.y, g_Camera.free_position.z)
+            : glm::vec3(g_Bus.position.x, g_Bus.position.y, g_Bus.position.z);
+        g_Lighting.ApplyUniforms(g_GpuProgramID, !is_free_cam && !is_satellite_mode, active_focus_pos);
         glUniform1i(glGetUniformLocation(g_GpuProgramID, "has_satellite_texture"), is_satellite_mode ? 1 : 0);
 
         // Computamos as matrizes View e Projection através do módulo Camera
@@ -333,8 +338,12 @@ int main(int argc, char* argv[])
         const glm::vec4& tree_cull_source = is_free_cam ? g_Camera.free_position : g_Bus.position;
         DrawTreeForest(glm::vec3(tree_cull_source.x, tree_cull_source.y, tree_cull_source.z), g_TreeDrawRadius);
 
-        // Renderiza todos os postes de iluminação e suas lâmpadas superiores
-        g_Lighting.DrawLightPoles();
+        // Renderiza os postes de iluminação e suas lâmpadas superiores (com culling de distância no modo normal)
+        g_Lighting.DrawLightPoles(active_focus_pos, is_free_cam ? 0.0f : 450.0f);
+
+        // Exibe rótulos "#ID" flutuantes acima dos postes próximos quando ativo (F9)
+        if (g_ShowPoleIDs)
+            g_Lighting.DrawLightPoleIDs(window, view, projection, active_focus_pos, is_free_cam ? 220.0f : 130.0f);
 
         // Exibimos a taxa de quadros por segundo no canto superior da tela
         TextRendering_ShowFramesPerSecond(window);
@@ -478,6 +487,13 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
     {
         g_TreeDrawRadius = kTreeRadiusAll;
         printf("Arvores (F8): 100%% das arvores (%zu instancias, sem culling de raio).\n", GetTotalTreeCount());
+    }
+
+    // Tecla F9 alterna exibição dos IDs flutuantes dos postes
+    if (key == GLFW_KEY_F9 && action == GLFW_PRESS)
+    {
+        g_ShowPoleIDs = !g_ShowPoleIDs;
+        printf("IDs dos postes (F9): %s\n", g_ShowPoleIDs ? "ATIVADOS" : "OCULTOS");
     }
 
     // Tecla F10 alterna o terreno entre o modo jogável (multi-material) e a imagem de satélite

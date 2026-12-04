@@ -133,3 +133,21 @@ PROMPT: Implemente aceleração, freio e a força da gravidade (quando o ônibus
 # Curva de potência do motor (marcha reduzida automática)
 
 PROMPT: Agora o ônibus está muito lento para subir terrenos ingremes, tem como simular uma marcha mais reduzida na força de aceleração do ônibus? Talvez usando a velocidade do próprio ônibus para simular, quanto mais devagar o ônibus, mais força ele tem, e conforme acelera a força cai e fica como está agora, por exemplo. Ou existe algum outro jeito melhor?
+
+---
+
+# Inicialização em tela cheia e alternância com Alt+Enter
+
+PROMPT: Configure a janela GLFW em main.cpp para iniciar em tela cheia no monitor primário preservando o tamanho e a posição anteriores da janela para alternância em tempo real com Alt+Enter.
+
+---
+
+# Normalização geométrica do asfalto, cruzamentos e filtragem de árvores
+
+PROMPT: Crie um script offline para retificar e uniformizar a largura do asfalto principal em splatmap_0.png (substituindo bordas onduladas por retas e curvas suaves sem fechar canteiros centrais ou gerar entalhes em cruzamentos T, arredondando os cantos das interseções e mantendo compatibilidade com o meio-fio em scene.cpp), e filtre trees.txt para remover árvores sobre a pista ou meio-fio.
+
+---
+
+# Posicionamento de postes ao longo do asfalto, iluminação dinâmica e IDs visuais
+
+PROMPT: Gere os postes de iluminação ao longo do asfalto principal (em um lado nas vias simples e nas bordas externas de ambos os sentidos em vias duplas com canteiro central), implemente a seleção dinâmica das luzes mais próximas com alcance ampliado no shader e exiba IDs flutuantes acima dos postes (alternáveis por atalho) para facilitar a remoção ou ajuste individual.

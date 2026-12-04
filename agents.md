@@ -32,6 +32,8 @@ Contexto do projeto: Simulador do ônibus circular da UFRGS ("Branquinho") desen
 - `data/branquinho.obj` e `data/branquinho.mtl`: Modelo do ônibus Mascarello Gran Midi.
 - `SPEC.md`: Especificação aprovada pela disciplina.
 - `TERRAIN_GUIDE.md`: Documentação técnica completa do pipeline de terreno 16-bit (`vale.png`/`vale_processed.png`), splatmaps de 8 materiais, edição visual de máscaras no Affinity Photo (`data/terrain/terreno_editavel.psd` + `tools/terrain_psd_tool.cpp`), controles atuais de câmera/iluminação e arquitetura planejada de colisões na borda do asfalto. **Agentes trabalhando em terreno, texturas/PSD ou colisões devem ler este arquivo primeiro.**
+- `tools/normalize_asphalt.py`: Script offline de retificação geométrica do asfalto principal (`splatmap_0.r`), normalização de largura e filtragem de árvores sobre a pista.
+- `tools/generate_lightpoles.py` e `data/terrain/lightpoles.txt`: Gerador offline e arquivo editável de postes com IDs estáveis ao longo do asfalto principal.
 
 ---
 
@@ -103,3 +105,27 @@ Contexto do projeto: Simulador do ônibus circular da UFRGS ("Branquinho") desen
    - Implementar em `collisions.cpp` funções de intersecção Ray-AABB, OBB-OBB e Sphere-AABB com resposta de impulso ou resolução de penetração.
 5. **Sistema de Partículas**:
    - Buffer de instâncias ou billboard de partículas com vida útil, velocidade e escala para emissores localizados nas coordenadas das rodas.
+
+---
+
+## 5. Pipeline de Normalização do Asfalto e Iluminação Pública (Postes)
+
+### 5.1 Normalização Geométrica do Asfalto (`tools/normalize_asphalt.py`)
+- **Segurança por Backups**: Na primeira execução, preserva `data/terrain/splatmap_0.backup.png`, `data/terrain/splatmap_1.backup.png` e `data/terrain/trees.backup.txt`. Novas execuções sempre leem desses backups (evitando erosão cumulativa) e `--restore` reverte tudo ao estado original. `data/terrain/terreno_editavel.psd` **não** é sobrescrito automaticamente.
+- **Escala Métrica Anisotrópica**: Os splatmaps (`2048 × 2048`) cobrem `1930.0 m × 1703.0 m` (`SX ≈ 0.9424 m/px`, `SY ≈ 0.8315 m/px`). Toda EDT métrica, simplificação, suavização e rasterização SDF opera em **metros**.
+- **Limpeza e Esqueletização**: Preenche apenas micro-buracos `< 25 px` (preservando canteiros centrais estreitos como o da Av. Bento Gonçalves), remove ilhas espúrias `< 50 px` e extrai o esqueleto 1-px via afinamento Zhang-Suen.
+- **Grafo Viário e Cruzamentos**: Colapsa micro-arestas entre junções, poda galhos espúrios e pareia trechos colineares em cruzamentos `T`/`X` (`dot < -0.72` e diferença de largura `<= 18%`), recortando `1.5 * r_junc` de esqueleto em ambos os lados da junção para eliminar entalhes em "V" na borda oposta. Junções não pareadas são recentralizadas sobre o eixo das vias opostas e ramais laterais são encaixados na via principal já suavizada.
+- **Retas, Concordâncias e Largura Constante**: Aplica Ramer-Douglas-Peucker (`--rdp-epsilon 2.6`) com fusão colinear (`< 6°`) para gerar trechos retos exatos e insere concordâncias Bézier quadráticas G¹ nas curvas. Cada via recebe uma única largura constante (`--width-scale 0.86`, `--width-trim 0.15`, faixa `7.6 m – 26.0 m`), com transição suave de `18 m` apenas quando uma via encontra outra mais larga.
+- **Smooth-Min Local e Rampa SDF Linear**: Combina os SDFs individuais com *smooth-min* polinomial restrito às interseções (`--junction-smooth-k 5.5`, decaindo de `16 m` a `28 m`, `0` fora de cruzamentos para manter canteiros abertos). Codifica `splatmap_0.r` com rampa linear não-clipada de `3.4 m` centrada em `kAsphaltIso = 0.45`, garantindo bordas de meio-fio com erro `< 2 cm` no Marching Squares de `scene.cpp` enquanto `v_terrain_zone` mantém corte visual nítido no fragment shader.
+- **Filtragem de Árvores e Preview**: Remove de `data/terrain/trees.txt` troncos com `global_sdf < max(0.85, 0.45 * scale + 0.40)` ou sobre asfalto secundário (`splatmap_0.g`). Salva o comparativo em `data/terrain/asphalt_normalize_preview.png`.
+
+### 5.2 Posicionamento e Renderização de Postes (`tools/generate_lightpoles.py` e `lighting.cpp`)
+- **Geração sobre Asfalto Principal**: `tools/generate_lightpoles.py` lê `splatmap_0.r >= 115` (asfalto principal), calcula o SDF métrico (`edt_out - edt_in`) e seu gradiente suavizado 3×3, amostrando as vias a cada `--spacing 42.0 m` com base a `--curb-offset 0.65 m` fora do meio-fio, `--junction-clearance 14.0 m` e distância mínima `--min-pole-dist 24.0 m` (`16.0 m` entre lados opostos).
+- **Seleção Automática de Lado**: Pistas duplas com canteiro central (sondado até `28 m`) recebem postes nas bordas externas de ambos os sentidos; pistas simples recebem em um lado consistente; pistas largas sem canteiro (`>= 15 m`) recebem em ambos os lados intercalados (`spacing / 2`).
+- **Orientação e Validação**: O braço de `lightpole.obj` estende-se em `+Z` (`3.71 * scale ≈ 1.855 m` para `scale = 0.5`). A rotação usa `atan2(in_x, in_z)` com `(-grad(sdf))` compatível com `Matrix_Rotate_Y` de `matrices.h`, validando *overhang* sobre o asfalto (`sdf(cabeça) < -0.15 m`), evitando concreto secundário (`splatmap_0.g`), água, prédios, borda do mapa e colisões com troncos de `trees.txt`.
+- **Arquivo Editável e Preview**: Salva em `data/terrain/lightpoles.txt` no formato `id world_x world_z rotation_y_deg scale` (IDs estáveis: apagar uma linha não renumera os demais postes) e gera `data/terrain/lightpoles_preview.png`.
+- **Integração OpenGL (`lighting.h`, `lighting.cpp`, `shader_fragment.glsl`, `main.cpp`)**:
+  - `LoadStreetLampsFromFile` carrega os postes mantendo cada `id`.
+  - `ApplyUniforms` envia primeiro os faróis ativos do ônibus (`L`/`P`) e preenche os demais slots até `MAX_POINT_LIGHTS = 24` com os postes mais próximos de `focus_pos` dentro de `200 m` XZ (com *fade* suave entre `150 m` e `200 m`).
+  - `DrawLightPoles` aplica *culling* de geometria (`450 m` no modo normal; sem limite no modo câmera livre `F11`).
+  - `DrawLightPoleIDs` projeta rótulos `#ID` acima dos postes próximos (`130 m` normal / `220 m` câmera livre), alternáveis em tempo real pela tecla **`F9`**.
