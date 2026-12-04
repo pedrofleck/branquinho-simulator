@@ -28,11 +28,11 @@ static const BusMaterial kBusMaterials[] =
 {
     //  nome             Kd                                    Ks                     q        verniz  textura
     // --- Carroceria e decalques (tinta branca sob verniz) ---
-    { "Carroceria",    glm::vec3(0.85f),                     glm::vec3(0.04f),      400.0f,  true,  "textures/carroceria.png" },
+    { "Carroceria",    glm::vec3(0.85f),                     glm::vec3(0.04f),      400.0f,  false, "textures/carroceria.png" },
     { "GranVia",       glm::vec3(0.85f),                     glm::vec3(0.04f),      400.0f,  true,  "textures/granvia.png" },
     { "Mascarello",    glm::vec3(0.85f),                     glm::vec3(0.04f),      400.0f,  true,  "textures/Logo Mascarello.png" },
     { "Refletivo",     glm::vec3(0.85f),                     glm::vec3(0.10f),      128.0f,  false, "textures/refletivo.png" },
-    { "MascaraPreta",  glm::vec3(0.010f),                    glm::vec3(0.04f),      400.0f,  true,  nullptr }, // preto brilhante
+    { "MascaraPreta",  glm::vec3(0.010f),                    glm::vec3(0.04f),      400.0f,  false, nullptr }, // preto brilhante
     { "MascaraFarol",  glm::vec3(0.37f),                     glm::vec3(0.50f),      144.0f,  false, nullptr },
 
     // --- Vidro (por enquanto opaco: escuro, com reflexo do céu pelo verniz) ---
