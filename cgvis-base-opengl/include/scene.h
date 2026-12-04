@@ -20,14 +20,12 @@
 #define SPHERE          0
 #define BUNNY           1
 #define PLANE           2
-#define BUS             3
+#define BUS             3  // Ônibus: parâmetros vêm da tabela de materiais (bus_materials.cpp)
 #define LIGHTPOLE       4
 #define LIGHTBULB       5
 #define HEADLIGHT_LENS  6
 #define TREE_TRUNK      7
 #define TREE_CANOPY     8
-#define BUS_PAINT       9 // Material da carroceria
-#define BUS_RUBBER      10 // Material da borracha
 #define CURB            11 // Meio-fio 3D geométrico
 
 // Estrutura que representa um modelo geométrico carregado a partir de um arquivo .obj
@@ -36,8 +34,25 @@ struct ObjModel
     tinyobj::attrib_t                 attrib;
     std::vector<tinyobj::shape_t>     shapes;
     std::vector<tinyobj::material_t>  materials;
+    std::string                       basepath; // Diretório do .obj (resolve caminhos do .mtl e das texturas)
 
     ObjModel(const char* filename, const char* basepath = NULL, bool triangulate = true);
+};
+
+// Material de um .obj já enviado à GPU: o nome (usemtl) identifica o material;
+// os parâmetros de iluminação ficam no código (ex.: tabela em bus_materials.cpp)
+struct SceneMaterial
+{
+    std::string name;
+    GLuint      diffuse_texture = 0; // 0 = material sem textura
+};
+
+// Trecho contíguo do index buffer de um objeto que usa um único material
+struct SceneSubMesh
+{
+    int    material_index; // Índice em g_SceneMaterials (-1 = sem material)
+    size_t first_index;
+    size_t num_indices;
 };
 
 // Estrutura com dados necessários para renderizar cada parte/objeto da cena virtual
@@ -50,10 +65,18 @@ struct SceneObject
     GLuint       vertex_array_object_id;
     glm::vec3    bbox_min;
     glm::vec3    bbox_max;
+    std::vector<SceneSubMesh> submeshes; // Triângulos agrupados por material (cobrem todo o objeto)
 };
 
 // Dicionário com os objetos da cena virtual
 extern std::map<std::string, SceneObject> g_VirtualScene;
+
+// Materiais de todos os .obj carregados (indexados por SceneSubMesh::material_index)
+extern std::vector<SceneMaterial> g_SceneMaterials;
+
+// Unidade de textura reservada para a textura difusa do material sendo desenhado.
+// Fica abaixo de 16 (mínimo garantido de GL_MAX_TEXTURE_IMAGE_UNITS) e acima das unidades 0-8 do terreno.
+const GLuint kMaterialTextureUnit = 15;
 
 // Pilha de matrizes de modelagem
 extern std::stack<glm::mat4> g_MatrixStack;
@@ -77,6 +100,10 @@ void BuildHeightmapAndAddToVirtualScene(
 float GetTerrainHeight(float world_x, float world_z);
 void DrawVirtualObject(const char* object_name);
 void DrawVirtualObjectInstanced(const char* object_name, GLsizei instance_count);
+void DrawVirtualSubMesh(const SceneObject& obj, const SceneSubMesh& sub);
+const SceneMaterial* GetSceneMaterial(int material_index);
+// Liga a textura difusa do material (ou desliga, se mat == nullptr / sem textura) para o próximo draw
+void BindSceneMaterialTexture(const SceneMaterial* mat);
 
 // Grade espacial 2D (layout CSR em vetores planos) para consultas rápidas por raio no plano XZ
 class SpatialGrid2D
@@ -237,6 +264,11 @@ extern GLint  g_object_id_uniform;
 extern GLint  g_bbox_min_uniform;
 extern GLint  g_bbox_max_uniform;
 extern GLint  g_use_instancing_uniform;
+extern GLint  g_use_material_texture_uniform;
+extern GLint  g_material_kd_uniform;
+extern GLint  g_material_ks_uniform;
+extern GLint  g_material_q_uniform;
+extern GLint  g_material_clearcoat_uniform;
 extern float  g_TreeDrawRadius;
 const float   kTreeRadiusLow = 180.0f; // F6: círculo menor (maior performance)
 const float   kTreeRadiusMed = 350.0f; // F7: círculo padrão

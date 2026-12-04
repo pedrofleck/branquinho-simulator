@@ -32,6 +32,8 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <cstdint>
+#include <cstring>
+#include <functional>
 #include <queue>
 #include <atomic>
 #include <thread>
@@ -39,6 +41,7 @@
 #include <stb_image.h>
 #include <glm/gtc/type_ptr.hpp>
 
+#include "bus_materials.h"
 #include "collisions.h"
 #include "matrices.h"
 #include "utils.h"
@@ -88,6 +91,12 @@ GLint  g_object_id_uniform;
 GLint  g_bbox_min_uniform;
 GLint  g_bbox_max_uniform;
 GLint  g_use_instancing_uniform = -1;
+GLint  g_use_material_texture_uniform = -1;
+GLint  g_material_kd_uniform        = -1;
+GLint  g_material_ks_uniform        = -1;
+GLint  g_material_q_uniform         = -1;
+GLint  g_material_clearcoat_uniform = -1;
+std::vector<SceneMaterial> g_SceneMaterials;
 float  g_TreeDrawRadius         = kTreeRadiusMed;
 GLuint g_NumLoadedTextures   = 0;
 bool   g_HasSatelliteTexture = false;
@@ -110,6 +119,7 @@ ObjModel::ObjModel(const char* filename, const char* basepath, bool triangulate)
             basepath = dirname.c_str();
         }
     }
+    this->basepath = basepath ? basepath : "";
 
     std::string warn;
     std::string err;
@@ -258,26 +268,67 @@ void ComputeNormals(ObjModel* model)
     }
 }
 
-struct PreparedObjMesh
+struct PreparedTexture2D
 {
-    std::vector<GLuint>      indices;
-    std::vector<float>       model_coefficients;
-    std::vector<float>       normal_coefficients;
-    std::vector<float>       texture_coefficients;
-    std::vector<SceneObject> objects;
-    bool                     valid = false;
+    int                        width     = 0;
+    int                        height    = 0;
+    GLint                      wrap_mode = GL_REPEAT;
+    bool                       is_rgba   = false;
+    bool                       valid     = false;
+    std::vector<unsigned char> pixels;
 };
 
-static PreparedObjMesh PrepareObjMeshCPU(ObjModel* model)
+// Definidas mais abaixo, junto das demais funções de textura
+static PreparedTexture2D PrepareTexture2DCPU(const char* filename, bool flip_vertically, GLint wrap_mode,
+                                             bool optional, bool is_rgba, int max_tex_size, std::string* error_out);
+static GLuint UploadMaterialTextureGPU(const PreparedTexture2D& tex);
+
+struct PreparedObjMesh
+{
+    std::vector<GLuint>            indices;
+    std::vector<float>             model_coefficients;
+    std::vector<float>             normal_coefficients;
+    std::vector<float>             texture_coefficients;
+    std::vector<SceneObject>       objects;
+    std::vector<SceneMaterial>     materials;         // Um por material do .mtl (mesma ordem do tinyobj)
+    std::vector<PreparedTexture2D> material_textures; // Textura de cada material (inválida se não houver)
+    bool                           valid = false;
+};
+
+// Dado o nome de um material do .obj, retorna o caminho da sua textura difusa
+// (relativo à pasta do .obj) ou nullptr se o material não tem textura.
+typedef std::function<const char*(const std::string& material_name)> MaterialTextureResolver;
+
+// texture_for_material: quando fornecido, lê do disco a textura de cada material
+// (sRGB + alfa, origem do UV embaixo como no Blender). O map_Kd do .mtl é ignorado:
+// quem decide a textura é o código (ex.: tabela de materiais do ônibus).
+static PreparedObjMesh PrepareObjMeshCPU(ObjModel* model, MaterialTextureResolver texture_for_material = nullptr)
 {
     PreparedObjMesh mesh;
     if (!model)
         return mesh;
 
+    for (const tinyobj::material_t& m : model->materials)
+    {
+        SceneMaterial mat;
+        mat.name = m.name;
+        mesh.materials.push_back(mat);
+
+        PreparedTexture2D tex;
+        const char* texname = texture_for_material ? texture_for_material(m.name) : nullptr;
+        if (texname != nullptr)
+        {
+            const std::string path = model->basepath + texname;
+            tex = PrepareTexture2DCPU(path.c_str(), true, GL_REPEAT, true, true, 0, nullptr);
+        }
+        mesh.material_textures.push_back(std::move(tex));
+    }
+
     for (size_t shape = 0; shape < model->shapes.size(); ++shape)
     {
+        const tinyobj::mesh_t& shape_mesh = model->shapes[shape].mesh;
         size_t first_index = mesh.indices.size();
-        size_t num_triangles = model->shapes[shape].mesh.num_face_vertices.size();
+        size_t num_triangles = shape_mesh.num_face_vertices.size();
 
         const float minval = std::numeric_limits<float>::lowest();
         const float maxval = std::numeric_limits<float>::max();
@@ -285,15 +336,36 @@ static PreparedObjMesh PrepareObjMeshCPU(ObjModel* model)
         glm::vec3 bbox_min = glm::vec3(maxval, maxval, maxval);
         glm::vec3 bbox_max = glm::vec3(minval, minval, minval);
 
-        for (size_t triangle = 0; triangle < num_triangles; ++triangle)
+        // Ordena os triângulos por material (estável) para que cada material vire
+        // um único trecho contíguo do index buffer -> um draw call por material.
+        std::vector<size_t> tri_order(num_triangles);
+        for (size_t t = 0; t < num_triangles; ++t)
+            tri_order[t] = t;
+        auto material_of = [&](size_t t) -> int {
+            if (t >= shape_mesh.material_ids.size()) return -1;
+            const int id = shape_mesh.material_ids[t];
+            return (id >= 0 && id < (int)model->materials.size()) ? id : -1;
+        };
+        std::stable_sort(tri_order.begin(), tri_order.end(),
+                         [&](size_t a, size_t b) { return material_of(a) < material_of(b); });
+
+        std::vector<SceneSubMesh> submeshes;
+
+        for (size_t k = 0; k < num_triangles; ++k)
         {
-            assert(model->shapes[shape].mesh.num_face_vertices[triangle] == 3);
+            const size_t triangle = tri_order[k];
+            assert(shape_mesh.num_face_vertices[triangle] == 3);
+
+            const int material = material_of(triangle);
+            if (submeshes.empty() || submeshes.back().material_index != material)
+                submeshes.push_back(SceneSubMesh{ material, first_index + 3 * k, 0 });
+            submeshes.back().num_indices += 3;
 
             for (size_t vertex = 0; vertex < 3; ++vertex)
             {
-                tinyobj::index_t idx = model->shapes[shape].mesh.indices[3 * triangle + vertex];
+                tinyobj::index_t idx = shape_mesh.indices[3 * triangle + vertex];
 
-                mesh.indices.push_back(static_cast<GLuint>(first_index + 3 * triangle + vertex));
+                mesh.indices.push_back(static_cast<GLuint>(first_index + 3 * k + vertex));
 
                 const float vx = model->attrib.vertices[3 * idx.vertex_index + 0];
                 const float vy = model->attrib.vertices[3 * idx.vertex_index + 1];
@@ -329,6 +401,13 @@ static PreparedObjMesh PrepareObjMeshCPU(ObjModel* model)
                     mesh.texture_coefficients.push_back(u);
                     mesh.texture_coefficients.push_back(v);
                 }
+                else if (!model->attrib.texcoords.empty())
+                {
+                    // Face sem UV num arquivo que tem UVs (ex.: BorrachaVentarolaD): preenche com (0,0)
+                    // para o buffer de UV continuar alinhado vértice a vértice com o de posições.
+                    mesh.texture_coefficients.push_back(0.0f);
+                    mesh.texture_coefficients.push_back(0.0f);
+                }
             }
         }
 
@@ -342,6 +421,7 @@ static PreparedObjMesh PrepareObjMeshCPU(ObjModel* model)
         theobject.vertex_array_object_id = 0;
         theobject.bbox_min               = bbox_min;
         theobject.bbox_max               = bbox_max;
+        theobject.submeshes              = std::move(submeshes);
 
         mesh.objects.push_back(theobject);
     }
@@ -355,6 +435,17 @@ static void UploadObjMeshGPU(const PreparedObjMesh& mesh)
     if (!mesh.valid)
         return;
 
+    // Registra os materiais deste .obj na lista global; os índices locais do
+    // tinyobj passam a ser deslocados por material_base.
+    const int material_base = (int)g_SceneMaterials.size();
+    for (size_t m = 0; m < mesh.materials.size(); ++m)
+    {
+        SceneMaterial mat = mesh.materials[m];
+        if (m < mesh.material_textures.size())
+            mat.diffuse_texture = UploadMaterialTextureGPU(mesh.material_textures[m]);
+        g_SceneMaterials.push_back(mat);
+    }
+
     GLuint vertex_array_object_id;
     glGenVertexArrays(1, &vertex_array_object_id);
     glBindVertexArray(vertex_array_object_id);
@@ -363,6 +454,9 @@ static void UploadObjMeshGPU(const PreparedObjMesh& mesh)
     {
         SceneObject theobject = mesh.objects[i];
         theobject.vertex_array_object_id = vertex_array_object_id;
+        for (SceneSubMesh& sub : theobject.submeshes)
+            if (sub.material_index >= 0)
+                sub.material_index += material_base;
         g_VirtualScene[theobject.name] = theobject;
     }
 
@@ -420,13 +514,9 @@ void BuildTrianglesAndAddToVirtualScene(ObjModel* model)
     UploadObjMeshGPU(mesh);
 }
 
-void DrawVirtualObject(const char* object_name)
+// Desenha o intervalo [first_index, first_index + num_indices) do index buffer do objeto
+static void DrawVirtualObjectRange(const SceneObject& obj, size_t first_index, size_t num_indices)
 {
-    auto it = g_VirtualScene.find(object_name);
-    if (it == g_VirtualScene.end())
-        return;
-
-    const SceneObject& obj = it->second;
     glBindVertexArray(obj.vertex_array_object_id);
 
     glm::vec3 bbox_min = obj.bbox_min;
@@ -436,12 +526,46 @@ void DrawVirtualObject(const char* object_name)
 
     glDrawElements(
         obj.rendering_mode,
-        (GLsizei)obj.num_indices,
+        (GLsizei)num_indices,
         GL_UNSIGNED_INT,
-        (void*)(obj.first_index * sizeof(GLuint))
+        (void*)(first_index * sizeof(GLuint))
     );
 
     glBindVertexArray(0);
+}
+
+void DrawVirtualObject(const char* object_name)
+{
+    auto it = g_VirtualScene.find(object_name);
+    if (it == g_VirtualScene.end())
+        return;
+
+    const SceneObject& obj = it->second;
+    DrawVirtualObjectRange(obj, obj.first_index, obj.num_indices);
+}
+
+void DrawVirtualSubMesh(const SceneObject& obj, const SceneSubMesh& sub)
+{
+    DrawVirtualObjectRange(obj, sub.first_index, sub.num_indices);
+}
+
+const SceneMaterial* GetSceneMaterial(int material_index)
+{
+    if (material_index < 0 || material_index >= (int)g_SceneMaterials.size())
+        return nullptr;
+    return &g_SceneMaterials[material_index];
+}
+
+void BindSceneMaterialTexture(const SceneMaterial* mat)
+{
+    const bool has_texture = (mat != nullptr && mat->diffuse_texture != 0);
+    glUniform1i(g_use_material_texture_uniform, has_texture ? 1 : 0);
+    if (!has_texture)
+        return;
+
+    glActiveTexture(GL_TEXTURE0 + kMaterialTextureUnit);
+    glBindTexture(GL_TEXTURE_2D, mat->diffuse_texture);
+    glBindSampler(kMaterialTextureUnit, 0); // usa os parâmetros de filtragem da própria textura
 }
 
 void DrawVirtualObjectInstanced(const char* object_name, GLsizei instance_count)
@@ -2835,16 +2959,6 @@ static std::vector<unsigned char> ResampleRGBNearest(const unsigned char* src, i
     return dst;
 }
 
-struct PreparedTexture2D
-{
-    int                        width     = 0;
-    int                        height    = 0;
-    GLint                      wrap_mode = GL_REPEAT;
-    bool                       is_rgba   = false;
-    bool                       valid     = false;
-    std::vector<unsigned char> pixels;
-};
-
 static PreparedTexture2D PrepareTexture2DCPU(
     const char*  filename,
     bool         flip_vertically,
@@ -2948,6 +3062,72 @@ static bool UploadTexture2DGPU(const PreparedTexture2D& tex)
 
     g_NumLoadedTextures += 1;
     return true;
+}
+
+// Maior anisotropia suportada (0 = sem suporte), via GL_EXT/ARB_texture_filter_anisotropic.
+// As constantes não estão no glad gerado, por isso aparecem com o valor numérico.
+static float GetMaxTextureAnisotropy()
+{
+    static float cached = -1.0f;
+    if (cached >= 0.0f)
+        return cached;
+
+    cached = 0.0f;
+    GLint num_ext = 0;
+    glGetIntegerv(GL_NUM_EXTENSIONS, &num_ext);
+    for (GLint i = 0; i < num_ext; ++i)
+    {
+        const char* ext = (const char*)glGetStringi(GL_EXTENSIONS, (GLuint)i);
+        if (ext && (std::strcmp(ext, "GL_EXT_texture_filter_anisotropic") == 0 ||
+                    std::strcmp(ext, "GL_ARB_texture_filter_anisotropic") == 0))
+        {
+            const GLenum GL_MAX_TEXTURE_MAX_ANISOTROPY_ = 0x84FF;
+            glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_, &cached);
+            break;
+        }
+    }
+    return cached;
+}
+
+// ----------------------------------------------------------------------------
+// UploadMaterialTextureGPU()
+// Envia a textura difusa de um material do .obj como sRGB + alfa (GL_SRGB8_ALPHA8),
+// com mipmaps e filtragem anisotrópica (deixa texto legível em ângulos rasantes).
+// Não ocupa unidade fixa: BindSceneMaterialTexture() liga na kMaterialTextureUnit
+// no momento do desenho. Retorna 0 se a textura não foi carregada.
+// ----------------------------------------------------------------------------
+static GLuint UploadMaterialTextureGPU(const PreparedTexture2D& tex)
+{
+    if (!tex.valid || !tex.is_rgba)
+        return 0;
+
+    GLuint texture_id = 0;
+    glGenTextures(1, &texture_id);
+
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
+    glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
+
+    glActiveTexture(GL_TEXTURE0 + kMaterialTextureUnit);
+    glBindTexture(GL_TEXTURE_2D, texture_id);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_SRGB8_ALPHA8, tex.width, tex.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, tex.pixels.data());
+    glGenerateMipmap(GL_TEXTURE_2D);
+
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, tex.wrap_mode);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, tex.wrap_mode);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
+    const float max_aniso = GetMaxTextureAnisotropy();
+    if (max_aniso > 1.0f)
+    {
+        const GLenum GL_TEXTURE_MAX_ANISOTROPY_ = 0x84FE;
+        glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_, std::min(8.0f, max_aniso));
+    }
+
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return texture_id;
 }
 
 bool LoadTextureImage(const char* filename, bool flip_vertically, GLint wrap_mode, bool optional)
@@ -3270,9 +3450,16 @@ void LoadShadersFromFiles()
     g_bbox_min_uniform       = glGetUniformLocation(g_GpuProgramID, "bbox_min");
     g_bbox_max_uniform       = glGetUniformLocation(g_GpuProgramID, "bbox_max");
     g_use_instancing_uniform = glGetUniformLocation(g_GpuProgramID, "use_instancing");
+    g_use_material_texture_uniform = glGetUniformLocation(g_GpuProgramID, "use_material_texture");
+    g_material_kd_uniform          = glGetUniformLocation(g_GpuProgramID, "material_Kd");
+    g_material_ks_uniform          = glGetUniformLocation(g_GpuProgramID, "material_Ks");
+    g_material_q_uniform           = glGetUniformLocation(g_GpuProgramID, "material_q");
+    g_material_clearcoat_uniform   = glGetUniformLocation(g_GpuProgramID, "material_clearcoat");
 
     glUseProgram(g_GpuProgramID);
     glUniform1i(g_use_instancing_uniform, 0);
+    glUniform1i(g_use_material_texture_uniform, 0);
+    glUniform1i(glGetUniformLocation(g_GpuProgramID, "MaterialDiffuseTex"), kMaterialTextureUnit);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage0"),      0);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage1"),      1);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage2"),      2);
@@ -3422,7 +3609,7 @@ struct SceneAsyncLoader::Impl
             if (cancelled()) { cpu_done.store(true); return; }
 
             // 5. Modelo do ônibus Mascarello Gran Midi
-            bus_model.reset(new ObjModel("../../../data/branquinho.obj"));
+            bus_model.reset(new ObjModel("../../../data/branquinho/branquinho.obj"));
             progress.store(0.76f);
             if (cancelled()) { cpu_done.store(true); return; }
 
@@ -3430,7 +3617,11 @@ struct SceneAsyncLoader::Impl
             progress.store(0.79f);
             if (cancelled()) { cpu_done.store(true); return; }
 
-            bus_mesh = PrepareObjMeshCPU(bus_model.get());
+            // Texturas definidas na tabela de materiais do ônibus (bus_materials.cpp)
+            bus_mesh = PrepareObjMeshCPU(bus_model.get(), [](const std::string& material_name) -> const char* {
+                const BusMaterial* m = FindBusMaterial(material_name);
+                return m ? m->texture : nullptr;
+            });
             progress.store(0.82f);
             if (cancelled()) { cpu_done.store(true); return; }
 

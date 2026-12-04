@@ -9,8 +9,8 @@
 //
 // Modelo exportado do Blender em .obj usando Y up e -Z forward.
 // A origem do modelo fica no eixo traseiro, ao nível do chão (base das rodas).
-// Também desenha todas as shapes do ObjModel do ônibus
-// enviando a matriz Model e o object_id BUS para os shaders.
+// Também desenha todas as shapes do ObjModel do ônibus, material por material,
+// enviando a matriz Model e os parâmetros da tabela de bus_materials.cpp aos shaders.
 //
 // Todas as transformações usam exclusivamente as funções de "matrices.h".
 // ============================================================================
@@ -24,6 +24,7 @@
 #include <glm/gtc/type_ptr.hpp>
 
 #include "scene.h"
+#include "bus_materials.h"
 #include "matrices.h"
 #include "collisions.h"
 
@@ -79,7 +80,7 @@ Bus::Bus(){
     heave_zeta   = 0.65f;
     body_omega   = 14.0f;
     body_zeta    = 0.6f;
-    squat_gain   = 0.005f;
+    squat_gain   = 0.002f;
     lean_gain    = 0.008f;
     max_body_angle = 0.5f;
     ride_height  = 0.06f;
@@ -522,15 +523,25 @@ void Bus::Draw(ObjModel& model)
         //    pisca ao apertar P ou fica aceso continuamente ao segurar P
         bool high_beam_lit = IsHighBeamActive() && (shape_name == "emissive_highbeam");
 
-        if (middle_small_lit || main_large_lit || high_beam_lit)
-            glUniform1i(g_object_id_uniform, HEADLIGHT_LENS);
-        else if (shape_name == "Carroceria")
-            glUniform1i(g_object_id_uniform, BUS_PAINT);
-        else if (shape_name == "Borrachas")
-            glUniform1i(g_object_id_uniform, BUS_RUBBER);
-        else
-            glUniform1i(g_object_id_uniform, BUS);
+        // Faróis acesos usam o shading de lente emissiva no objeto inteiro;
+        // todo o resto usa a tabela de materiais (bus_materials.cpp)
+        const int object_id = (middle_small_lit || main_large_lit || high_beam_lit) ? HEADLIGHT_LENS : BUS;
+        glUniform1i(g_object_id_uniform, object_id);
 
-        DrawVirtualObject(shape_name.c_str());
+        auto it = g_VirtualScene.find(shape_name);
+        if (it == g_VirtualScene.end())
+            continue;
+        const SceneObject& obj = it->second;
+
+        // Um draw por material do objeto (ex.: roda = pneu + aro + cubo + parafusos;
+        // porta = carroceria + vidro + borracha), cada um com seus parâmetros e textura
+        for (const SceneSubMesh& sub : obj.submeshes)
+        {
+            const SceneMaterial* scene_mat = GetSceneMaterial(sub.material_index);
+            ApplyBusMaterial(GetBusMaterial(scene_mat), scene_mat);
+            DrawVirtualSubMesh(obj, sub);
+        }
     }
+
+    BindSceneMaterialTexture(nullptr); // não deixa a textura ligada para os próximos objetos
 }

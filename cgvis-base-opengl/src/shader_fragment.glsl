@@ -76,8 +76,6 @@ uniform mat4 projection;  // Matriz Projection: coordenadas da câmera -> NDC
 #define HEADLIGHT_LENS 6
 #define TREE_TRUNK     7
 #define TREE_CANOPY    8
-#define BUS_PAINT      9
-#define BUS_RUBBER      10
 #define CURB           11
 uniform int object_id;
 
@@ -96,6 +94,14 @@ uniform sampler2D      TerrainMacroAlbedo; // Unit 5: Macro Albedo (sutil varia�
 uniform sampler2DArray TerrainMaterials;   // Unit 6: 8 texturas seamless placeholder (mat_0..mat_7)
 uniform sampler2D      TreeBarkTex;        // Unit 7: Textura placeholder de casca de tronco
 uniform sampler2D      TreeFoliageTex;     // Unit 8: Textura placeholder de folhagem de árvore
+uniform sampler2D      MaterialDiffuseTex; // Unit 15: textura difusa do material do .obj sendo desenhado (sRGB + alfa)
+uniform int            use_material_texture; // 1 quando o material atual tem textura ligada em MaterialDiffuseTex
+
+// Parâmetros do material do ônibus sendo desenhado (tabela em bus_materials.cpp)
+uniform vec3  material_Kd;        // Refletância difusa (linear); com textura, multiplica a imagem
+uniform vec3  material_Ks;        // F0 do Fresnel de Schlick
+uniform float material_q;         // Expoente de brilho de Blinn-Phong
+uniform int   material_clearcoat; // 1 = soma o reflexo do céu (verniz)
 
 uniform int has_satellite_texture;    // 1 quando o modo de satélite (F10) está ativo
 uniform int has_terrain_splatmaps;    // 1 quando os ativos de terreno multi-material foram carregados
@@ -251,26 +257,18 @@ void main()
     }
     else if ( object_id == BUS )
     {
-        U = texcoords.x;
-        V = texcoords.y;
+        // Um draw por material: os parâmetros vêm da tabela em bus_materials.cpp
+        Kd0          = material_Kd;
+        Ks           = material_Ks;
+        q            = material_q;
+        is_clearcoat = (material_clearcoat == 1);
 
-        Kd0 = vec3(0.95, 0.95, 0.95);
-        Ks  = vec3(0.50, 0.50, 0.50);
-        q   = 64.0;
-    }
-    else if ( object_id == BUS_PAINT )
-    {
-        Kd0 = vec3(0.85, 0.85, 0.85); // tinta branca (não use 1.0, estoura sob o sol)
-        Ks  = vec3(0.04, 0.04, 0.04); // refletividade de verniz (entra no Fresnel de Schlick)
-        q   = 400.0;                  // brilho do sol pequeno e nítido
-        is_clearcoat = true;
-    }
-    else if ( object_id == BUS_RUBBER )
-    {
-        Kd0 = vec3(0.01, 0.01, 0.01); // borracha preta
-        Ks  = vec3(0.04, 0.04, 0.04); // refletividade
-        q   = 8.0;                  // brilho do sol
-        // is_clearcoat = false;
+        // Com textura, a cor é Kd * imagem; onde a imagem é transparente (alfa 0), fica só Kd
+        if (use_material_texture == 1)
+        {
+            vec4 tex = texture(MaterialDiffuseTex, texcoords);
+            Kd0 *= mix(vec3(1.0), tex.rgb, tex.a);
+        }
     }
     else if ( object_id == PLANE )
     {
