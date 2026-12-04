@@ -180,3 +180,9 @@ PROMPT: Mude o comportamento do freio. Com o ônibus em movimento para frente, q
 # Freio de mão na tecla Espaço
 
 PROMPT: Adicione um freio de mão na tecla Espaço
+
+---
+
+# Restaurar câmera livre
+
+PROMPT: A câmera livre não está se movendo quando clico o mouse, ela devia continuar como era antes, com o cursor aparecendo e girando quando o jogador clica com o mouse e arrasta.

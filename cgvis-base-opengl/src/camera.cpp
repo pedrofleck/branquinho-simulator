@@ -109,6 +109,25 @@ void Camera::OnCursorPos(double xpos, double ypos)
         orbit_idle_time = 0.0f;
         return;
     }
+
+    // Free: cursor visível; gira a câmera apenas arrastando com o botão esquerdo
+    if (left_button_pressed)
+    {
+        float dx = (float)(xpos - last_cursor_x);
+        float dy = (float)(ypos - last_cursor_y);
+
+        theta -= 0.01f * dx;
+        phi   += 0.01f * dy;
+
+        // Na câmera livre é possível olhar livremente para cima e para baixo
+        const float phimax = 3.141592f / 2.0f - 0.05f;
+        const float phimin = -phimax;
+        if (phi > phimax) phi = phimax;
+        if (phi < phimin) phi = phimin;
+
+        last_cursor_x = xpos;
+        last_cursor_y = ypos;
+    }
 }
 
 void Camera::OnMouseButton(int button, int action, int mods, double xpos, double ypos)
