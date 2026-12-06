@@ -27,6 +27,7 @@
 #define TREE_TRUNK      7
 #define TREE_CANOPY     8
 #define CURB            11 // Meio-fio 3D geométrico
+#define PROP            12 // Props genéricos do cenário (paradas, bancos, placas, etc.)
 
 // Estrutura que representa um modelo geométrico carregado a partir de um arquivo .obj
 struct ObjModel
@@ -45,6 +46,10 @@ struct SceneMaterial
 {
     std::string name;
     GLuint      diffuse_texture = 0; // 0 = material sem textura
+    glm::vec3   Kd              = glm::vec3(0.85f);
+    glm::vec3   Ks              = glm::vec3(0.10f);
+    float       Ns              = 32.0f;
+    float       alpha           = 1.0f;
 };
 
 // Trecho contíguo do index buffer de um objeto que usa um único material
@@ -104,6 +109,14 @@ void DrawVirtualSubMesh(const SceneObject& obj, const SceneSubMesh& sub);
 const SceneMaterial* GetSceneMaterial(int material_index);
 // Liga a textura difusa do material (ou desliga, se mat == nullptr / sem textura) para o próximo draw
 void BindSceneMaterialTexture(const SceneMaterial* mat);
+// Carrega um modelo .obj de prop com suas texturas do .mtl e prefixo único na g_VirtualScene
+bool LoadPropModelToVirtualScene(
+    const char*               filename,
+    const std::string&        name_prefix,
+    std::vector<std::string>& out_shape_names,
+    glm::vec3&                out_bbox_min,
+    glm::vec3&                out_bbox_max
+);
 
 // Grade espacial 2D (layout CSR em vetores planos) para consultas rápidas por raio no plano XZ
 class SpatialGrid2D
@@ -241,6 +254,22 @@ void BuildTreeForestAndAddToVirtualScene(
 void DrawTreeForest(const glm::vec3& center, float radius = -1.0f);
 size_t GetVisibleTreeCount();
 size_t GetTotalTreeCount();
+struct TreeEditData
+{
+    glm::vec3 position;
+    float     scale;
+    float     yaw_rad;
+};
+int  PickTreeByRay(const glm::vec4& ray_origin, const glm::vec4& ray_dir, float max_dist, float& out_t);
+int  FindNearestTree(float world_x, float world_z, float max_radius);
+bool GetTreeEditData(int index, TreeEditData& out_data);
+bool UpdateTreeInstance(int index, float world_x, float world_z, float scale, float yaw_rad);
+bool DeleteTreeInstance(int index);
+int  InsertTreeInstance(int index_hint, float world_x, float world_z, float scale, float yaw_rad);
+void SetSelectedTreeIndex(int index);
+int  GetSelectedTreeIndex();
+bool SaveTreesToFile(const char* filename = "../../../data/terrain/trees.txt");
+bool ReloadTreesFromFile(const char* filename = "../../../data/terrain/trees.txt");
 void DrawRoadCurbs();
 
 // Funções de shaders e GPU
@@ -270,6 +299,8 @@ extern GLint  g_material_ks_uniform;
 extern GLint  g_material_q_uniform;
 extern GLint  g_material_clearcoat_uniform;
 extern GLint  g_material_alpha_mode_uniform;
+extern GLint  g_prop_tint_uniform;
+extern GLint  g_prop_alpha_uniform;
 extern float  g_TreeDrawRadius;
 const float   kTreeRadiusLow = 180.0f; // F6: círculo menor (maior performance)
 const float   kTreeRadiusMed = 350.0f; // F7: círculo padrão

@@ -1,0 +1,23 @@
+# Catálogo de Objetos 3D (Props) do Simulador Branquinho
+# Formato:
+#   type  obj_path  default_scale  default_y_off  curb_offset  front_axis  footprint_w  footprint_d  color_hex  [snap_mode]
+#
+# Campos:
+#   type          : identificador curto sem espaços (ex.: parada, ponte, banco, placa)
+#   obj_path      : caminho relativo à raiz do repositório (ou relativo a data/terrain/)
+#   default_scale : escala padrão ao posicionar
+#   default_y_off : deslocamento vertical padrão (m) sobre GetTerrainHeight(x, z)
+#   curb_offset   : distância padrão (m) quando Snap está ativo (fora do meio-fio em 'curb', ou deslocamento lateral em 'road')
+#   front_axis    : eixo local do .obj alinhado à normal da pista (+Z, -Z, +X, -X)
+#   footprint_w   : largura no eixo X local (m) para desenho no editor 2D
+#   footprint_d   : comprimento no eixo Z local (m) para desenho no editor 2D
+#   color_hex     : cor do marcador no editor 2D
+#   snap_mode     : (opcional) 'curb' = fora do meio-fio / calçada (padrão), 'road' = centro/interior do asfalto
+#
+# Exemplos futuros (basta descomentar ou adicionar uma linha):
+#   banco   data/banco/banco.obj     1.00  0.00  1.10  -Z  1.80  0.65  #4CAF50  curb
+#   placa   data/placa/placa.obj     1.00  0.00  0.70  +Z  0.60  0.60  #29B6F6  curb
+#   lixeira data/lixeira/lixeira.obj 1.00  0.00  0.80  -Z  0.50  0.50  #AB47BC  curb
+
+parada  data/parada/parada.obj   1.00   0.00  1.45  -Z  4.12   2.67  #FF9800  curb
+ponte   data/ponte/barragem.obj  1.00  -0.98  0.00  +X  5.75  10.00  #607D8B  road

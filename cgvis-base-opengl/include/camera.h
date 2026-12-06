@@ -32,6 +32,7 @@ public:
 
     // Teclas
     bool keyW, keyA, keyS, keyD;
+    bool keySpace, keyX, keyShift;
 
     // Estado do mouse para controle da órbita
     bool   left_button_pressed;
@@ -62,6 +63,7 @@ public:
 
     // Métodos de cálculo de matrizes usando matrices.h
     glm::vec4 GetFreeViewDirection() const;
+    void GetCameraBasis(const Bus& bus, glm::vec4& out_pos, glm::vec4& out_view_dir, glm::vec4& out_up) const;
     glm::mat4 ComputeViewMatrix(const Bus& bus) const;
     glm::mat4 ComputeProjectionMatrix() const;
 };

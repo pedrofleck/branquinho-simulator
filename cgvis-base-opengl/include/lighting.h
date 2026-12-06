@@ -14,6 +14,7 @@
 #ifndef _LIGHTING_H
 #define _LIGHTING_H
 
+#include <string>
 #include <vector>
 #include <glad/glad.h>
 #include <glm/vec3.hpp>
@@ -29,6 +30,8 @@ struct LightPoleInstance
 {
     int       id;
     glm::vec3 ground_position;
+    float     rotation_y_deg;
+    float     scale;
     glm::mat4 model_matrix;
 };
 
@@ -62,6 +65,8 @@ public:
 
     // Lista de postes de iluminação posicionados no mapa (com ID estável)
     std::vector<LightPoleInstance> light_poles;
+    int                            selected_pole_index;
+    std::string                    street_lamps_file_path;
 
     // Faróis frontais do ônibus controlados pela tecla L (0 = Esquerdo, 1 = Direito)
     PointLight bus_headlights[2];
@@ -126,6 +131,13 @@ public:
 
     // Carrega lista de postes de um arquivo texto (# comentarios, "id world_x world_z rot_deg scale").
     bool LoadStreetLampsFromFile(const char* filename);
+    bool ReloadStreetLampsFromFile();
+    bool SaveStreetLampsToFile(const char* filename = nullptr) const;
+    void RebuildStreetLamp(size_t index);
+    bool DeleteStreetLamp(size_t index);
+    void RestoreStreetLamps(const std::vector<LightPoleInstance>& snapshot);
+    void SetSelectedPoleIndex(int index) { selected_pole_index = index; }
+    int  GetSelectedPoleIndex() const { return selected_pole_index; }
 
     // Atualiza a posição e orientação dos faróis frontais do ônibus a cada frame
     // conforme o estágio da tecla L (0=off, 1=luz menor do meio, 2=farol principal maior)

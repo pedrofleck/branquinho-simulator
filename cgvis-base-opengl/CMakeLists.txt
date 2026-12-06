@@ -17,6 +17,7 @@ set(SOURCES
   src/splash.cpp        # Tela de abertura (Splash Screen) escalável com a resolução
   src/collisions.cpp    # Cálculo de colisões entre o ônibus e a pista (AABB2D e BVH)
   src/audio.cpp         # Som do motor (RPM/carga, partida/desligamento) mixado sobre o miniaudio
+  src/props.cpp         # Carregamento genérico de props (.obj) e editor 3D em cena
 
   # Infraestrutura da disciplina e utilitários
   src/correcao.cpp      # Callback mandatório para testes automatizados da disciplina (não alterar)

@@ -61,6 +61,9 @@ Camera::Camera(){
     keyA = false;
     keyS = false;
     keyD = false;
+    keySpace = false;
+    keyX = false;
+    keyShift = false;
 }
 
 // Reduz um ângulo ao intervalo [-pi, pi]
@@ -164,10 +167,14 @@ void Camera::OnKey(int key, int action)
 {
     bool isPressed = (action == GLFW_PRESS || action == GLFW_REPEAT);
 
-    if (key == GLFW_KEY_W)      keyW = isPressed;
-    else if (key == GLFW_KEY_S) keyS = isPressed;
-    else if (key == GLFW_KEY_A) keyA = isPressed;
-    else if (key == GLFW_KEY_D) keyD = isPressed;
+    if (key == GLFW_KEY_W)           keyW = isPressed;
+    else if (key == GLFW_KEY_S)      keyS = isPressed;
+    else if (key == GLFW_KEY_A)      keyA = isPressed;
+    else if (key == GLFW_KEY_D)      keyD = isPressed;
+    else if (key == GLFW_KEY_SPACE)  keySpace = isPressed;
+    else if (key == GLFW_KEY_X)      keyX = isPressed;
+    else if (key == GLFW_KEY_LEFT_SHIFT || key == GLFW_KEY_RIGHT_SHIFT)
+        keyShift = isPressed;
 }
 
 glm::vec4 Camera::GetFreeViewDirection() const
@@ -184,17 +191,21 @@ void Camera::UpdateFreeCamera(double deltaT)
 {
     if (mode != Free) return;
 
-    float speed = 120.0f * (float)deltaT;
+    float speed = (keyShift ? 18.0f : 120.0f) * (float)deltaT;
 
     glm::vec4 view_dir  = GetFreeViewDirection();
     glm::vec4 up_vec    = glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);
     glm::vec4 right_dir = crossproduct(view_dir, up_vec);
-    right_dir = right_dir / norm(right_dir);
+    float rlen = norm(right_dir);
+    if (rlen > 1e-6f)
+        right_dir = right_dir / rlen;
 
-    if (keyW) free_position += view_dir  * speed;
-    if (keyS) free_position -= view_dir  * speed;
-    if (keyD) free_position += right_dir * speed;
-    if (keyA) free_position -= right_dir * speed;
+    if (keyW)     free_position += view_dir  * speed;
+    if (keyS)     free_position -= view_dir  * speed;
+    if (keyD)     free_position += right_dir * speed;
+    if (keyA)     free_position -= right_dir * speed;
+    if (keySpace) free_position += up_vec    * speed;
+    if (keyX)     free_position -= up_vec    * speed;
     free_position.w = 1.0f;
 }
 
@@ -245,46 +256,52 @@ void Camera::SetScreenRatio(int width, int height)
     screen_ratio = (float)width / (float)height;
 }
 
-glm::mat4 Camera::ComputeViewMatrix(const Bus& bus) const
+void Camera::GetCameraBasis(const Bus& bus, glm::vec4& out_pos, glm::vec4& out_view_dir, glm::vec4& out_up) const
 {
-    float r, x, y, z;
-    glm::vec4 camera_position_c;
-    glm::vec4 camera_view_vector;
-    glm::vec4 camera_up_vector;
+    if (mode == Orbit)
+    {
+        float r = distance;
+        float y = r * std::sin(phi);
+        float z = r * std::cos(phi) * std::cos(theta);
+        float x = r * std::cos(phi) * std::sin(theta);
 
-    // Câmera orbital (look-at)
-    if (mode == Orbit){
-        r = distance;
-        y = r * std::sin(phi);
-        z = r * std::cos(phi) * std::cos(theta);
-        x = r * std::cos(phi) * std::sin(theta);
-    
-        camera_up_vector = glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);
+        out_up = glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);
         glm::vec4 camera_lookat_l = bus.GetCenterGlobal();
-        camera_position_c  = camera_lookat_l + glm::vec4(x, y, z, 0.0f);
-        camera_position_c.w = 1.0f;
-        camera_view_vector = camera_lookat_l - camera_position_c;
-    // Câmera bumper
-    } else if (mode == Bumper){
+        out_pos = camera_lookat_l + glm::vec4(x, y, z, 0.0f);
+        out_pos.w = 1.0f;
+        out_view_dir = camera_lookat_l - out_pos;
+    }
+    else if (mode == Bumper)
+    {
         const glm::mat4 bus_orientation = Matrix_Rotate_Y(bus.yaw)
                                         * Matrix_Rotate_X(bus.pitch)
                                         * Matrix_Rotate_Z(bus.roll);
 
-        camera_position_c = bus.GetModelMatrix() * bumper_offset_local;
-        camera_view_vector = bus_orientation * bus.forward_local;
-        camera_up_vector   = bus_orientation * bus.up_local;
-    // Câmera livre
-    } else if (mode == Free){
-        camera_up_vector = glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);
-        camera_position_c = free_position;
-        camera_view_vector = GetFreeViewDirection();
+        out_pos      = bus.GetModelMatrix() * bumper_offset_local;
+        out_view_dir = bus_orientation * bus.forward_local;
+        out_up       = bus_orientation * bus.up_local;
     }
+    else
+    {
+        out_up       = glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);
+        out_pos      = free_position;
+        out_view_dir = GetFreeViewDirection();
+    }
+}
+
+glm::mat4 Camera::ComputeViewMatrix(const Bus& bus) const
+{
+    glm::vec4 camera_position_c;
+    glm::vec4 camera_view_vector;
+    glm::vec4 camera_up_vector;
+    GetCameraBasis(bus, camera_position_c, camera_view_vector, camera_up_vector);
 
     return Matrix_Camera_View(camera_position_c, camera_view_vector, camera_up_vector);
 }
 
 void Camera::ToggleCameraMode(){
     keyW = keyA = keyS = keyD = false;
+    keySpace = keyX = keyShift = false;
 
     if (mode == Orbit) mode = Bumper;
     else // nova condicional para a orbital
@@ -302,6 +319,7 @@ void Camera::ToggleCameraMode(){
 // Trecho da câmera livre
 void Camera::ToggleFreeCamera(const glm::vec4& focus_position){
     keyW = keyA = keyS = keyD = false;
+    keySpace = keyX = keyShift = false;
 
     if (mode != Free)
     {

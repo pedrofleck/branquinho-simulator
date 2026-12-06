@@ -70,10 +70,14 @@ static const float kAsphaltIso  = 0.45f;
 struct TreeInstanceData
 {
     glm::vec3 position;
+    float     scale;
+    float     yaw;
     glm::mat4 model;
 };
 static bool                          g_TreeLoaded          = false;
 static std::vector<TreeInstanceData> g_TreeInstances;
+static int                           g_SelectedTreeIndex   = -1;
+static std::string                   g_TreesFilePath       = "../../../data/terrain/trees.txt";
 static std::vector<std::string>      g_TreeTrunkShapes;
 static std::vector<std::string>      g_TreeCanopyShapes;
 static SpatialGrid2D                 g_TreeSpatialGrid;
@@ -98,6 +102,8 @@ GLint  g_material_ks_uniform        = -1;
 GLint  g_material_q_uniform         = -1;
 GLint  g_material_clearcoat_uniform = -1;
 GLint  g_material_alpha_mode_uniform = -1;
+GLint  g_prop_tint_uniform           = -1;
+GLint  g_prop_alpha_uniform          = -1;
 std::vector<SceneMaterial> g_SceneMaterials;
 float  g_TreeDrawRadius         = kTreeRadiusMed;
 GLuint g_NumLoadedTextures   = 0;
@@ -344,9 +350,15 @@ typedef std::function<std::string(const tinyobj::material_t& material)> Material
 
 // texture_for_material: quando fornecido, lê do disco a textura de cada material
 // (sRGB + alfa, origem do UV embaixo como no Blender). Quem decide a textura é o
-// código (ex.: bus_materials.cpp usa o map_Kd do .mtl). Materiais que apontam
-// para o mesmo arquivo compartilham uma única textura na GPU.
-static PreparedObjMesh PrepareObjMeshCPU(ObjModel* model, MaterialTextureResolver texture_for_material = nullptr)
+// código (ex.: bus_materials.cpp usa o map_Kd do .mtl); para props genéricos,
+// load_mtl_textures = true carrega map_Kd diretamente do .mtl. Materiais que
+// apontam para o mesmo arquivo compartilham uma única textura na GPU.
+static PreparedObjMesh PrepareObjMeshCPU(
+    ObjModel*               model,
+    MaterialTextureResolver texture_for_material = nullptr,
+    bool                    load_mtl_textures    = false,
+    const std::string&      shape_name_prefix    = ""
+)
 {
     PreparedObjMesh mesh;
     if (!model)
@@ -357,10 +369,46 @@ static PreparedObjMesh PrepareObjMeshCPU(ObjModel* model, MaterialTextureResolve
     {
         SceneMaterial mat;
         mat.name = m.name;
+
+        float kd_sum = m.diffuse[0] + m.diffuse[1] + m.diffuse[2];
+        if (kd_sum < 0.01f && !m.diffuse_texname.empty())
+        {
+            mat.Kd = glm::vec3(0.88f);
+        }
+        else
+        {
+            auto clamp_kd = [](float c) -> float {
+                return std::max(0.015f, std::min(0.95f, c));
+            };
+            mat.Kd = glm::vec3(
+                clamp_kd(m.diffuse[0]),
+                clamp_kd(m.diffuse[1]),
+                clamp_kd(m.diffuse[2])
+            );
+        }
+
+        float ks_scale = (m.illum == 3) ? 0.45f : 0.18f;
+        auto clamp_ks = [ks_scale](float c) -> float {
+            return std::max(0.02f, std::min(0.45f, c * ks_scale));
+        };
+        mat.Ks = glm::vec3(
+            clamp_ks(m.specular[0]),
+            clamp_ks(m.specular[1]),
+            clamp_ks(m.specular[2])
+        );
+
+        mat.Ns    = (m.shininess > 0.0f) ? std::max(4.0f, std::min(256.0f, m.shininess)) : 32.0f;
+        mat.alpha = (m.dissolve > 0.0f) ? std::min(1.0f, m.dissolve) : 1.0f;
+
         mesh.materials.push_back(mat);
 
         int tex_index = -1;
-        const std::string texname = texture_for_material ? texture_for_material(m) : std::string();
+        std::string texname = texture_for_material ? texture_for_material(m) : std::string();
+        if (texname.empty() && load_mtl_textures && !m.diffuse_texname.empty())
+        {
+            texname = m.diffuse_texname;
+            std::replace(texname.begin(), texname.end(), '\\', '/');
+        }
         if (!texname.empty())
         {
             const std::string path = model->basepath + texname;
@@ -473,7 +521,7 @@ static PreparedObjMesh PrepareObjMeshCPU(ObjModel* model, MaterialTextureResolve
         size_t last_index = mesh.indices.size() - 1;
 
         SceneObject theobject;
-        theobject.name                   = model->shapes[shape].name;
+        theobject.name                   = shape_name_prefix + model->shapes[shape].name;
         theobject.first_index            = first_index;
         theobject.num_indices            = last_index - first_index + 1;
         theobject.rendering_mode         = GL_TRIANGLES;
@@ -576,6 +624,50 @@ void BuildTrianglesAndAddToVirtualScene(ObjModel* model)
 {
     PreparedObjMesh mesh = PrepareObjMeshCPU(model);
     UploadObjMeshGPU(mesh);
+}
+
+bool LoadPropModelToVirtualScene(
+    const char*               filename,
+    const std::string&        name_prefix,
+    std::vector<std::string>& out_shape_names,
+    glm::vec3&                out_bbox_min,
+    glm::vec3&                out_bbox_max
+)
+{
+    out_shape_names.clear();
+    const float maxval = std::numeric_limits<float>::max();
+    const float minval = std::numeric_limits<float>::lowest();
+    out_bbox_min = glm::vec3(maxval, maxval, maxval);
+    out_bbox_max = glm::vec3(minval, minval, minval);
+
+    try
+    {
+        ObjModel model(filename);
+        ComputeNormals(&model);
+        PreparedObjMesh prepared = PrepareObjMeshCPU(&model, nullptr, true, name_prefix);
+        if (!prepared.valid || prepared.objects.empty())
+            return false;
+
+        for (size_t i = 0; i < prepared.objects.size(); ++i)
+        {
+            const SceneObject& obj = prepared.objects[i];
+            out_shape_names.push_back(obj.name);
+            out_bbox_min.x = std::min(out_bbox_min.x, obj.bbox_min.x);
+            out_bbox_min.y = std::min(out_bbox_min.y, obj.bbox_min.y);
+            out_bbox_min.z = std::min(out_bbox_min.z, obj.bbox_min.z);
+            out_bbox_max.x = std::max(out_bbox_max.x, obj.bbox_max.x);
+            out_bbox_max.y = std::max(out_bbox_max.y, obj.bbox_max.y);
+            out_bbox_max.z = std::max(out_bbox_max.z, obj.bbox_max.z);
+        }
+
+        UploadObjMeshGPU(prepared);
+        return true;
+    }
+    catch (const std::exception& e)
+    {
+        fprintf(stderr, "WARNING: Failed to load prop model '%s': %s\n", filename, e.what());
+        return false;
+    }
 }
 
 // Desenha o intervalo [first_index, first_index + num_indices) do index buffer do objeto
@@ -2809,6 +2901,8 @@ static PreparedTreeForestData PrepareTreeForestCPU(
 
         TreeInstanceData inst;
         inst.position = glm::vec3(wx, wy, wz);
+        inst.scale    = scale;
+        inst.yaw      = yaw;
         inst.model    = M;
         result.instances.push_back(inst);
     }
@@ -2992,6 +3086,26 @@ void DrawTreeForest(const glm::vec3& center, float radius)
         DrawVirtualObjectInstanced(g_TreeCanopyShapes[i].c_str(), visible_count);
 
     glUniform1i(g_use_instancing_uniform, 0);
+
+    if (g_SelectedTreeIndex >= 0 && g_SelectedTreeIndex < static_cast<int>(g_TreeInstances.size()))
+    {
+        const TreeInstanceData& sel = g_TreeInstances[g_SelectedTreeIndex];
+        glm::mat4 sel_model = sel.model * Matrix_Scale(1.04f, 1.04f, 1.04f);
+        glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(sel_model));
+        if (g_prop_tint_uniform >= 0)
+            glUniform3f(g_prop_tint_uniform, 1.35f, 0.92f, 0.28f);
+
+        glUniform1i(g_object_id_uniform, TREE_TRUNK);
+        for (size_t i = 0; i < g_TreeTrunkShapes.size(); ++i)
+            DrawVirtualObject(g_TreeTrunkShapes[i].c_str());
+
+        glUniform1i(g_object_id_uniform, TREE_CANOPY);
+        for (size_t i = 0; i < g_TreeCanopyShapes.size(); ++i)
+            DrawVirtualObject(g_TreeCanopyShapes[i].c_str());
+
+        if (g_prop_tint_uniform >= 0)
+            glUniform3f(g_prop_tint_uniform, 1.0f, 1.0f, 1.0f);
+    }
 }
 
 size_t GetVisibleTreeCount()
@@ -3002,6 +3116,214 @@ size_t GetVisibleTreeCount()
 size_t GetTotalTreeCount()
 {
     return g_TreeInstances.size();
+}
+
+static void RebuildTreeSpatialGridAndInvalidate()
+{
+    g_TreeSpatialGrid.Build(
+        g_TreeInstances.size(),
+        [](size_t i) -> glm::vec2 {
+            return glm::vec2(g_TreeInstances[i].position.x, g_TreeInstances[i].position.z);
+        },
+        64.0f
+    );
+    g_TreeCullCacheValid = false;
+}
+
+int PickTreeByRay(const glm::vec4& ray_origin, const glm::vec4& ray_dir, float max_dist, float& out_t)
+{
+    if (!g_TreeLoaded || g_TreeInstances.empty() || max_dist <= 0.0f)
+        return -1;
+
+    glm::vec4 dir(ray_dir.x, ray_dir.y, ray_dir.z, 0.0f);
+    float dlen = norm(dir);
+    if (dlen < 1e-6f)
+        return -1;
+    dir = dir / dlen;
+
+    glm::vec4 mid = ray_origin + dir * (0.5f * max_dist);
+    float search_radius = 0.5f * max_dist + 20.0f;
+
+    int best_idx = -1;
+    float best_t = max_dist + 1.0f;
+
+    g_TreeSpatialGrid.QueryRadius(
+        mid.x,
+        mid.z,
+        search_radius,
+        [&](size_t idx, float)
+        {
+            const TreeInstanceData& tree = g_TreeInstances[idx];
+            float rad = std::max(1.8f, 2.8f * tree.scale);
+            glm::vec4 center(tree.position.x, tree.position.y + 3.8f * tree.scale, tree.position.z, 1.0f);
+            float t = 0.0f;
+            if (Collisions::RaySphereIntersect(ray_origin, dir, center, rad, t))
+            {
+                if (t >= 0.0f && t <= max_dist && t < best_t)
+                {
+                    best_t = t;
+                    best_idx = static_cast<int>(idx);
+                }
+            }
+        }
+    );
+
+    if (best_idx >= 0)
+        out_t = best_t;
+    return best_idx;
+}
+
+int FindNearestTree(float world_x, float world_z, float max_radius)
+{
+    if (!g_TreeLoaded || g_TreeInstances.empty() || max_radius <= 0.0f)
+        return -1;
+
+    int best_idx = -1;
+    float best_d2 = max_radius * max_radius;
+    g_TreeSpatialGrid.QueryRadius(
+        world_x,
+        world_z,
+        max_radius,
+        [&](size_t idx, float d2)
+        {
+            if (d2 < best_d2)
+            {
+                best_d2 = d2;
+                best_idx = static_cast<int>(idx);
+            }
+        }
+    );
+    return best_idx;
+}
+
+bool GetTreeEditData(int index, TreeEditData& out_data)
+{
+    if (index < 0 || index >= static_cast<int>(g_TreeInstances.size()))
+        return false;
+    const TreeInstanceData& t = g_TreeInstances[index];
+    out_data.position = t.position;
+    out_data.scale    = t.scale;
+    out_data.yaw_rad  = t.yaw;
+    return true;
+}
+
+bool UpdateTreeInstance(int index, float world_x, float world_z, float scale, float yaw_rad)
+{
+    if (index < 0 || index >= static_cast<int>(g_TreeInstances.size()))
+        return false;
+
+    float wy = GetTerrainHeight(world_x, world_z);
+    TreeInstanceData& t = g_TreeInstances[index];
+    t.position = glm::vec3(world_x, wy, world_z);
+    t.scale    = scale;
+    t.yaw      = yaw_rad;
+    t.model    = Matrix_Translate(world_x, wy, world_z)
+               * Matrix_Rotate_Y(yaw_rad)
+               * Matrix_Scale(scale, scale, scale);
+
+    RebuildTreeSpatialGridAndInvalidate();
+    return true;
+}
+
+bool DeleteTreeInstance(int index)
+{
+    if (index < 0 || index >= static_cast<int>(g_TreeInstances.size()))
+        return false;
+
+    g_TreeInstances.erase(g_TreeInstances.begin() + index);
+    if (g_SelectedTreeIndex == index)
+        g_SelectedTreeIndex = -1;
+    else if (g_SelectedTreeIndex > index)
+        g_SelectedTreeIndex -= 1;
+
+    RebuildTreeSpatialGridAndInvalidate();
+    return true;
+}
+
+int InsertTreeInstance(int index_hint, float world_x, float world_z, float scale, float yaw_rad)
+{
+    float wy = GetTerrainHeight(world_x, world_z);
+    TreeInstanceData inst;
+    inst.position = glm::vec3(world_x, wy, world_z);
+    inst.scale    = scale;
+    inst.yaw      = yaw_rad;
+    inst.model    = Matrix_Translate(world_x, wy, world_z)
+                  * Matrix_Rotate_Y(yaw_rad)
+                  * Matrix_Scale(scale, scale, scale);
+
+    int pos = std::max(0, std::min(static_cast<int>(g_TreeInstances.size()), index_hint));
+    g_TreeInstances.insert(g_TreeInstances.begin() + pos, inst);
+    RebuildTreeSpatialGridAndInvalidate();
+    return pos;
+}
+
+void SetSelectedTreeIndex(int index)
+{
+    if (index < 0 || index >= static_cast<int>(g_TreeInstances.size()))
+        g_SelectedTreeIndex = -1;
+    else
+        g_SelectedTreeIndex = index;
+}
+
+int GetSelectedTreeIndex()
+{
+    return g_SelectedTreeIndex;
+}
+
+bool SaveTreesToFile(const char* filename)
+{
+    const char* target = (filename && filename[0] != '\0') ? filename : g_TreesFilePath.c_str();
+    std::ofstream file(target, std::ios::trunc);
+    if (!file.is_open())
+        return false;
+
+    file << "# " << g_TreeInstances.size() << " tree instances: world_x world_y world_z scale yaw\n";
+    for (size_t i = 0; i < g_TreeInstances.size(); ++i)
+    {
+        const TreeInstanceData& t = g_TreeInstances[i];
+        char buf[160];
+        std::snprintf(buf, sizeof(buf), "%.2f %.2f %.2f %.3f %.3f\n",
+                      t.position.x, t.position.y, t.position.z, t.scale, t.yaw);
+        file << buf;
+    }
+    return true;
+}
+
+bool ReloadTreesFromFile(const char* filename)
+{
+    const char* target = (filename && filename[0] != '\0') ? filename : g_TreesFilePath.c_str();
+    std::ifstream inst_file(target);
+    if (!inst_file.is_open())
+        return false;
+
+    g_TreesFilePath = target;
+    std::vector<TreeInstanceData> loaded;
+    std::string line;
+    while (std::getline(inst_file, line))
+    {
+        if (line.empty() || line[0] == '#')
+            continue;
+        std::istringstream iss(line);
+        float wx = 0.0f, wy = 0.0f, wz = 0.0f, scale = 1.0f, yaw = 0.0f;
+        if (!(iss >> wx >> wy >> wz >> scale >> yaw))
+            continue;
+        wy = GetTerrainHeight(wx, wz);
+        TreeInstanceData inst;
+        inst.position = glm::vec3(wx, wy, wz);
+        inst.scale    = scale;
+        inst.yaw      = yaw;
+        inst.model    = Matrix_Translate(wx, wy, wz)
+                      * Matrix_Rotate_Y(yaw)
+                      * Matrix_Scale(scale, scale, scale);
+        loaded.push_back(inst);
+    }
+
+    g_TreeInstances = std::move(loaded);
+    g_SelectedTreeIndex = -1;
+    g_VisibleTreeMatrices.reserve(g_TreeInstances.size());
+    RebuildTreeSpatialGridAndInvalidate();
+    printf("Recarregadas %zu arvores de %s.\n", g_TreeInstances.size(), target);
+    return true;
 }
 
 static std::vector<unsigned char> ResampleRGBNearest(const unsigned char* src, int src_w, int src_h, int dst_w, int dst_h)
@@ -3520,10 +3842,14 @@ void LoadShadersFromFiles()
     g_material_q_uniform           = glGetUniformLocation(g_GpuProgramID, "material_q");
     g_material_clearcoat_uniform   = glGetUniformLocation(g_GpuProgramID, "material_clearcoat");
     g_material_alpha_mode_uniform  = glGetUniformLocation(g_GpuProgramID, "material_alpha_mode");
+    g_prop_tint_uniform            = glGetUniformLocation(g_GpuProgramID, "prop_tint");
+    g_prop_alpha_uniform           = glGetUniformLocation(g_GpuProgramID, "prop_alpha");
 
     glUseProgram(g_GpuProgramID);
     glUniform1i(g_use_instancing_uniform, 0);
     glUniform1i(g_use_material_texture_uniform, 0);
+    glUniform3f(g_prop_tint_uniform, 1.0f, 1.0f, 1.0f);
+    glUniform1f(g_prop_alpha_uniform, 1.0f);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "MaterialDiffuseTex"), kMaterialTextureUnit);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage0"),      0);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage1"),      1);

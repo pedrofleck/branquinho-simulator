@@ -44,7 +44,8 @@ static glm::vec3 LerpColor(const glm::vec3& a, const glm::vec3& b, float t)
 }
 
 Lighting::Lighting()
-    : bus_headlights_active(false)
+    : selected_pole_index(-1)
+    , bus_headlights_active(false)
     , bus_high_beams_active(false)
     , sun_angle(1.0f)      // Posição inicial: Sol elevado a ~57 graus do horizonte
     , fog_density(0.005f)  // Densidade moderada de névoa atmosférica
@@ -406,8 +407,18 @@ void Lighting::AddStreetLamp(glm::vec3 ground_position, float rotation_y, float 
                          * Matrix_Rotate_Y(rotation_y)
                          * Matrix_Scale(scale, scale, scale);
 
+    const float kRadToDeg = 180.0f / 3.14159265358979323846f;
+    float rot_deg = std::fmod(rotation_y * kRadToDeg, 360.0f);
+    if (rot_deg < 0.0f) rot_deg += 360.0f;
+
     int pole_id = (id >= 0) ? id : (static_cast<int>(light_poles.size()) + 1);
-    light_poles.push_back({ pole_id, ground_position, model_pole });
+    LightPoleInstance inst;
+    inst.id              = pole_id;
+    inst.ground_position = ground_position;
+    inst.rotation_y_deg  = rot_deg;
+    inst.scale           = scale;
+    inst.model_matrix    = model_pole;
+    light_poles.push_back(inst);
 
     // Coordenada local da lâmpada superior (light_Cube.001) no arquivo lightpole.obj
     glm::vec4 lamp_world_pos = model_pole * glm::vec4(0.03f, 11.90f, 3.71f, 1.0f);
@@ -428,6 +439,9 @@ void Lighting::AddStreetLamp(glm::vec3 ground_position, float rotation_y, float 
 
 bool Lighting::LoadStreetLampsFromFile(const char* filename)
 {
+    if (filename)
+        street_lamps_file_path = filename;
+
     std::ifstream file(filename);
     if (!file.is_open())
     {
@@ -456,6 +470,91 @@ bool Lighting::LoadStreetLampsFromFile(const char* filename)
     return count > 0;
 }
 
+bool Lighting::ReloadStreetLampsFromFile()
+{
+    if (street_lamps_file_path.empty())
+        return false;
+
+    light_poles.clear();
+    point_lights.clear();
+    selected_pole_index = -1;
+    return LoadStreetLampsFromFile(street_lamps_file_path.c_str());
+}
+
+void Lighting::RebuildStreetLamp(size_t index)
+{
+    if (index >= light_poles.size())
+        return;
+
+    const float kDegToRad = 3.14159265358979323846f / 180.0f;
+    LightPoleInstance& pole = light_poles[index];
+    pole.ground_position.y = GetTerrainHeight(pole.ground_position.x, pole.ground_position.z);
+
+    float base_offset_y = 1.682417f * pole.scale;
+    pole.model_matrix = Matrix_Translate(pole.ground_position.x, pole.ground_position.y + base_offset_y, pole.ground_position.z)
+                      * Matrix_Rotate_Y(pole.rotation_y_deg * kDegToRad)
+                      * Matrix_Scale(pole.scale, pole.scale, pole.scale);
+
+    if (index < point_lights.size())
+    {
+        glm::vec4 lamp_world_pos = pole.model_matrix * glm::vec4(0.03f, 11.90f, 3.71f, 1.0f);
+        point_lights[index].position = glm::vec3(lamp_world_pos.x, lamp_world_pos.y, lamp_world_pos.z);
+    }
+}
+
+bool Lighting::DeleteStreetLamp(size_t index)
+{
+    if (index >= light_poles.size())
+        return false;
+
+    light_poles.erase(light_poles.begin() + index);
+    if (index < point_lights.size())
+        point_lights.erase(point_lights.begin() + index);
+
+    if (selected_pole_index == static_cast<int>(index))
+        selected_pole_index = -1;
+    else if (selected_pole_index > static_cast<int>(index))
+        selected_pole_index -= 1;
+
+    return true;
+}
+
+bool Lighting::SaveStreetLampsToFile(const char* filename) const
+{
+    const char* target = (filename && filename[0] != '\0') ? filename : street_lamps_file_path.c_str();
+    if (!target || target[0] == '\0')
+        return false;
+
+    std::ofstream file(target, std::ios::trunc);
+    if (!file.is_open())
+        return false;
+
+    file << "# " << light_poles.size() << " light poles: id world_x world_z rotation_y_deg scale\n";
+    for (size_t i = 0; i < light_poles.size(); ++i)
+    {
+        const LightPoleInstance& p = light_poles[i];
+        float rot = std::fmod(p.rotation_y_deg, 360.0f);
+        if (rot < 0.0f) rot += 360.0f;
+        char buf[160];
+        std::snprintf(buf, sizeof(buf), "%d %.2f %.2f %.2f %.2f\n",
+                      p.id, p.ground_position.x, p.ground_position.z, rot, p.scale);
+        file << buf;
+    }
+    return true;
+}
+
+void Lighting::RestoreStreetLamps(const std::vector<LightPoleInstance>& snapshot)
+{
+    light_poles.clear();
+    point_lights.clear();
+    selected_pole_index = -1;
+    const float kDegToRad = 3.14159265358979323846f / 180.0f;
+    for (size_t i = 0; i < snapshot.size(); ++i)
+    {
+        AddStreetLamp(snapshot[i].ground_position, snapshot[i].rotation_y_deg * kDegToRad, snapshot[i].scale, snapshot[i].id);
+    }
+}
+
 // ----------------------------------------------------------------------------
 // DrawLightPoles()
 // Renderiza a estrutura metálica (pole_Cube) e o bulbo luminoso (light_Cube.001)
@@ -477,8 +576,15 @@ void Lighting::DrawLightPoles(const glm::vec3& cull_pos, float max_dist) const
 
         glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(light_poles[i].model_matrix));
 
+        const bool is_sel = (static_cast<int>(i) == selected_pole_index);
+        if (is_sel && g_prop_tint_uniform >= 0)
+            glUniform3f(g_prop_tint_uniform, 1.35f, 0.92f, 0.28f);
+
         glUniform1i(g_object_id_uniform, LIGHTPOLE);
         DrawVirtualObject("pole_Cube");
+
+        if (is_sel && g_prop_tint_uniform >= 0)
+            glUniform3f(g_prop_tint_uniform, 1.0f, 1.0f, 1.0f);
 
         glUniform1i(g_object_id_uniform, LIGHTBULB);
         DrawVirtualObject("light_Cube.001");
@@ -517,7 +623,9 @@ void Lighting::DrawLightPoleIDs(
         if (std::fabs(ndc_x) > 0.96f || std::fabs(ndc_y) > 0.96f)
             continue;
 
-        std::string label = "#" + std::to_string(pole.id);
+        std::string label = (static_cast<int>(i) == selected_pole_index)
+            ? ("[*#" + std::to_string(pole.id) + " poste*]")
+            : ("#" + std::to_string(pole.id));
         float scale = 1.1f;
         float x = ndc_x - 0.5f * static_cast<float>(label.size()) * char_w * scale;
         TextRendering_PrintString(window, label, x, ndc_y, scale);
