@@ -34,6 +34,7 @@
 #include "camera.h"
 #include "bus.h"
 #include "lighting.h"
+#include "props.h"
 #include "antialiasing.h"
 #include "splash.h"
 #include "audio.h"
@@ -262,6 +263,9 @@ int main(int argc, char* argv[])
     if (!g_Lighting.LoadStreetLampsFromFile("../../../data/terrain/lightpoles.txt"))
         g_Lighting.AddStreetLamp(glm::vec3(-3.2f, 0.0f, -2.0f), 3.14159265f / 2.0f);
 
+    // Carrega catálogo e instâncias dos props 3D do cenário (paradas de ônibus, bancos, etc.)
+    g_Props.Init("../../../data/terrain/props_catalog.txt", "../../../data/terrain/props.txt");
+
     // Inicializamos o subsistema de rasterização de fontes para o HUD
     TextRendering_Init();
 
@@ -321,6 +325,7 @@ int main(int argc, char* argv[])
         g_Bus.UpdatePos(deltaT);
         g_Camera.UpdateFreeCamera(deltaT);
         g_Camera.UpdateOrbitCamera(deltaT, g_Bus);
+        g_Props.Update(window, deltaT, g_Camera, g_Bus);
 
         // Oculta/captura o cursor nas câmeras Orbit e Bumper e o libera na câmera Livre
         g_Camera.ApplyCursorMode(window);
@@ -368,6 +373,10 @@ int main(int argc, char* argv[])
         // Renderiza os postes de iluminação e suas lâmpadas superiores (com culling de distância no modo normal)
         g_Lighting.DrawLightPoles(active_focus_pos, is_free_cam ? 0.0f : 450.0f);
 
+        // Renderiza os props genéricos do cenário (paradas de ônibus, etc.) e o preview do editor 3D
+        g_Props.Draw(active_focus_pos, is_free_cam ? 0.0f : 550.0f);
+        g_Props.DrawGhostPreview();
+
         // Vidros do ônibus por último: são translúcidos e precisam do resto da cena já desenhado atrás deles
         g_Bus.DrawGlass(*branquinhomodel);
 
@@ -377,6 +386,11 @@ int main(int argc, char* argv[])
         // Exibe rótulos "#ID" flutuantes acima dos postes próximos quando ativo (F9)
         if (g_ShowPoleIDs)
             g_Lighting.DrawLightPoleIDs(window, view, projection, active_focus_pos, is_free_cam ? 220.0f : 130.0f);
+
+        if (g_ShowPoleIDs || g_Props.IsEditorActive())
+            g_Props.DrawPropLabels(window, view, projection, active_focus_pos, is_free_cam ? 260.0f : 150.0f);
+
+        g_Props.DrawEditorHUD(window);
 
         // Exibimos a taxa de quadros por segundo no canto superior da tela
         TextRendering_ShowFramesPerSecond(window);
@@ -418,20 +432,25 @@ void MouseButtonCallback(GLFWwindow* window, int button, int action, int mods)
     double xpos, ypos;
     glfwGetCursorPos(window, &xpos, &ypos);
 
-    // Encaminha cliques de mouse para controle da órbita da câmera
+    // Encaminha cliques de mouse para controle da órbita da câmera e do editor 3D
     g_Camera.OnMouseButton(button, action, mods, xpos, ypos);
+    if (g_Props.IsEditorActive())
+        g_Props.OnMouseButton(window, button, action, mods, xpos, ypos, g_Camera, g_Bus);
 }
 
 void CursorPosCallback(GLFWwindow* window, double xpos, double ypos)
 {
-    // Encaminha a movimentação do cursor para atualizar ângulos theta/phi da câmera Look-At
+    // Encaminha a movimentação do cursor para atualizar ângulos theta/phi da câmera Look-At e raycast do editor
+    g_Props.OnCursorPos(xpos, ypos);
     g_Camera.OnCursorPos(xpos, ypos);
 }
 
 void ScrollCallback(GLFWwindow* window, double xoffset, double yoffset)
 {
-    // Encaminha rolagem da roda do mouse para efetuar zoom in / zoom out
-    g_Camera.OnScroll(xoffset, yoffset);
+    if (g_Props.IsEditorActive() && g_Camera.mode == Camera::Free)
+        g_Props.OnScroll(window, yoffset);
+    else
+        g_Camera.OnScroll(xoffset, yoffset);
 }
 
 void ToggleFullscreen(GLFWwindow* window)
@@ -487,9 +506,18 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
     // Tecla E liga/desliga o motor do ônibus; tecla M liga/desliga o som
     g_Audio.OnKey(key, action);
 
-    // No modo de câmera livre, WASD movimenta a câmera; demais teclas (L, P) continuam controlando o ônibus
+    // Ctrl+S salva props quando o editor 3D está ativo (sem acionar ré do ônibus/câmera)
+    if (g_Props.IsEditorActive() && key == GLFW_KEY_S && (mod & GLFW_MOD_CONTROL))
+    {
+        g_Props.OnKey(window, key, action, mod, g_Camera, g_Bus);
+        return;
+    }
+
+    // No modo de câmera livre, WASD + Space/X/Shift movimentam a câmera; demais teclas (L, P) continuam controlando o ônibus
     if (g_Camera.mode == Camera::Free &&
-        (key == GLFW_KEY_W || key == GLFW_KEY_A || key == GLFW_KEY_S || key == GLFW_KEY_D))
+        (key == GLFW_KEY_W || key == GLFW_KEY_A || key == GLFW_KEY_S || key == GLFW_KEY_D ||
+         key == GLFW_KEY_SPACE || key == GLFW_KEY_X ||
+         key == GLFW_KEY_LEFT_SHIFT || key == GLFW_KEY_RIGHT_SHIFT))
     {
         g_Camera.OnKey(key, action);
     }
@@ -498,6 +526,17 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
         // Encaminha teclas de movimentação (W, A, S, D), freio de mão (Espaço) e faróis (L, P) para o controle do ônibus
         g_Bus.OnKey(key, action);
     }
+
+    if (g_Props.IsEditorActive())
+        g_Props.OnKey(window, key, action, mod, g_Camera, g_Bus);
+
+    // Tecla F3 recarrega props.txt, lightpoles.txt e trees.txt do disco em tempo real
+    if (key == GLFW_KEY_F3 && action == GLFW_PRESS)
+        g_Props.ReloadAllEditable();
+
+    // Tecla F4 alterna o Editor 3D de Props no simulador
+    if (key == GLFW_KEY_F4 && action == GLFW_PRESS)
+        g_Props.ToggleEditor();
 
     // Tecla V alterna V-Sync (Sincronização Vertical com o monitor)
     if (key == GLFW_KEY_V && action == GLFW_PRESS)

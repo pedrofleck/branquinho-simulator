@@ -36,6 +36,55 @@ namespace Collisions {
         const WheelCollider  wheels[4],
         float                dt
     );
+
+    bool FindNearestCurb(
+        float      world_x,
+        float      world_z,
+        float      max_radius,
+        glm::vec4& out_point,
+        glm::vec4& out_normal_in,
+        float&     out_dist
+    );
+
+    bool FindRoadCenter(
+        float      world_x,
+        float      world_z,
+        float      max_radius,
+        glm::vec4& out_center,
+        glm::vec4& out_normal_cross,
+        float&     out_road_width
+    );
+
+    bool RaycastTerrain(
+        const glm::vec4& ray_origin,
+        const glm::vec4& ray_dir,
+        float            max_dist,
+        glm::vec4&       out_hit
+    );
+
+    bool RaySphereIntersect(
+        const glm::vec4& ray_origin,
+        const glm::vec4& ray_dir,
+        const glm::vec4& center,
+        float            radius,
+        float&           out_t
+    );
+
+    void BuildCameraRay(
+        double           mouse_x,
+        double           mouse_y,
+        int              win_w,
+        int              win_h,
+        const glm::vec4& cam_pos,
+        const glm::vec4& view_dir,
+        const glm::vec4& up_vec,
+        float            fov,
+        float            screen_ratio,
+        bool             use_perspective,
+        float            ortho_distance,
+        glm::vec4&       out_origin,
+        glm::vec4&       out_dir
+    );
 }
 
 #endif // _COLLISIONS_H

@@ -77,6 +77,7 @@ uniform mat4 projection;  // Matriz Projection: coordenadas da câmera -> NDC
 #define TREE_TRUNK     7
 #define TREE_CANOPY    8
 #define CURB           11
+#define PROP           12
 uniform int object_id;
 
 uniform vec4 bbox_min;  // Menor coordenada XYZ da caixa delimitadora do objeto
@@ -103,6 +104,8 @@ uniform vec3  material_Ks;        // F0 do Fresnel de Schlick
 uniform float material_q;         // Expoente de brilho de Blinn-Phong
 uniform int   material_clearcoat; // 1 = soma o reflexo do céu (verniz)
 uniform int   material_alpha_mode; // Uso do alfa da textura: 0 = ignora, 1 = recorte, 2 = translúcido (vidro)
+uniform vec3  prop_tint;           // Multiplicador/destaque do editor para props
+uniform float prop_alpha;          // Opacidade do prop (0.55 para preview fantasma)
 
 uniform int has_satellite_texture;    // 1 quando o modo de satélite (F10) está ativo
 uniform int has_terrain_splatmaps;    // 1 quando os ativos de terreno multi-material foram carregados
@@ -505,6 +508,21 @@ void main()
             q   = 64.0;
         }
     }
+    else if ( object_id == PROP )
+    {
+        if (!gl_FrontFacing)
+            n = -n;
+
+        Kd0 = material_Kd;
+        Ks  = material_Ks;
+        q   = material_q;
+
+        if (use_material_texture == 1)
+        {
+            vec4 tex = texture(MaterialDiffuseTex, texcoords);
+            Kd0 *= tex.rgb;
+        }
+    }
 
     // ========================================================================
     // 3. Equação de Iluminação (Difusa + Especular com Aproximação de Fresnel)
@@ -555,5 +573,11 @@ void main()
     fog_factor = clamp(fog_factor, 0.0, 1.0);
 
     color.rgb = mix(fog_color, lit_color, fog_factor);
-    color.a = alpha;
+    if ( object_id == PROP || object_id == LIGHTPOLE || object_id == TREE_TRUNK || object_id == TREE_CANOPY )
+    {
+        float tint_strength = clamp(length(prop_tint - vec3(1.0)), 0.0, 1.0);
+        if (tint_strength > 0.001)
+            color.rgb = mix(color.rgb, color.rgb * prop_tint + prop_tint * 0.18, tint_strength);
+    }
+    color.a = (object_id == PROP) ? prop_alpha : alpha;
 }

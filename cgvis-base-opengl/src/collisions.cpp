@@ -1,5 +1,6 @@
 #include "collisions.h"
 #include "matrices.h"
+#include "scene.h"
 
 #include <algorithm>
 #include <cmath>
@@ -282,6 +283,328 @@ void ResolveBusCurbCollision(
             float curb_drag = 2.2f + 4.0f * impact_cos;
             speed *= std::exp(-curb_drag * dt);
         }
+    }
+}
+
+bool FindNearestCurb(
+    float      world_x,
+    float      world_z,
+    float      max_radius,
+    glm::vec4& out_point,
+    glm::vec4& out_normal_in,
+    float&     out_dist
+)
+{
+    if (g_BVHNodes.empty() || max_radius <= 0.0f)
+        return false;
+
+    AABB2D query_box;
+    query_box.min_x = world_x - max_radius;
+    query_box.max_x = world_x + max_radius;
+    query_box.min_z = world_z - max_radius;
+    query_box.max_z = world_z + max_radius;
+
+    std::vector<int> candidates;
+    QueryBVH(0, query_box, candidates);
+    if (candidates.empty())
+        return false;
+
+    float best_d2 = max_radius * max_radius;
+    bool found = false;
+    glm::vec4 p(world_x, 0.0f, world_z, 1.0f);
+
+    for (size_t i = 0; i < candidates.size(); ++i)
+    {
+        const CurbSegment& seg = g_CurbSegments[candidates[i]];
+        glm::vec4 e = seg.p1 - seg.p0;
+        e.y = 0.0f;
+        e.w = 0.0f;
+        float e_len2 = dotproduct(e, e);
+        if (e_len2 < 1e-8f)
+            continue;
+
+        glm::vec4 d = p - seg.p0;
+        d.y = 0.0f;
+        d.w = 0.0f;
+        float s = dotproduct(d, e) / e_len2;
+        s = std::max(0.0f, std::min(1.0f, s));
+
+        glm::vec4 q = seg.p0 + e * s;
+        q.y = 0.0f;
+        q.w = 1.0f;
+
+        glm::vec4 diff = p - q;
+        diff.y = 0.0f;
+        diff.w = 0.0f;
+        float d2 = dotproduct(diff, diff);
+
+        if (d2 < best_d2)
+        {
+            best_d2 = d2;
+            out_point = q;
+            out_normal_in = seg.normal;
+            out_normal_in.y = 0.0f;
+            out_normal_in.w = 0.0f;
+            float nlen = norm(out_normal_in);
+            if (nlen > 1e-6f)
+                out_normal_in = out_normal_in / nlen;
+            found = true;
+        }
+    }
+
+    if (found)
+        out_dist = std::sqrt(best_d2);
+    return found;
+}
+
+bool FindRoadCenter(
+    float      world_x,
+    float      world_z,
+    float      max_radius,
+    glm::vec4& out_center,
+    glm::vec4& out_normal_cross,
+    float&     out_road_width
+)
+{
+    glm::vec4 c1, n1_in;
+    float dist1 = 0.0f;
+    if (!FindNearestCurb(world_x, world_z, max_radius, c1, n1_in, dist1))
+        return false;
+
+    const float kMaxRoadSpan = 30.0f;
+    glm::vec4 r0 = c1 + n1_in * 0.5f;
+    r0.y = 0.0f;
+    r0.w = 1.0f;
+
+    glm::vec4 r1 = r0 + n1_in * kMaxRoadSpan;
+    AABB2D ray_box;
+    ray_box.min_x = std::min(r0.x, r1.x) - 1.0f;
+    ray_box.max_x = std::max(r0.x, r1.x) + 1.0f;
+    ray_box.min_z = std::min(r0.z, r1.z) - 1.0f;
+    ray_box.max_z = std::max(r0.z, r1.z) + 1.0f;
+
+    std::vector<int> candidates;
+    QueryBVH(0, ray_box, candidates);
+
+    float best_t = kMaxRoadSpan + 1.0f;
+    glm::vec4 best_opp_normal(0.0f);
+    bool found_opp = false;
+
+    for (size_t i = 0; i < candidates.size(); ++i)
+    {
+        const CurbSegment& seg = g_CurbSegments[candidates[i]];
+        if (dotproduct(seg.normal, n1_in) >= -0.3f)
+            continue;
+
+        glm::vec4 e = seg.p1 - seg.p0;
+        e.y = 0.0f;
+        e.w = 0.0f;
+
+        float denom = n1_in.x * e.z - n1_in.z * e.x;
+        if (std::fabs(denom) < 1e-6f)
+            continue;
+
+        float dx = seg.p0.x - r0.x;
+        float dz = seg.p0.z - r0.z;
+        float t = (dx * e.z - dz * e.x) / denom;
+        float u = (dx * n1_in.z - dz * n1_in.x) / denom;
+
+        if (t >= 0.0f && t <= kMaxRoadSpan && u >= -0.02f && u <= 1.02f)
+        {
+            if (t < best_t)
+            {
+                best_t = t;
+                best_opp_normal = seg.normal;
+                found_opp = true;
+            }
+        }
+    }
+
+    if (found_opp)
+    {
+        glm::vec4 c2 = r0 + n1_in * best_t;
+        out_center = (c1 + c2) * 0.5f;
+        out_center.y = 0.0f;
+        out_center.w = 1.0f;
+        out_road_width = best_t + 0.5f;
+
+        glm::vec4 navg = n1_in - best_opp_normal;
+        navg.y = 0.0f;
+        navg.w = 0.0f;
+        float nlen = norm(navg);
+        out_normal_cross = (nlen > 1e-6f) ? (navg / nlen) : n1_in;
+        out_normal_cross.y = 0.0f;
+        out_normal_cross.w = 0.0f;
+        return true;
+    }
+
+    out_center = c1 + n1_in * 4.0f;
+    out_center.y = 0.0f;
+    out_center.w = 1.0f;
+    out_normal_cross = n1_in;
+    out_road_width = 8.0f;
+    return true;
+}
+
+bool RaycastTerrain(
+    const glm::vec4& ray_origin,
+    const glm::vec4& ray_dir,
+    float            max_dist,
+    glm::vec4&       out_hit
+)
+{
+    float dlen = norm(glm::vec4(ray_dir.x, ray_dir.y, ray_dir.z, 0.0f));
+    if (dlen < 1e-6f || max_dist <= 0.5f)
+        return false;
+    glm::vec4 dir = glm::vec4(ray_dir.x / dlen, ray_dir.y / dlen, ray_dir.z / dlen, 0.0f);
+
+    float t_prev = 0.5f;
+    glm::vec4 p0 = ray_origin + dir * t_prev;
+    float h0 = GetTerrainHeight(p0.x, p0.z);
+    if (p0.y <= h0)
+    {
+        out_hit = glm::vec4(p0.x, h0, p0.z, 1.0f);
+        return true;
+    }
+
+    float t = t_prev;
+    while (t < max_dist)
+    {
+        float step = (t < 150.0f) ? 1.5f : 4.0f;
+        float t_next = std::min(max_dist, t + step);
+        glm::vec4 p = ray_origin + dir * t_next;
+        float h = GetTerrainHeight(p.x, p.z);
+
+        if (p.y <= h)
+        {
+            float lo = t;
+            float hi = t_next;
+            for (int iter = 0; iter < 10; ++iter)
+            {
+                float mid = 0.5f * (lo + hi);
+                glm::vec4 pm = ray_origin + dir * mid;
+                float hm = GetTerrainHeight(pm.x, pm.z);
+                if (pm.y <= hm)
+                    hi = mid;
+                else
+                    lo = mid;
+            }
+            glm::vec4 hit = ray_origin + dir * hi;
+            out_hit = glm::vec4(hit.x, GetTerrainHeight(hit.x, hit.z), hit.z, 1.0f);
+            return true;
+        }
+
+        t_prev = t;
+        t = t_next;
+    }
+
+    return false;
+}
+
+bool RaySphereIntersect(
+    const glm::vec4& ray_origin,
+    const glm::vec4& ray_dir,
+    const glm::vec4& center,
+    float            radius,
+    float&           out_t
+)
+{
+    if (radius <= 0.0f)
+        return false;
+
+    glm::vec4 dir(ray_dir.x, ray_dir.y, ray_dir.z, 0.0f);
+    float dlen = norm(dir);
+    if (dlen < 1e-6f)
+        return false;
+    dir = dir / dlen;
+
+    glm::vec4 oc = ray_origin - center;
+    oc.w = 0.0f;
+
+    float b = dotproduct(oc, dir);
+    float c = dotproduct(oc, oc) - radius * radius;
+    float disc = b * b - c;
+    if (disc < 0.0f)
+        return false;
+
+    float sqrt_d = std::sqrt(disc);
+    float t0 = -b - sqrt_d;
+    float t1 = -b + sqrt_d;
+    if (t0 >= 0.0f)
+    {
+        out_t = t0;
+        return true;
+    }
+    if (t1 >= 0.0f)
+    {
+        out_t = t1;
+        return true;
+    }
+    return false;
+}
+
+void BuildCameraRay(
+    double           mouse_x,
+    double           mouse_y,
+    int              win_w,
+    int              win_h,
+    const glm::vec4& cam_pos,
+    const glm::vec4& view_dir,
+    const glm::vec4& up_vec,
+    float            fov,
+    float            screen_ratio,
+    bool             use_perspective,
+    float            ortho_distance,
+    glm::vec4&       out_origin,
+    glm::vec4&       out_dir
+)
+{
+    if (win_w <= 0 || win_h <= 0)
+    {
+        out_origin = cam_pos;
+        out_origin.w = 1.0f;
+        out_dir = glm::vec4(0.0f, -1.0f, 0.0f, 0.0f);
+        return;
+    }
+
+    glm::vec4 w = -view_dir;
+    w.w = 0.0f;
+    float wlen = norm(w);
+    if (wlen > 1e-6f)
+        w = w / wlen;
+
+    glm::vec4 u = crossproduct(up_vec, w);
+    u.w = 0.0f;
+    float ulen = norm(u);
+    if (ulen > 1e-6f)
+        u = u / ulen;
+
+    glm::vec4 v = crossproduct(w, u);
+    v.w = 0.0f;
+
+    float ndc_x = 2.0f * static_cast<float>(mouse_x) / static_cast<float>(win_w) - 1.0f;
+    float ndc_y = 1.0f - 2.0f * static_cast<float>(mouse_y) / static_cast<float>(win_h);
+
+    if (use_perspective)
+    {
+        float half_h = std::tan(fov * 0.5f);
+        float half_w = half_h * screen_ratio;
+        glm::vec4 dir = (-w) + u * (ndc_x * half_w) + v * (ndc_y * half_h);
+        dir.w = 0.0f;
+        float dlen = norm(dir);
+        out_origin = cam_pos;
+        out_origin.w = 1.0f;
+        out_dir = (dlen > 1e-6f) ? (dir / dlen) : (-w);
+        out_dir.w = 0.0f;
+    }
+    else
+    {
+        float t = 1.5f * ortho_distance / 2.5f;
+        float r = t * screen_ratio;
+        out_origin = cam_pos + u * (ndc_x * r) + v * (ndc_y * t);
+        out_origin.w = 1.0f;
+        out_dir = -w;
+        out_dir.w = 0.0f;
     }
 }
 
