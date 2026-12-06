@@ -21,6 +21,16 @@ d 1.000000
 illum 1
 map_Kd texture/17230od.png
 
+newmtl Adesivo-prefixo
+Ns 250.000000
+Ka 1.000000 1.000000 1.000000
+Ks 0.500000 0.500000 0.500000
+Ke 0.000000 0.000000 0.000000
+Ni 1.500000
+illum 2
+map_Kd Texture/Adesivo-Prefixo.png
+map_d Texture/Adesivo-Prefixo.png
+
 newmtl Adesivos.png-110
 Ns 1000.000000
 Ka 1.000000 1.000000 1.000000
@@ -1081,6 +1091,16 @@ d 1.000000
 illum 1
 map_Kd texture/interior.png
 
+newmtl Letreiro
+Ns 250.000000
+Ka 1.000000 1.000000 1.000000
+Ks 0.500000 0.500000 0.500000
+Ke 0.000000 0.000000 0.000000
+Ni 1.500000
+illum 2
+map_Kd Texture/Letreiro.png
+map_d Texture/Letreiro.png
+
 newmtl LuminariasInterior.png-151
 Ns 1000.000000
 Ka 1.000000 1.000000 1.000000
@@ -1095,31 +1115,31 @@ newmtl LuminariasInterior.png-152
 Ns 1000.000000
 Ka 1.000000 1.000000 1.000000
 Ks 0.000000 0.000000 0.000000
+Ke 0.500000 0.500000 0.500000
 Ni 1.500000
 d 1.000000
 illum 1
 map_Kd texture/luminariasinterior.png
-map_Ke texture/matrix-fonten.bmp
 
 newmtl LuminariasInterior.png-153
 Ns 1000.000000
 Ka 1.000000 1.000000 1.000000
 Ks 0.000000 0.000000 0.000000
+Ke 0.500000 0.500000 0.500000
 Ni 1.500000
 d 1.000000
 illum 1
 map_Kd texture/luminariasinterior.png
-map_Ke texture/matrix-fonten.bmp
 
 newmtl LuminariasInterior.png-154
 Ns 1000.000000
 Ka 1.000000 1.000000 1.000000
 Ks 0.000000 0.000000 0.000000
+Ke 0.500000 0.500000 0.500000
 Ni 1.500000
 d 1.000000
 illum 1
 map_Kd texture/luminariasinterior.png
-map_Ke texture/matrix-fonten.bmp
 
 newmtl Monitores.png-41
 Ns 1000.000000
@@ -1500,26 +1520,6 @@ d 1.000000
 illum 1
 map_Kd texture/luzes.png
 map_Ke texture/luzes acesas.png
-
-newmtl matrix-fonte.bmp-87
-Ns 1000.000000
-Ka 1.000000 1.000000 1.000000
-Kd 0.640000 0.640000 0.640000
-Ks 0.000000 0.000000 0.000000
-Ke 0.000000 0.000000 0.000000
-Ni 1.500000
-d 1.000000
-illum 1
-
-newmtl matrix-fonte.bmp-88
-Ns 1000.000000
-Ka 1.000000 1.000000 1.000000
-Kd 0.640000 0.640000 0.640000
-Ks 0.000000 0.000000 0.000000
-Ke 0.000000 0.000000 0.000000
-Ni 1.500000
-d 1.000000
-illum 1
 
 newmtl partes_escuras.bmp-3
 Ns 1000.000000
