@@ -16,6 +16,7 @@ set(SOURCES
   src/antialiasing.cpp  # Alternância em tempo real de Anti-Aliasing (FXAA / MSAA 2x/4x/8x / OFF)
   src/splash.cpp        # Tela de abertura (Splash Screen) escalável com a resolução
   src/collisions.cpp    # Cálculo de colisões entre o ônibus e a pista (AABB2D e BVH)
+  src/audio.cpp         # Som do motor (RPM/carga, partida/desligamento) mixado sobre o miniaudio
 
   # Infraestrutura da disciplina e utilitários
   src/correcao.cpp      # Callback mandatório para testes automatizados da disciplina (não alterar)
@@ -25,6 +26,7 @@ set(SOURCES
   src/tiny_obj_loader.cpp # Parser de arquivos de geometria 3D (.obj) e materiais (.mtl)
   src/stb_image.cpp       # Carregamento e descompressão de arquivos de imagem de textura
   src/glad.c              # Loader de ponteiros de funções da API OpenGL 3.3 Core Profile
+  src/miniaudio.c         # Saída de áudio multiplataforma e decodificação de .wav (miniaudio)
 )
 
 cmake_minimum_required(VERSION 3.10)

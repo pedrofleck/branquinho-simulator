@@ -58,7 +58,9 @@ Bus::Bus(){
 
     // Freio, câmbio e gravidade
     gear               = 1;
-    brake_force        = 0.0f;
+    engine_on          = true;
+    throttle_active    = false;
+    brake_force       = 0.0f;
     brake_max          = 6.0f;   // ~0.6 g
     brake_rise_rate    = 10.0f;   // Velocidade para atingir o máximo
     brake_release_rate = 12.0f;  // zera em ~0.5 s ao soltar
@@ -363,6 +365,9 @@ void Bus::UpdatePos(double deltaT){
         }
     }
 
+    // Motor desligado (tecla E): o pedal do acelerador não tem efeito
+    throttle_active = throttle_pedal && engine_on;
+
     // --- Força do freio: sobe devagar até o limite, cai rápido ao soltar ---
     if (brake_pedal) brake_force = std::min(brake_max, brake_force + brake_rise_rate * dt);
     else             brake_force = std::max(0.0f,      brake_force - brake_release_rate * dt);
@@ -383,7 +388,7 @@ void Bus::UpdatePos(double deltaT){
         // limitada pela tração; rápido, cai até o mínimo engine_power.
         const float engine_accel = glm::clamp(engine_specific_power / std::max(std::abs(speed), 0.1f),
                                               engine_power, engine_max_accel);
-        const float a_engine  = throttle_pedal ? gear * engine_accel : 0.0f;
+        const float a_engine  = throttle_active ? gear * engine_accel : 0.0f;
         const float a_gravity = -gravity * std::sin(terrain_pitch); // componente do peso ao longo da rampa
         const float a_applied = a_engine + a_gravity;
         // Rolamento + freio agem como atrito: opõem-se ao movimento, mas nunca o invertem

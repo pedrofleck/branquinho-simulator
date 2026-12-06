@@ -45,7 +45,9 @@ public:
     //   Continuando a segurar o freio por gear_change_delay segundos, a marcha é trocada
     //   automaticamente e a mesma tecla passa a ser o acelerador no sentido oposto.
     int   gear;
-    float brake_force;          // desaceleração atual do freio (m/s²)
+    bool  engine_on;            // motor ligado (tecla E, controlado por audio.cpp); desligado, o acelerador não age
+    bool  throttle_active;      // acelerador efetivamente pressionado neste quadro (usado pelo som do motor)
+    float brake_force;         // desaceleração atual do freio (m/s²)
     float brake_max;            // limite da desaceleração do freio (m/s²)
     float brake_rise_rate;      // aumento do freio com o pedal pressionado (m/s³)
     float brake_release_rate;   // queda do freio ao soltar o pedal (m/s³), mais rápida

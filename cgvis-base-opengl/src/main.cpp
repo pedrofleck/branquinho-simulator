@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <string>
 
@@ -35,6 +36,7 @@
 #include "lighting.h"
 #include "antialiasing.h"
 #include "splash.h"
+#include "audio.h"
 
 // Variáveis de controle de execução
 bool g_VsyncEnabled = true; // Sincronização vertical (V-Sync) ativa por padrão
@@ -61,6 +63,7 @@ float TextRendering_LineHeight(GLFWwindow* window);
 float TextRendering_CharWidth(GLFWwindow* window);
 void TextRendering_PrintString(GLFWwindow* window, const std::string &str, float x, float y, float scale = 1.0f);
 void TextRendering_ShowFramesPerSecond(GLFWwindow* window);
+void TextRendering_ShowEngineInfo(GLFWwindow* window);
 
 // ----------------------------------------------------------------------------
 // Declarações de Callbacks GLFW
@@ -262,6 +265,9 @@ int main(int argc, char* argv[])
     // Inicializamos o subsistema de rasterização de fontes para o HUD
     TextRendering_Init();
 
+    // Carrega os sons do motor e abre o dispositivo de áudio (sem dispositivo, segue sem som)
+    g_Audio.Init("../../../data/branquinho/sound/");
+
     splash.Destroy();
     g_SplashActive = false;
 
@@ -288,6 +294,9 @@ int main(int argc, char* argv[])
     // ------------------------------------------------------------------------
     double prevTime = glfwGetTime();
 
+    // Dá a partida no motor ao entrar no jogo (engine_start.wav; acelerador liberado quando o motor "pega")
+    g_Audio.StartEngine();
+
     while (!glfwWindowShouldClose(window))
     {
         // Direciona a renderização da cena 3D para o FBO do modo de anti-aliasing ativo
@@ -306,7 +315,9 @@ int main(int argc, char* argv[])
         double deltaT = curTime - prevTime;
         prevTime = curTime;
 
-        // Atualiza a física/cinemática do ônibus e a câmera livre (se ativa) antes de calcular câmera e faróis
+        // Atualiza a física/cinemática do ônibus e a câmera livre (se ativa) antes de calcular câmera e faróis.
+        // O acelerador só age com o motor ligado (tecla E).
+        g_Bus.engine_on = g_Audio.IsEngineRunning();
         g_Bus.UpdatePos(deltaT);
         g_Camera.UpdateFreeCamera(deltaT);
         g_Camera.UpdateOrbitCamera(deltaT, g_Bus);
@@ -333,7 +344,10 @@ int main(int argc, char* argv[])
         
         glUniformMatrix4fv(g_view_uniform, 1, GL_FALSE, glm::value_ptr(view));
         glUniformMatrix4fv(g_projection_uniform, 1, GL_FALSE, glm::value_ptr(projection));
-        
+
+        // Atualiza o som do motor (RPM, carga, câmbio virtual) e sua posição relativa à câmera
+        g_Audio.Update(deltaT, g_Bus, view);
+
         // Renderiza ônibus depois de atualizar a câmera
         g_Bus.Draw(*branquinhomodel);
 
@@ -363,6 +377,7 @@ int main(int argc, char* argv[])
 
         // Exibimos a taxa de quadros por segundo no canto superior da tela
         TextRendering_ShowFramesPerSecond(window);
+        TextRendering_ShowEngineInfo(window);
 
         // Troca os buffers de tela (Double Buffering) para exibir o quadro renderizado
         glfwSwapBuffers(window);
@@ -371,7 +386,8 @@ int main(int argc, char* argv[])
         glfwPollEvents();
     }
 
-    // Finalizamos e liberamos recursos de AA e da GLFW
+    // Finalizamos e liberamos recursos de áudio, AA e da GLFW
+    g_Audio.Shutdown();
     g_AntiAliasing.Destroy();
     glfwTerminate();
     return 0;
@@ -464,6 +480,9 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
 
     // Encaminha teclas J e K para o controle da posição do Sol (hora do dia)
     g_Lighting.OnKey(key, action);
+
+    // Tecla E liga/desliga o motor do ônibus; tecla M liga/desliga o som
+    g_Audio.OnKey(key, action);
 
     // No modo de câmera livre, WASD movimenta a câmera; demais teclas (L, P) continuam controlando o ônibus
     if (g_Camera.mode == Camera::Free &&
@@ -591,4 +610,31 @@ void TextRendering_ShowFramesPerSecond(GLFWwindow* window)
     char aa_buf[48];
     int  aa_len = snprintf(aa_buf, sizeof(aa_buf), "AA: %s (F12)", g_AntiAliasing.GetModeLabel());
     TextRendering_PrintString(window, aa_buf, 1.0f - (aa_len + 1) * charwidth, 1.0f - 2.0f * lineheight, 1.0f);
+}
+
+// ----------------------------------------------------------------------------
+// Exibição do estado do motor (RPM, marcha do câmbio automático e som)
+// ----------------------------------------------------------------------------
+void TextRendering_ShowEngineInfo(GLFWwindow* window)
+{
+    float lineheight = TextRendering_LineHeight(window);
+    float charwidth  = TextRendering_CharWidth(window);
+
+    char buf[64];
+    int  len = 0;
+    switch (g_Audio.GetState())
+    {
+        case BusAudio::Running:
+            len = snprintf(buf, sizeof(buf), "Motor: %4.0f rpm %c%d (E)",
+                           g_Audio.GetRpm(), g_Bus.gear > 0 ? 'D' : 'R', g_Bus.gear > 0 ? g_Audio.GetGear() : 1);
+            break;
+        case BusAudio::Cranking: len = snprintf(buf, sizeof(buf), "Motor: partida (E)");    break;
+        case BusAudio::Stopping:
+        case BusAudio::Off:      len = snprintf(buf, sizeof(buf), "Motor: desligado (E)");  break;
+    }
+    TextRendering_PrintString(window, buf, 1.0f - (len + 1) * charwidth, 1.0f - 3.0f * lineheight, 1.0f);
+
+    const char* sound = !g_Audio.HasDevice() ? "Som: indisponivel" : (g_Audio.IsMuted() ? "Som: MUDO (M)" : "Som: ON (M)");
+    len = (int)strlen(sound);
+    TextRendering_PrintString(window, sound, 1.0f - (len + 1) * charwidth, 1.0f - 4.0f * lineheight, 1.0f);
 }

@@ -33,6 +33,7 @@ Contexto do projeto: Simulador do ônibus circular da UFRGS ("Branquinho") desen
 - `SPEC.md`: Especificação aprovada pela disciplina.
 - `TERRAIN_GUIDE.md`: Documentação técnica completa do pipeline de terreno 16-bit (`vale.png`/`vale_processed.png`), splatmaps de 8 materiais, edição visual de máscaras no Affinity Photo (`data/terrain/terreno_editavel.psd` + `tools/terrain_psd_tool.cpp`), controles atuais de câmera/iluminação e arquitetura planejada de colisões na borda do asfalto. **Agentes trabalhando em terreno, texturas/PSD ou colisões devem ler este arquivo primeiro.**
 - `tools/normalize_asphalt.py`: Script offline de retificação geométrica do asfalto principal (`splatmap_0.r`), normalização de largura e filtragem de árvores sobre a pista.
+- `cgvis-base-opengl/src/audio.cpp` / `include/audio.h`: Som do motor (amostras `data/branquinho/sound/engine_rpm_N_{loaded,unloaded}.wav`, `engine_start`/`engine_stop`), câmbio automático virtual para o RPM e mixagem própria sobre o dispositivo do miniaudio (`include/miniaudio.h`, implementação em `src/miniaudio.c`). Teclas **E** (liga/desliga motor) e **M** (mudo).
 - `tools/generate_lightpoles.py` e `data/terrain/lightpoles.txt`: Gerador offline e arquivo editável de postes com IDs estáveis ao longo do asfalto principal.
 
 ---
