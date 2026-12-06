@@ -46,3 +46,6 @@ data/terrain/terreno_editavel.psd
 
 # --- Arquivos do Blender ---
 *.blend1
+
+# --- Arquivos do Python ---
+tools/__pycache__

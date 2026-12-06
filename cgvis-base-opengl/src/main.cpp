@@ -77,9 +77,15 @@ void CursorPosCallback(GLFWwindow* window, double xpos, double ypos);
 void ScrollCallback(GLFWwindow* window, double xoffset, double yoffset);
 void Correcao_KeyCallback(int key, int action, int mod);
 void ToggleFullscreen(GLFWwindow* window);
+void SetWorkingDirectoryToExecutable();
 
 int main(int argc, char* argv[])
 {
+    // Todos os recursos (shaders, modelos, texturas, sons) são carregados com
+    // caminhos relativos à pasta do executável ("../../src", "../../data").
+    // Ajusta o diretório de trabalho para que o jogo rode de qualquer lugar.
+    SetWorkingDirectoryToExecutable();
+
     // ------------------------------------------------------------------------
     // 1. Inicialização da GLFW e Criação da Janela
     // ------------------------------------------------------------------------
@@ -680,3 +686,53 @@ void TextRendering_ShowEngineInfo(GLFWwindow* window)
     len = (int)strlen(sound);
     TextRendering_PrintString(window, sound, 1.0f - (len + 1) * charwidth, 1.0f - 4.0f * lineheight, 1.0f);
 }
+
+// ----------------------------------------------------------------------------
+// Ajusta o diretório de trabalho para a pasta onde está o executável.
+// Os headers do sistema ficam no fim do arquivo para que suas macros
+// (ex.: min/max, near/far, PlaySound) não interfiram no restante do código.
+// ----------------------------------------------------------------------------
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
+void SetWorkingDirectoryToExecutable()
+{
+    wchar_t path[MAX_PATH];
+    DWORD len = GetModuleFileNameW(NULL, path, MAX_PATH);
+    if (len == 0 || len >= MAX_PATH)
+        return;
+    while (len > 0 && path[len - 1] != L'\\' && path[len - 1] != L'/')
+        --len;
+    if (len == 0)
+        return;
+    path[len] = L'\0';
+    if (!SetCurrentDirectoryW(path))
+        fprintf(stderr, "WARNING: nao foi possivel mudar o diretorio de trabalho para a pasta do executavel.\n");
+}
+#elif defined(__linux__)
+#include <unistd.h>
+#include <climits>
+
+void SetWorkingDirectoryToExecutable()
+{
+    char path[PATH_MAX];
+    ssize_t len = readlink("/proc/self/exe", path, sizeof(path) - 1);
+    if (len <= 0)
+        return;
+    path[len] = '\0';
+    char* slash = strrchr(path, '/');
+    if (slash == NULL)
+        return;
+    *slash = '\0';
+    if (chdir(path) != 0)
+        fprintf(stderr, "WARNING: nao foi possivel mudar o diretorio de trabalho para a pasta do executavel.\n");
+}
+#else
+void SetWorkingDirectoryToExecutable() {}
+#endif
