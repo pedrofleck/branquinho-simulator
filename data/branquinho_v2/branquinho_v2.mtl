@@ -571,16 +571,6 @@ d 1.000000
 illum 2
 map_Kd texture/carroceria.png
 
-newmtl Carroceria.png-68
-Ns 980.100037
-Ka 1.000000 1.000000 1.000000
-Ks 0.003600 0.003600 0.003600
-Ke 0.000000 0.000000 0.000000
-Ni 1.500000
-d 1.000000
-illum 2
-map_Kd texture/carroceria.png
-
 newmtl Carroceria.png-71
 Ns 980.100037
 Ka 1.000000 1.000000 1.000000
