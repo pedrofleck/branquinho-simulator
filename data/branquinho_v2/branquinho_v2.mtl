@@ -581,16 +581,6 @@ d 1.000000
 illum 2
 map_Kd texture/carroceria.png
 
-newmtl Carroceria.png-72
-Ns 980.100037
-Ka 1.000000 1.000000 1.000000
-Ks 0.003600 0.003600 0.003600
-Ke 0.000000 0.000000 0.000000
-Ni 1.500000
-d 1.000000
-illum 2
-map_Kd texture/carroceria.png
-
 newmtl Carroceria.png-74
 Ns 980.100037
 Ka 1.000000 1.000000 1.000000
@@ -609,16 +599,6 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 2
-map_Kd texture/carroceria.png
-
-newmtl Carroceria.png-86
-Ns 1000.000000
-Ka 1.000000 1.000000 1.000000
-Ks 0.000000 0.000000 0.000000
-Ke 0.000000 0.000000 0.000000
-Ni 1.500000
-d 1.000000
-illum 1
 map_Kd texture/carroceria.png
 
 newmtl Carroceria.png-mascara-farol
@@ -1291,16 +1271,6 @@ d 1.000000
 illum 1
 map_Kd texture/retrovisores.png
 
-newmtl SoporteLetreiro.png-191
-Ns 1000.000000
-Ka 1.000000 1.000000 1.000000
-Ks 0.000000 0.000000 0.000000
-Ke 0.000000 0.000000 0.000000
-Ni 1.500000
-d 1.000000
-illum 1
-map_Kd texture/soporteletreiro.png
-
 newmtl Svelto_Base.png-96
 Ns 1000.000000
 Ka 1.000000 1.000000 1.000000
@@ -1621,16 +1591,6 @@ d 1.000000
 illum 1
 map_Kd texture/piso2.png
 
-newmtl placalateral.bmp-73
-Ns 1000.000000
-Ka 1.000000 1.000000 1.000000
-Kd 0.640000 0.640000 0.640000
-Ks 0.000000 0.000000 0.000000
-Ke 0.000000 0.000000 0.000000
-Ni 1.500000
-d 1.000000
-illum 1
-
 newmtl reflexion0.bmp-186
 Ns 1000.000000
 Ka 1.000000 1.000000 1.000000
@@ -1712,66 +1672,6 @@ map_Kd texture/regen.tga
 map_d texture/regen.tga
 
 newmtl regen.tga-177
-Ns 1000.000000
-Ka 1.000000 1.000000 1.000000
-Ks 0.000000 0.000000 0.000000
-Ke 0.000000 0.000000 0.000000
-Ni 1.500000
-illum 1
-map_Kd texture/regen.tga
-map_d texture/regen.tga
-
-newmtl regen.tga-203
-Ns 1000.000000
-Ka 1.000000 1.000000 1.000000
-Ks 0.000000 0.000000 0.000000
-Ke 0.000000 0.000000 0.000000
-Ni 1.500000
-illum 1
-map_Kd texture/regen.tga
-map_d texture/regen.tga
-
-newmtl regen.tga-204
-Ns 1000.000000
-Ka 1.000000 1.000000 1.000000
-Ks 0.000000 0.000000 0.000000
-Ke 0.000000 0.000000 0.000000
-Ni 1.500000
-illum 1
-map_Kd texture/regen.tga
-map_d texture/regen.tga
-
-newmtl regen.tga-205
-Ns 1000.000000
-Ka 1.000000 1.000000 1.000000
-Ks 0.000000 0.000000 0.000000
-Ke 0.000000 0.000000 0.000000
-Ni 1.500000
-illum 1
-map_Kd texture/regen.tga
-map_d texture/regen.tga
-
-newmtl regen.tga-206
-Ns 1000.000000
-Ka 1.000000 1.000000 1.000000
-Ks 0.000000 0.000000 0.000000
-Ke 0.000000 0.000000 0.000000
-Ni 1.500000
-illum 1
-map_Kd texture/regen.tga
-map_d texture/regen.tga
-
-newmtl regen.tga-207
-Ns 1000.000000
-Ka 1.000000 1.000000 1.000000
-Ks 0.000000 0.000000 0.000000
-Ke 0.000000 0.000000 0.000000
-Ni 1.500000
-illum 1
-map_Kd texture/regen.tga
-map_d texture/regen.tga
-
-newmtl regen.tga-208
 Ns 1000.000000
 Ka 1.000000 1.000000 1.000000
 Ks 0.000000 0.000000 0.000000
@@ -1880,23 +1780,3 @@ Ni 1.500000
 illum 9
 map_Kd texture/vidro.tga
 map_d texture/vidro.tga
-
-newmtl vmatrix_voll.bmp-89
-Ns 1000.000000
-Ka 1.000000 1.000000 1.000000
-Kd 0.800000 0.800000 0.800000
-Ks 0.000000 0.000000 0.000000
-Ke 0.000000 0.000000 0.000000
-Ni 1.500000
-d 1.000000
-illum 1
-
-newmtl vmatrix_voll.bmp-90
-Ns 1000.000000
-Ka 1.000000 1.000000 1.000000
-Kd 0.800000 0.800000 0.800000
-Ks 0.000000 0.000000 0.000000
-Ke 0.000000 0.000000 0.000000
-Ni 1.500000
-d 1.000000
-illum 1
