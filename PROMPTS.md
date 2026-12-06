@@ -198,3 +198,16 @@ PROMPT: Foram adicionados vários arquivos de som na pasta data/branquinho/sound
 # Troca do modelo do Branquinho pelo v2
 
 PROMPT: Eu encontrei um modelo novo para o Branquinho, troque o atual por ele. O modelo está na pasta data/branquinho_v2, as texturas já estão na pasta Texture.
+
+
+---
+
+# Nivelamento do asfalto da represa ao tabuleiro da ponte
+
+PROMPT: Eleve o trecho reto do asfalto ao lado da represa em `data/vale_processed.png` para nivelá-lo à pista da ponte (`Ponte #11`), aplicando transições longitudinais suaves para o terreno existente nas duas extremidades e taludes laterais sem alterar a elevação da água da lagoa, e compense o `y_offset` da ponte em `data/terrain/props.txt` para preservar sua altitude global.
+
+---
+
+# Colisão das pontes (tabuleiro com as rodas e guarda-peitos com a lataria)
+
+PROMPT: Implemente em `collisions.h` e `collisions.cpp` a colisão para todas as instâncias de ponte (`barragem.obj`): a superfície do tabuleiro deve colidir com as rodas do ônibus (integrada à consulta de altura da suspensão) e os guarda-peitos laterais devem colidir com a lataria do ônibus via OBB vs OBB (SAT) com verificação de sobreposição vertical.

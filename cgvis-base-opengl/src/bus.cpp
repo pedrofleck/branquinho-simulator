@@ -207,7 +207,10 @@ float Bus::GetTerrainHeightAtWheel(const SceneObject& wheel){
                       * Matrix_Scale(scale.x, scale.y, scale.z)
                       * glm::vec4(c.x, c.y, c.z, 1.0f);
 
-    return GetTerrainHeight(c_world.x, c_world.z);
+    return Collisions::GetDriveableSurfaceHeight(
+        c_world.x, c_world.z,
+        suspension_initialized ? position.y : 1e9f
+    );
 }
 
 void Bus::UpdateSuspension(double deltaT){
@@ -463,6 +466,26 @@ void Bus::UpdatePos(double deltaT){
         position, yaw, speed,
         scale, forward_local,
         wheels,
+        dt
+    );
+
+    // Resolve colisão da lataria com os guarda-peitos laterais das pontes
+    BusBodyOBB body_obb;
+    auto body_it = g_VirtualScene.find("Carroceria");
+    if (body_it != g_VirtualScene.end())
+    {
+        body_obb.min_local = body_it->second.bbox_min;
+        body_obb.max_local = body_it->second.bbox_max;
+    }
+    else
+    {
+        body_obb.min_local = glm::vec3(-1.27f, 0.39f, -8.37f);
+        body_obb.max_local = glm::vec3( 1.25f, 3.21f,  3.67f);
+    }
+    Collisions::ResolveBusBridgeGuardrailCollision(
+        position, yaw, speed,
+        scale, forward_local,
+        body_obb,
         dt
     );
 
