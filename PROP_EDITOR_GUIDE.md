@@ -20,6 +20,26 @@ O simulador **"Branquinho: Rota do Vale"** possui um sistema genérico de objeto
 
 ---
 
+## 1.1 Pré-requisitos do Editor 2D (Python)
+
+O Editor 2D precisa de **Python 3** (testado com 3.14) e de duas bibliotecas externas:
+
+| Pacote | Uso |
+| :--- | :--- |
+| `numpy` | Cálculos de SDF / *snap* do asfalto (também usado por `tools/normalize_asphalt.py`) |
+| `pillow` (`PIL`) | Leitura dos splatmaps / foto de satélite e desenho do mapa |
+
+A interface usa `tkinter`, que já vem com o instalador oficial do Python para Windows (não precisa instalar via `pip`).
+
+Instale as dependências uma única vez, na raiz do repositório:
+```powershell
+python -m pip install numpy pillow
+```
+
+> A janela pode levar uns **20 segundos** para aparecer na primeira abertura, enquanto o editor carrega o mapa e calcula o asfalto.
+
+---
+
 ## 2. Opção 1 — Editor 2D de Mapa (`tools/prop_editor_2d.py`)
 
 Execute na raiz do repositório:
