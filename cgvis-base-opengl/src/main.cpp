@@ -484,8 +484,8 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
     Correcao_KeyCallback(key, action, mod);
     // ========================================================================
 
-    // ESC fecha a janela da aplicação a qualquer momento (inclusive durante a splash screen)
-    if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS)
+    // Shift + ESC fecha a janela da aplicação a qualquer momento (inclusive durante a splash screen); Alt + F4 também fecha pelo sistema
+    if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS && (mod & GLFW_MOD_SHIFT))
         glfwSetWindowShouldClose(window, GL_TRUE);
 
     // Alt + Enter alterna entre modo tela cheia e modo janela a qualquer momento (inclusive na splash screen)
