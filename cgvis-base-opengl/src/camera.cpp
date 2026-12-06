@@ -55,7 +55,7 @@ Camera::Camera(){
     cursor_captured     = false;
     mode = Orbit;
     previous_mode = Orbit;
-    bumper_offset_local = glm::vec4(0.0f, 1.6f, -8.0f, 1.0f);
+    bumper_offset_local = glm::vec4(0.0f, 1.6f, -8.5f, 1.0f); // logo à frente do para-choque (z = -8.45)
     free_position = glm::vec4(0.0f, 5.0f, 8.0f, 1.0f);
     keyW = false;
     keyA = false;

@@ -7,7 +7,7 @@
 // Usa a biblioteca miniaudio (include/miniaudio.h, domínio público / MIT-0)
 // apenas para abrir o dispositivo de saída de áudio; a mixagem é feita aqui:
 //
-//   - 14 amostras em loop de RPM crescente (data/branquinho/sound/engine_rpm_N),
+//   - 14 amostras em loop de RPM crescente (data/branquinho_v2/sound/engine_rpm_N),
 //     cada uma em duas versões: "loaded" (acelerando) e "unloaded" (sem carga);
 //   - o RPM atual escolhe as duas amostras vizinhas, que são misturadas
 //     (crossfade de potência constante) e reamostradas para o pitch exato;

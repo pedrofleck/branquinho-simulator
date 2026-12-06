@@ -266,7 +266,7 @@ int main(int argc, char* argv[])
     TextRendering_Init();
 
     // Carrega os sons do motor e abre o dispositivo de áudio (sem dispositivo, segue sem som)
-    g_Audio.Init("../../../data/branquinho/sound/");
+    g_Audio.Init("../../../data/branquinho_v2/sound/");
 
     splash.Destroy();
     g_SplashActive = false;
@@ -367,6 +367,9 @@ int main(int argc, char* argv[])
 
         // Renderiza os postes de iluminação e suas lâmpadas superiores (com culling de distância no modo normal)
         g_Lighting.DrawLightPoles(active_focus_pos, is_free_cam ? 0.0f : 450.0f);
+
+        // Vidros do ônibus por último: são translúcidos e precisam do resto da cena já desenhado atrás deles
+        g_Bus.DrawGlass(*branquinhomodel);
 
         // Finaliza a passada de cena (aplica FXAA ou faz blit do MSAA para o framebuffer 0)
         g_AntiAliasing.EndScenePass();

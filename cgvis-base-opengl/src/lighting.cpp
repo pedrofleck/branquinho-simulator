@@ -253,12 +253,12 @@ void Lighting::ApplyUniforms(GLuint gpu_program_id, bool fog_enabled, glm::vec3 
 // Atualiza a posição exata no mundo e os vetores de direção dos faróis
 // frontais do ônibus a partir de sua matriz Model (via matrices.h):
 //   1. Faróis da tecla L (bus_headlights):
-//      - Estágio 1 (1x L): Luz menor do meio (_tex_electric__emissive_ em ±0.96, 1.12),
+//      - Estágio 1 (1x L): Luz menor do meio (emissive_electric em ±0.94, 1.08),
 //        feixe curto e suave.
-//      - Estágio 2 (2x L): Farol principal maior (_tex_low_beam__emissive_ em ±1.08, 1.07),
+//      - Estágio 2 (2x L): Farol principal maior (emissive_lowbeam em ±1.07, 1.04),
 //        facho baixo assimétrico realista (esquerdo contido, direito aberto para a calçada).
 //   2. Farol separado de Luz Alta da tecla P (bus_high_beams):
-//      - Posicionado na lente interna inferior (_tex_high_beam__emissive_ em ±0.90, 1.01),
+//      - Posicionado na lente interna inferior (emissive_highbeam em ±0.87, 0.98),
 //        projeta um feixe elevado (-2 graus), amplo e de longo alcance (somado ao estado atual de L).
 // ----------------------------------------------------------------------------
 void Lighting::UpdateBusHeadlights(const glm::mat4& bus_model_matrix, float bus_yaw, int headlight_state, bool high_beam_active)
@@ -272,10 +272,10 @@ void Lighting::UpdateBusHeadlights(const glm::mat4& bus_model_matrix, float bus_
     if (headlight_state == 1)
     {
         // ====================================================================
-        // ESTÁGIO 1 (1x L): LUZ MENOR DO MEIO (_tex_electric__emissive_ em ±0.96, 1.12)
+        // ESTÁGIO 1 (1x L): LUZ MENOR DO MEIO (emissive_electric em ±0.94, 1.08)
         // ====================================================================
-        glm::vec4 left_local_pos  = glm::vec4(-0.96f, 1.12f, -7.95f, 1.0f);
-        glm::vec4 right_local_pos = glm::vec4( 0.96f, 1.12f, -7.95f, 1.0f);
+        glm::vec4 left_local_pos  = glm::vec4(-0.94f, 1.08f, -8.33f, 1.0f);
+        glm::vec4 right_local_pos = glm::vec4( 0.94f, 1.08f, -8.33f, 1.0f);
 
         glm::vec4 left_world_pos  = bus_model_matrix * left_local_pos;
         glm::vec4 right_world_pos = bus_model_matrix * right_local_pos;
@@ -304,10 +304,10 @@ void Lighting::UpdateBusHeadlights(const glm::mat4& bus_model_matrix, float bus_
     else if (headlight_state == 2)
     {
         // ====================================================================
-        // ESTÁGIO 2 (2x L): FAROL PRINCIPAL MAIOR (_tex_low_beam__emissive_ em ±1.08, 1.07)
+        // ESTÁGIO 2 (2x L): FAROL PRINCIPAL MAIOR (emissive_lowbeam em ±1.07, 1.04)
         // ====================================================================
-        glm::vec4 left_local_pos  = glm::vec4(-1.08f, 1.07f, -7.95f, 1.0f);
-        glm::vec4 right_local_pos = glm::vec4( 1.08f, 1.07f, -7.95f, 1.0f);
+        glm::vec4 left_local_pos  = glm::vec4(-1.07f, 1.04f, -8.33f, 1.0f);
+        glm::vec4 right_local_pos = glm::vec4( 1.07f, 1.04f, -8.33f, 1.0f);
 
         glm::vec4 left_world_pos  = bus_model_matrix * left_local_pos;
         glm::vec4 right_world_pos = bus_model_matrix * right_local_pos;
@@ -350,10 +350,10 @@ void Lighting::UpdateBusHeadlights(const glm::mat4& bus_model_matrix, float bus_
     if (bus_high_beams_active)
     {
         // ====================================================================
-        // LUZ ALTA SEPARADA (Tecla P - Lente interna _tex_high_beam__emissive_ em ±0.90, 1.01)
+        // LUZ ALTA SEPARADA (Tecla P - Lente interna emissive_highbeam em ±0.87, 0.98)
         // ====================================================================
-        glm::vec4 left_local_pos  = glm::vec4(-0.90f, 1.01f, -7.95f, 1.0f);
-        glm::vec4 right_local_pos = glm::vec4( 0.90f, 1.01f, -7.95f, 1.0f);
+        glm::vec4 left_local_pos  = glm::vec4(-0.87f, 0.98f, -8.33f, 1.0f);
+        glm::vec4 right_local_pos = glm::vec4( 0.87f, 0.98f, -8.33f, 1.0f);
 
         glm::vec4 left_world_pos  = bus_model_matrix * left_local_pos;
         glm::vec4 right_world_pos = bus_model_matrix * right_local_pos;

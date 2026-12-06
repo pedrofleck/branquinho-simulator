@@ -39,6 +39,7 @@
 #include <thread>
 
 #include <stb_image.h>
+#include <glm/common.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
 #include "bus_materials.h"
@@ -96,6 +97,7 @@ GLint  g_material_kd_uniform        = -1;
 GLint  g_material_ks_uniform        = -1;
 GLint  g_material_q_uniform         = -1;
 GLint  g_material_clearcoat_uniform = -1;
+GLint  g_material_alpha_mode_uniform = -1;
 std::vector<SceneMaterial> g_SceneMaterials;
 float  g_TreeDrawRadius         = kTreeRadiusMed;
 GLuint g_NumLoadedTextures   = 0;
@@ -268,6 +270,46 @@ void ComputeNormals(ObjModel* model)
     }
 }
 
+// Translada todos os vértices do ônibus para que a origem do modelo fique no
+// centro do eixo traseiro, ao nível do chão (convenção usada por bus.cpp, pela
+// câmera e pelos faróis). O centro do eixo é o ponto médio das caixas
+// delimitadoras de wheel_rl e wheel_rr; a altura não é alterada (base das rodas em y = 0).
+static void MoveBusOriginToRearAxle(ObjModel* model)
+{
+    const float maxval = std::numeric_limits<float>::max();
+    glm::vec3 rear_min(maxval), rear_max(-maxval);
+    bool found = false;
+
+    for (const tinyobj::shape_t& shape : model->shapes)
+    {
+        if (shape.name != "wheel_rl" && shape.name != "wheel_rr")
+            continue;
+        for (const tinyobj::index_t& idx : shape.mesh.indices)
+        {
+            const glm::vec3 v(model->attrib.vertices[3 * idx.vertex_index + 0],
+                              model->attrib.vertices[3 * idx.vertex_index + 1],
+                              model->attrib.vertices[3 * idx.vertex_index + 2]);
+            rear_min = glm::min(rear_min, v);
+            rear_max = glm::max(rear_max, v);
+            found = true;
+        }
+    }
+
+    if (!found)
+    {
+        fprintf(stderr, "AVISO: wheel_rl/wheel_rr nao encontradas; origem do onibus mantida.\n");
+        return;
+    }
+
+    const glm::vec3 axle = (rear_min + rear_max) * 0.5f;
+    for (size_t i = 0; i + 2 < model->attrib.vertices.size(); i += 3)
+    {
+        model->attrib.vertices[i + 0] -= axle.x;
+        model->attrib.vertices[i + 2] -= axle.z;
+    }
+    printf("Origem do onibus movida para o eixo traseiro (deslocamento x = %.3f, z = %.3f).\n", -axle.x, -axle.z);
+}
+
 struct PreparedTexture2D
 {
     int                        width     = 0;
@@ -291,37 +333,54 @@ struct PreparedObjMesh
     std::vector<float>             texture_coefficients;
     std::vector<SceneObject>       objects;
     std::vector<SceneMaterial>     materials;         // Um por material do .mtl (mesma ordem do tinyobj)
-    std::vector<PreparedTexture2D> material_textures; // Textura de cada material (inválida se não houver)
+    std::vector<PreparedTexture2D> textures;          // Texturas distintas (cada arquivo é lido uma única vez)
+    std::vector<int>               material_texture;  // Índice em textures de cada material (-1 = sem textura)
     bool                           valid = false;
 };
 
-// Dado o nome de um material do .obj, retorna o caminho da sua textura difusa
-// (relativo à pasta do .obj) ou nullptr se o material não tem textura.
-typedef std::function<const char*(const std::string& material_name)> MaterialTextureResolver;
+// Dado um material do .obj, retorna o caminho da sua textura difusa (relativo
+// à pasta do .obj) ou uma string vazia se o material não tem textura.
+typedef std::function<std::string(const tinyobj::material_t& material)> MaterialTextureResolver;
 
 // texture_for_material: quando fornecido, lê do disco a textura de cada material
-// (sRGB + alfa, origem do UV embaixo como no Blender). O map_Kd do .mtl é ignorado:
-// quem decide a textura é o código (ex.: tabela de materiais do ônibus).
+// (sRGB + alfa, origem do UV embaixo como no Blender). Quem decide a textura é o
+// código (ex.: bus_materials.cpp usa o map_Kd do .mtl). Materiais que apontam
+// para o mesmo arquivo compartilham uma única textura na GPU.
 static PreparedObjMesh PrepareObjMeshCPU(ObjModel* model, MaterialTextureResolver texture_for_material = nullptr)
 {
     PreparedObjMesh mesh;
     if (!model)
         return mesh;
 
+    std::map<std::string, int> texture_by_path;
     for (const tinyobj::material_t& m : model->materials)
     {
         SceneMaterial mat;
         mat.name = m.name;
         mesh.materials.push_back(mat);
 
-        PreparedTexture2D tex;
-        const char* texname = texture_for_material ? texture_for_material(m.name) : nullptr;
-        if (texname != nullptr)
+        int tex_index = -1;
+        const std::string texname = texture_for_material ? texture_for_material(m) : std::string();
+        if (!texname.empty())
         {
             const std::string path = model->basepath + texname;
-            tex = PrepareTexture2DCPU(path.c_str(), true, GL_REPEAT, true, true, 0, nullptr);
+            auto it = texture_by_path.find(path);
+            if (it != texture_by_path.end())
+            {
+                tex_index = it->second;
+            }
+            else
+            {
+                PreparedTexture2D tex = PrepareTexture2DCPU(path.c_str(), true, GL_REPEAT, true, true, 0, nullptr);
+                if (tex.valid)
+                {
+                    tex_index = (int)mesh.textures.size();
+                    mesh.textures.push_back(std::move(tex));
+                }
+                texture_by_path[path] = tex_index; // não tenta de novo um arquivo ausente
+            }
         }
-        mesh.material_textures.push_back(std::move(tex));
+        mesh.material_texture.push_back(tex_index);
     }
 
     for (size_t shape = 0; shape < model->shapes.size(); ++shape)
@@ -437,12 +496,17 @@ static void UploadObjMeshGPU(const PreparedObjMesh& mesh)
 
     // Registra os materiais deste .obj na lista global; os índices locais do
     // tinyobj passam a ser deslocados por material_base.
+    std::vector<GLuint> texture_ids;
+    for (const PreparedTexture2D& tex : mesh.textures)
+        texture_ids.push_back(UploadMaterialTextureGPU(tex));
+
     const int material_base = (int)g_SceneMaterials.size();
     for (size_t m = 0; m < mesh.materials.size(); ++m)
     {
         SceneMaterial mat = mesh.materials[m];
-        if (m < mesh.material_textures.size())
-            mat.diffuse_texture = UploadMaterialTextureGPU(mesh.material_textures[m]);
+        const int tex_index = (m < mesh.material_texture.size()) ? mesh.material_texture[m] : -1;
+        if (tex_index >= 0)
+            mat.diffuse_texture = texture_ids[tex_index];
         g_SceneMaterials.push_back(mat);
     }
 
@@ -3455,6 +3519,7 @@ void LoadShadersFromFiles()
     g_material_ks_uniform          = glGetUniformLocation(g_GpuProgramID, "material_Ks");
     g_material_q_uniform           = glGetUniformLocation(g_GpuProgramID, "material_q");
     g_material_clearcoat_uniform   = glGetUniformLocation(g_GpuProgramID, "material_clearcoat");
+    g_material_alpha_mode_uniform  = glGetUniformLocation(g_GpuProgramID, "material_alpha_mode");
 
     glUseProgram(g_GpuProgramID);
     glUniform1i(g_use_instancing_uniform, 0);
@@ -3608,19 +3673,19 @@ struct SceneAsyncLoader::Impl
             progress.store(0.70f);
             if (cancelled()) { cpu_done.store(true); return; }
 
-            // 5. Modelo do ônibus Mascarello Gran Midi
-            bus_model.reset(new ObjModel("../../../data/branquinho/branquinho.obj"));
+            // 5. Modelo do ônibus Mascarello Gran Midi (Branquinho v2)
+            bus_model.reset(new ObjModel("../../../data/branquinho_v2/branquinho_v2.obj"));
             progress.store(0.76f);
             if (cancelled()) { cpu_done.store(true); return; }
 
+            MoveBusOriginToRearAxle(bus_model.get());
             ComputeNormals(bus_model.get());
             progress.store(0.79f);
             if (cancelled()) { cpu_done.store(true); return; }
 
-            // Texturas definidas na tabela de materiais do ônibus (bus_materials.cpp)
-            bus_mesh = PrepareObjMeshCPU(bus_model.get(), [](const std::string& material_name) -> const char* {
-                const BusMaterial* m = FindBusMaterial(material_name);
-                return m ? m->texture : nullptr;
+            // Textura de cada material: map_Kd do .mtl, salvo exceções da tabela (bus_materials.cpp)
+            bus_mesh = PrepareObjMeshCPU(bus_model.get(), [](const tinyobj::material_t& m) -> std::string {
+                return GetBusMaterialTexture(m.name, m.diffuse_texname);
             });
             progress.store(0.82f);
             if (cancelled()) { cpu_done.store(true); return; }

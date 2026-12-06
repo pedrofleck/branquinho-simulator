@@ -128,8 +128,15 @@ public:
     // Ponto central do ônibus em coordenadas de mundo (alvo da câmera orbital)
     glm::vec4 GetCenterGlobal() const;
 
-    // Renderiza todas as malhas do ônibus
+    // Renderiza as partes opacas do ônibus
     void Draw(ObjModel& model);
+
+    // Renderiza os vidros translúcidos (com blending); chamar depois de toda a cena opaca
+    void DrawGlass(ObjModel& model);
+
+private:
+    // Desenha os materiais opacos (translucent = false) ou só os translúcidos (true)
+    void DrawParts(ObjModel& model, bool translucent);
 };
 
 // Instância global do ônibus

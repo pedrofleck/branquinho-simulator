@@ -8,9 +8,11 @@
 //           * Rotate_Z(roll) * Translate(-pivot) * Scale(s)
 //
 // Modelo exportado do Blender em .obj usando Y up e -Z forward.
-// A origem do modelo fica no eixo traseiro, ao nível do chão (base das rodas).
+// A origem do modelo fica no eixo traseiro, ao nível do chão (base das rodas):
+// o carregamento (scene.cpp, MoveBusOriginToRearAxle) translada os vértices para isso.
 // Também desenha todas as shapes do ObjModel do ônibus, material por material,
-// enviando a matriz Model e os parâmetros da tabela de bus_materials.cpp aos shaders.
+// enviando a matriz Model e os parâmetros da tabela de bus_materials.cpp aos shaders
+// (Draw: partes opacas; DrawGlass: vidros translúcidos, no fim da cena).
 //
 // Todas as transformações usam exclusivamente as funções de "matrices.h".
 // ============================================================================
@@ -498,8 +500,27 @@ glm::vec4 Bus::GetCenterGlobal() const
 
 void Bus::Draw(ObjModel& model)
 {
+    DrawParts(model, false);
+}
+
+void Bus::DrawGlass(ObjModel& model)
+{
+    // Vidros translúcidos: misturados sobre o que já foi desenhado, sem escrever
+    // no Z-buffer (um vidro não esconde o outro). O alfa do framebuffer é preservado.
+    glEnable(GL_BLEND);
+    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+    glDepthMask(GL_FALSE);
+
+    DrawParts(model, true);
+
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+}
+
+void Bus::DrawParts(ObjModel& model, bool translucent)
+{
     glm::mat4 model_mat = GetModelMatrix();
-    
+
     // Desenha todas as partes que compõem o modelo .obj
     for (size_t s = 0; s < model.shapes.size(); ++s)
     {
@@ -529,15 +550,15 @@ void Bus::Draw(ObjModel& model)
         
         glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(new_model_mat));
 
-        // 1. Luz menor do meio (emissive_electric em ±0.96, 1.12):
+        // 1. Luz menor do meio (emissive_electric em ±0.94, 1.08):
         //    acende ao apertar L 1 vez (estágio 1) e continua acesa no estágio 2
         bool middle_small_lit = (headlight_state >= 1) && (shape_name == "emissive_electric");
 
-        // 2. Farol principal maior (emissive_lowbeam em ±1.08, 1.07):
+        // 2. Farol principal maior (emissive_lowbeam em ±1.07, 1.04):
         //    acende ao apertar L 2 vezes (estágio 2)
         bool main_large_lit = (headlight_state == 2) && (shape_name == "emissive_lowbeam");
 
-        // 3. Farol separado de Luz Alta (emissive_highbeam em ±0.90, 1.01):
+        // 3. Farol separado de Luz Alta (emissive_highbeam em ±0.87, 0.98):
         //    pisca ao apertar P ou fica aceso continuamente ao segurar P
         bool high_beam_lit = IsHighBeamActive() && (shape_name == "emissive_highbeam");
 
@@ -551,12 +572,16 @@ void Bus::Draw(ObjModel& model)
             continue;
         const SceneObject& obj = it->second;
 
-        // Um draw por material do objeto (ex.: roda = pneu + aro + cubo + parafusos;
-        // porta = carroceria + vidro + borracha), cada um com seus parâmetros e textura
+        // Um draw por material do objeto (ex.: porta = chapa + vidro + adesivo),
+        // cada um com seus parâmetros e textura. Nesta passada, só os materiais
+        // opacos ou só os translúcidos; materiais ocultos (chuva) nunca são desenhados.
         for (const SceneSubMesh& sub : obj.submeshes)
         {
             const SceneMaterial* scene_mat = GetSceneMaterial(sub.material_index);
-            ApplyBusMaterial(GetBusMaterial(scene_mat), scene_mat);
+            const BusMaterial& bus_mat = GetBusMaterial(scene_mat);
+            if (bus_mat.hidden || (bus_mat.alpha_mode == BUS_ALPHA_BLEND) != translucent)
+                continue;
+            ApplyBusMaterial(bus_mat, scene_mat);
             DrawVirtualSubMesh(obj, sub);
         }
     }

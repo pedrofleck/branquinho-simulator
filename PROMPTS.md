@@ -192,3 +192,9 @@ PROMPT: A câmera livre não está se movendo quando clico o mouse, ela devia co
 # Som do motor do Branquinho
 
 PROMPT: Foram adicionados vários arquivos de som na pasta data/branquinho/sound, use eles para implementar som no Branquinho.
+
+---
+
+# Troca do modelo do Branquinho pelo v2
+
+PROMPT: Eu encontrei um modelo novo para o Branquinho, troque o atual por ele. O modelo está na pasta data/branquinho_v2, as texturas já estão na pasta Texture.

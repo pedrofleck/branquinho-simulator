@@ -102,6 +102,7 @@ uniform vec3  material_Kd;        // Refletância difusa (linear); com textura, 
 uniform vec3  material_Ks;        // F0 do Fresnel de Schlick
 uniform float material_q;         // Expoente de brilho de Blinn-Phong
 uniform int   material_clearcoat; // 1 = soma o reflexo do céu (verniz)
+uniform int   material_alpha_mode; // Uso do alfa da textura: 0 = ignora, 1 = recorte, 2 = translúcido (vidro)
 
 uniform int has_satellite_texture;    // 1 quando o modo de satélite (F10) está ativo
 uniform int has_terrain_splatmaps;    // 1 quando os ativos de terreno multi-material foram carregados
@@ -228,6 +229,7 @@ void main()
     float q        = 32.0;
     vec3  emissive = vec3(0.0, 0.0, 0.0);
     bool is_clearcoat = false;
+    float alpha    = 1.0; // Opacidade final (< 1 só nos materiais translúcidos do ônibus)
 
     if ( object_id == SPHERE )
     {
@@ -263,11 +265,16 @@ void main()
         q            = material_q;
         is_clearcoat = (material_clearcoat == 1);
 
-        // Com textura, a cor é Kd * imagem; onde a imagem é transparente (alfa 0), fica só Kd
+        // Com textura, a cor é Kd * imagem. O alfa da imagem recorta a peça
+        // (alfa_mode 1) ou define a opacidade do vidro (alfa_mode 2).
         if (use_material_texture == 1)
         {
             vec4 tex = texture(MaterialDiffuseTex, texcoords);
-            Kd0 *= mix(vec3(1.0), tex.rgb, tex.a);
+            if (material_alpha_mode == 1 && tex.a < 0.5)
+                discard;
+            Kd0 *= tex.rgb;
+            if (material_alpha_mode == 2)
+                alpha = tex.a;
         }
     }
     else if ( object_id == PLANE )
@@ -529,6 +536,10 @@ void main()
         float NdotV  = max(0.0, dot(n, v));
         vec3  F      = Ks + (vec3(1.0) - Ks) * pow(1.0 - NdotV, 5.0);
         lit_color   += F * env * 0.8;
+
+        // Vidro: a parcela refletida (Fresnel) não deixa passar a luz de trás,
+        // então em ângulos rasantes o vidro fica mais opaco e espelhado
+        alpha = alpha + (1.0 - alpha) * F.g;
     }
 
     // ========================================================================
@@ -544,5 +555,5 @@ void main()
     fog_factor = clamp(fog_factor, 0.0, 1.0);
 
     color.rgb = mix(fog_color, lit_color, fog_factor);
-    color.a = 1.0;
+    color.a = alpha;
 }

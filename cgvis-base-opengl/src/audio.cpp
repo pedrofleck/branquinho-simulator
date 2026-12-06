@@ -11,7 +11,7 @@
 //     para o pitch exato (interpolação linear) e mistura tudo, com rampas de
 //     ganho por bloco para evitar estalos.
 //
-// Amostras (data/branquinho/sound):
+// Amostras (data/branquinho_v2/sound):
 //   engine_rpm_1..14_{loaded,unloaded}.wav : loops do motor em RPM crescente
 //   engine_start.wav / engine_stop.wav     : partida e desligamento
 //   (engine_rpm_1_unloaded.wav é idêntico a D_2566UHx@575.wav: marcha lenta = 575 rpm)
