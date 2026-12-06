@@ -1,6 +1,6 @@
 # Instancias de Objetos 3D (Props) no mapa
 # Formato: id type world_x world_z y_offset rotation_y_deg scale
-11 ponte -135.61 194.85 0.37 53.35 1.50
+11 ponte -135.61 194.85 -1.48 53.35 1.50
 17 ponte -649.72 171.51 2.32 335.04 2.10
 18 ponte -682.66 158.73 1.17 337.85 2.10
 19 parada -47.29 -38.28 0.00 274.18 1.00
