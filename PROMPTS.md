@@ -217,3 +217,9 @@ PROMPT: Implemente em `collisions.h` e `collisions.cpp` a colisão para todas as
 # Substituição do logo OpenGL pelo logo da UFRGS na splash screen
 
 PROMPT: Substitua o logotipo do OpenGL na splash screen inicial pelo logotipo da UFRGS rasterizado a partir de `Logo_UFRGS_formato_SVG-01.svg`.
+
+---
+
+# Colisão com a zona de parada (`zona_parada`) para detecção das 4 rodas
+
+PROMPT: Implemente a colisão nos props no piso em frente às paradas de ônibus, no caso, não afeta nada no ônibus, mas quando as 4 rodas estiverem em cima, guardamos uma flag dizendo que o ônibus está na parada

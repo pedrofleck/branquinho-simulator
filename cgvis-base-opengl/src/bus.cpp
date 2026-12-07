@@ -122,6 +122,7 @@ Bus::Bus(){
     high_beam_latched     = false;
     high_beam_ignore_hold = false;
     high_beam_press_time  = 0.0;
+    is_at_bus_stop        = false;
     passenger_count       = 0;
 }
 
@@ -505,6 +506,7 @@ void Bus::UpdatePos(double deltaT){
     // Detecta se o ônibus está dentro de alguma zona de parada (zona_parada)
     BusStopStatus prev_stop = stop_status;
     stop_status = Collisions::CheckBusAtStop(position, yaw, speed, scale, forward_local, wheels);
+    is_at_bus_stop = stop_status.in_zone;
     if (stop_status.in_zone != prev_stop.in_zone ||
         stop_status.stop_id != prev_stop.stop_id ||
         (stop_status.in_zone && stop_status.stopped != prev_stop.stopped))

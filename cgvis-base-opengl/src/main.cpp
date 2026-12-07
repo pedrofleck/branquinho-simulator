@@ -689,6 +689,13 @@ void TextRendering_ShowEngineInfo(GLFWwindow* window)
     const char* sound = !g_Audio.HasDevice() ? "Som: indisponivel" : (g_Audio.IsMuted() ? "Som: MUDO (M)" : "Som: ON (M)");
     len = (int)strlen(sound);
     TextRendering_PrintString(window, sound, 1.0f - (len + 1) * charwidth, 1.0f - 4.0f * lineheight, 1.0f);
+
+    if (g_Bus.is_at_bus_stop)
+    {
+        char stop_buf[48];
+        int  stop_len = snprintf(stop_buf, sizeof(stop_buf), "Na parada: #%d", g_Bus.stop_status.stop_id);
+        TextRendering_PrintString(window, stop_buf, 1.0f - (stop_len + 1) * charwidth, 1.0f - 5.0f * lineheight, 1.0f);
+    }
 }
 
 // ----------------------------------------------------------------------------

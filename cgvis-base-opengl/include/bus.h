@@ -66,6 +66,7 @@ public:
     float gravity;              // aceleração da gravidade (m/s²)
     float terrain_pitch;        // inclinação longitudinal do terreno sob o ônibus (rad, + = frente mais alta)
     BusStopStatus stop_status;  // estado atual de parada em zona_parada
+    bool          is_at_bus_stop; // true quando as 4 rodas estiverem sobre um prop zona_parada
     int           passenger_count; // quantidade atual de passageiros dentro do ônibus
 
     // Suspensão

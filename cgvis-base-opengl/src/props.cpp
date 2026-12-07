@@ -185,11 +185,6 @@ void PropManager::SyncBridgeColliders() const
     for (size_t i = 0; i < instances.size(); ++i)
     {
         const PropInstance& inst = instances[i];
-        if (!editor_active && inst.catalog_index >= 0 && inst.catalog_index < static_cast<int>(catalog.size()))
-        {
-            if (catalog[inst.catalog_index].editor_only && !show_stop_zones_in_game)
-                continue;
-        }
         const bool is_ponte            = (inst.type == "ponte");
         const bool is_ponte_sem_guarda = (inst.type == "ponte_sem_guarda");
         const bool is_zona_parada      = (inst.type == "zona_parada");
@@ -478,11 +473,6 @@ bool PropManager::SaveInstances()
     for (size_t i = 0; i < instances.size(); ++i)
     {
         const PropInstance& inst = instances[i];
-        if (!editor_active && inst.catalog_index >= 0 && inst.catalog_index < static_cast<int>(catalog.size()))
-        {
-            if (catalog[inst.catalog_index].editor_only && !show_stop_zones_in_game)
-                continue;
-        }
         char buf[256];
         std::snprintf(
             buf, sizeof(buf),
@@ -1618,11 +1608,6 @@ void PropManager::Draw(const glm::vec3& focus_pos, float max_dist) const
     for (size_t i = 0; i < instances.size(); ++i)
     {
         const PropInstance& inst = instances[i];
-        if (!editor_active && inst.catalog_index >= 0 && inst.catalog_index < static_cast<int>(catalog.size()))
-        {
-            if (catalog[inst.catalog_index].editor_only && !show_stop_zones_in_game)
-                continue;
-        }
         if (inst.catalog_index < 0 || inst.catalog_index >= static_cast<int>(catalog.size()))
             continue;
         const PropCatalogEntry& cat = catalog[inst.catalog_index];
