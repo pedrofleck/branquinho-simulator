@@ -148,10 +148,33 @@ void PropManager::RebuildInstanceTransform(PropInstance& inst) const
 void PropManager::SyncBridgeColliders() const
 {
     std::vector<BridgeCollider> bridges;
+    std::vector<GuardrailOBB> guardrails;
+
+    auto make_rail_obb = [](const glm::vec4& center, const glm::vec4& ax, const glm::vec4& az,
+                            float half_x, float half_z, float y_min, float y_max) -> GuardrailOBB {
+        GuardrailOBB gr;
+        gr.center = center;
+        gr.axis_x = ax;
+        gr.axis_z = az;
+        gr.half_x = half_x;
+        gr.half_z = half_z;
+        gr.y_min  = y_min;
+        gr.y_max  = y_max;
+        float ext_x = std::fabs(ax.x) * half_x + std::fabs(az.x) * half_z;
+        float ext_z = std::fabs(ax.z) * half_x + std::fabs(az.z) * half_z;
+        gr.world_bbox.min_x = center.x - ext_x;
+        gr.world_bbox.max_x = center.x + ext_x;
+        gr.world_bbox.min_z = center.z - ext_z;
+        gr.world_bbox.max_z = center.z + ext_z;
+        return gr;
+    };
+
     for (size_t i = 0; i < instances.size(); ++i)
     {
         const PropInstance& inst = instances[i];
-        if (inst.type != "ponte")
+        const bool is_ponte            = (inst.type == "ponte");
+        const bool is_ponte_sem_guarda = (inst.type == "ponte_sem_guarda");
+        if (!is_ponte && !is_ponte_sem_guarda && inst.type != "guarda_peito")
             continue;
 
         glm::mat4 R = Matrix_Rotate_Y(inst.rotation_y_deg * kDegToRad);
@@ -164,32 +187,61 @@ void PropManager::SyncBridgeColliders() const
         if (lx > 1e-6f) ax = ax / lx;
         if (lz > 1e-6f) az = az / lz;
 
-        BridgeCollider bc;
-        bc.center        = glm::vec4(inst.ground_pos.x, inst.ground_pos.y, inst.ground_pos.z, 1.0f);
-        bc.axis_x        = ax;
-        bc.axis_z        = az;
-        bc.scale         = inst.scale;
-        bc.deck_local_y  = 1.000f;
-        bc.deck_half_x   = 2.875f;
-        bc.deck_half_z   = 5.000f;
-        bc.rail_center_x = 2.710f;
-        bc.rail_half_x   = 0.165f;
-        bc.rail_half_z   = 5.000f;
-        bc.rail_y_min    = 1.062f;
-        bc.rail_y_max    = 1.700f;
+        if (is_ponte || is_ponte_sem_guarda)
+        {
+            BridgeCollider bc;
+            bc.center        = glm::vec4(inst.ground_pos.x, inst.ground_pos.y, inst.ground_pos.z, 1.0f);
+            bc.axis_x        = ax;
+            bc.axis_z        = az;
+            bc.scale         = inst.scale;
+            bc.deck_local_y  = 1.000f;
+            bc.deck_half_x   = 2.875f;
+            bc.deck_half_z   = 5.000f;
+            bc.rail_center_x = 2.710f;
+            bc.rail_half_x   = 0.165f;
+            bc.rail_half_z   = 5.000f;
+            bc.rail_y_min    = 1.062f;
+            bc.rail_y_max    = 1.700f;
 
-        float hx = bc.deck_half_x * bc.scale;
-        float hz = bc.deck_half_z * bc.scale;
-        float ext_x = std::fabs(ax.x) * hx + std::fabs(az.x) * hz;
-        float ext_z = std::fabs(ax.z) * hx + std::fabs(az.z) * hz;
-        bc.world_bbox.min_x = bc.center.x - ext_x;
-        bc.world_bbox.max_x = bc.center.x + ext_x;
-        bc.world_bbox.min_z = bc.center.z - ext_z;
-        bc.world_bbox.max_z = bc.center.z + ext_z;
+            float hx = bc.deck_half_x * bc.scale;
+            float hz = bc.deck_half_z * bc.scale;
+            float ext_x = std::fabs(ax.x) * hx + std::fabs(az.x) * hz;
+            float ext_z = std::fabs(ax.z) * hx + std::fabs(az.z) * hz;
+            bc.world_bbox.min_x = bc.center.x - ext_x;
+            bc.world_bbox.max_x = bc.center.x + ext_x;
+            bc.world_bbox.min_z = bc.center.z - ext_z;
+            bc.world_bbox.max_z = bc.center.z + ext_z;
+            bridges.push_back(bc);
 
-        bridges.push_back(bc);
+            if (is_ponte)
+            {
+                float r_hx = bc.rail_half_x * inst.scale;
+                float r_hz = bc.rail_half_z * inst.scale;
+                float r_y0 = inst.ground_pos.y + bc.rail_y_min * inst.scale;
+                float r_y1 = inst.ground_pos.y + bc.rail_y_max * inst.scale;
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    glm::vec4 c_rail = glm::vec4(inst.ground_pos.x, 0.0f, inst.ground_pos.z, 1.0f)
+                                     + ax * (static_cast<float>(side) * bc.rail_center_x * inst.scale);
+                    c_rail.w = 1.0f;
+                    guardrails.push_back(make_rail_obb(c_rail, ax, az, r_hx, r_hz, r_y0, r_y1));
+                }
+            }
+        }
+        else // guarda_peito
+        {
+            glm::vec4 c_rail(inst.ground_pos.x, 0.0f, inst.ground_pos.z, 1.0f);
+            guardrails.push_back(make_rail_obb(
+                c_rail, ax, az,
+                0.0625f * inst.scale,
+                5.000f * inst.scale,
+                inst.ground_pos.y,
+                inst.ground_pos.y + 0.638f * inst.scale
+            ));
+        }
     }
     Collisions::SetBridgeColliders(bridges);
+    Collisions::SetGuardrailColliders(guardrails);
 }
 
 void PropManager::ClearSelection()

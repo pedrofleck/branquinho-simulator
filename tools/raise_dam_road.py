@@ -17,6 +17,8 @@ HM_PATH = os.path.join(ROOT, "data", "vale_processed.png")
 BACKUP_PATH = os.path.join(ROOT, "data", "vale_processed.pre_dam_lift.png")
 SP0_PATH = os.path.join(ROOT, "data", "terrain", "splatmap_0.png")
 SP1_PATH = os.path.join(ROOT, "data", "terrain", "splatmap_1.png")
+SP0_BACKUP_PATH = os.path.join(ROOT, "data", "terrain", "splatmap_0.pre_bridge_water.png")
+SP1_BACKUP_PATH = os.path.join(ROOT, "data", "terrain", "splatmap_1.pre_bridge_water.png")
 
 WORLD_W = 1930.0
 WORLD_H = 1703.0
@@ -27,9 +29,11 @@ ELEV_SPAN = 104.043
 
 BRIDGE_X = -135.61
 BRIDGE_Z = 194.85
+BRIDGE_ROT_DEG = 53.35
 BRIDGE_OLD_Y_OFFSET = 0.37
 BRIDGE_OLD_TERRAIN_Y = 45.4704  # baseline reference
 BRIDGE_ORIGIN_WORLD_Y = 45.8404  # 45.4704 + 0.37
+LAKE_WATER_Y = 44.17
 
 # Dam road centerline polyline (world X, Z)
 DAM_POLYLINE = [
@@ -152,18 +156,32 @@ def main():
             raise FileNotFoundError(f"Backup not found: {BACKUP_PATH}")
         shutil.copy2(BACKUP_PATH, HM_PATH)
         print(f"Restored {HM_PATH} from {BACKUP_PATH}")
+        if os.path.exists(SP0_BACKUP_PATH):
+            shutil.copy2(SP0_BACKUP_PATH, SP0_PATH)
+            print(f"Restored {SP0_PATH} from {SP0_BACKUP_PATH}")
+        if os.path.exists(SP1_BACKUP_PATH):
+            shutil.copy2(SP1_BACKUP_PATH, SP1_PATH)
+            print(f"Restored {SP1_PATH} from {SP1_BACKUP_PATH}")
         return
 
     if not os.path.exists(BACKUP_PATH):
         shutil.copy2(HM_PATH, BACKUP_PATH)
         print(f"Created backup: {BACKUP_PATH}")
+    if not os.path.exists(SP0_BACKUP_PATH):
+        shutil.copy2(SP0_PATH, SP0_BACKUP_PATH)
+        print(f"Created backup: {SP0_BACKUP_PATH}")
+    if not os.path.exists(SP1_BACKUP_PATH):
+        shutil.copy2(SP1_PATH, SP1_BACKUP_PATH)
+        print(f"Created backup: {SP1_BACKUP_PATH}")
 
     hm_raw = np.array(Image.open(BACKUP_PATH), dtype=np.float64)
     h_hm, w_hm = hm_raw.shape
     hm_m = ELEV_MIN + (hm_raw / 65535.0) * ELEV_SPAN
 
-    sp0 = np.array(Image.open(SP0_PATH))
-    sp1 = np.array(Image.open(SP1_PATH))
+    sp0_base = np.array(Image.open(SP0_BACKUP_PATH))
+    sp1_base = np.array(Image.open(SP1_BACKUP_PATH))
+    sp0 = sp0_base
+    sp1 = sp1_base
     h_sp, w_sp = sp0.shape[:2]
 
     # Local ROI: X in [-185, 115], Z in [150, 325]
@@ -219,12 +237,69 @@ def main():
 
     delta = w * np.maximum(0.0, target_y - y_old_roi)
     y_new_roi = y_old_roi + delta
+
+    # Carve spillway channel underneath Ponte #11: lake level (44.17 m) on NE,
+    # sloping smoothly downward under the bridge into the SW valley, keeping both
+    # road approaches (|s_along| >= 6.8 m) at 47.32 m.
+    b_rot = np.radians(BRIDGE_ROT_DEG)
+    b_az = np.array([np.sin(b_rot), np.cos(b_rot)])   # along bridge road (SE)
+    b_ax = np.array([np.cos(b_rot), -np.sin(b_rot)])  # across bridge (+NE lake, -SW downstream)
+    s_along = (wx_grid - BRIDGE_X) * b_az[0] + (wz_grid - BRIDGE_Z) * b_az[1]
+    t_across = (wx_grid - BRIDGE_X) * b_ax[0] + (wz_grid - BRIDGE_Z) * b_ax[1]
+
+    y_chan = np.interp(
+        t_across,
+        [-24.0, -18.0, -10.0, -4.0, 0.0, 3.0],
+        [38.80, 40.40, 42.20, 43.40, 43.95, LAKE_WATER_Y],
+    )
+    w_s = 1.0 - smoothstep((np.abs(s_along) - 4.2) / (6.8 - 4.2))
+    w_t = smoothstep((t_across - (-32.0)) / 10.0) * (1.0 - smoothstep((t_across - 16.0) / 6.0))
+    w_chan = w_s * w_t
+    y_new_roi = y_new_roi * (1.0 - w_chan) + np.minimum(y_new_roi, y_chan) * w_chan
+
     hm_m_new = hm_m.copy()
     hm_m_new[z0:z1, x0:x1] = y_new_roi
 
     # Quantize back to uint16
     hm_u16 = np.clip(np.round((hm_m_new - ELEV_MIN) / ELEV_SPAN * 65535.0), 0, 65535).astype(np.uint16)
-    Image.fromarray(hm_u16, mode="I;16").save(HM_PATH)
+    Image.fromarray(hm_u16).save(HM_PATH)
+
+    # Paint water texture (splatmap_1.b = 255, splatmap_0 = 0) through the spillway channel
+    sp0_out = sp0_base.copy().astype(np.float64)
+    sp1_out = sp1_base.copy().astype(np.float64)
+    sx0 = max(0, int(np.floor((-180.0 - WORLD_X_MIN) / WORLD_W * (w_sp - 1))))
+    sx1 = min(w_sp, int(np.ceil((-100.0 - WORLD_X_MIN) / WORLD_W * (w_sp - 1))) + 1)
+    sz0 = max(0, int(np.floor((160.0 - WORLD_Z_MIN) / WORLD_H * (h_sp - 1))))
+    sz1 = min(h_sp, int(np.ceil((235.0 - WORLD_Z_MIN) / WORLD_H * (h_sp - 1))) + 1)
+
+    wx_sp = WORLD_X_MIN + np.arange(sx0, sx1) / (w_sp - 1) * WORLD_W
+    wz_sp = WORLD_Z_MIN + np.arange(sz0, sz1) / (h_sp - 1) * WORLD_H
+    wx_sp_g, wz_sp_g = np.meshgrid(wx_sp, wz_sp)
+    s_sp = (wx_sp_g - BRIDGE_X) * b_az[0] + (wz_sp_g - BRIDGE_Z) * b_az[1]
+    t_sp = (wx_sp_g - BRIDGE_X) * b_ax[0] + (wz_sp_g - BRIDGE_Z) * b_ax[1]
+
+    s_center = np.interp(t_sp, [-32.0, -16.0, -5.0], [-1.5, 0.0, 0.0])
+    half_w = np.where(
+        t_sp >= 4.0,
+        np.interp(t_sp, [4.0, 14.0], [6.0, 14.0]),
+        np.interp(t_sp, [-32.0, -5.0], [3.2, 6.0]),
+    )
+    w_lat_w = 1.0 - smoothstep((np.abs(s_sp - s_center) - (half_w - 1.2)) / 1.5)
+    w_t_w = smoothstep((t_sp - (-34.0)) / 4.0) * (1.0 - smoothstep((t_sp - 16.0) / 4.0))
+    w_water = np.clip(w_lat_w * w_t_w, 0.0, 1.0)
+
+    sp0_roi_f = sp0_out[sz0:sz1, sx0:sx1]
+    sp1_roi_f = sp1_out[sz0:sz1, sx0:sx1]
+    keep = 1.0 - w_water
+    sp0_roi_f *= keep[:, :, None]
+    sp1_roi_f[:, :, 0] *= keep
+    sp1_roi_f[:, :, 1] *= keep
+    sp1_roi_f[:, :, 3] *= keep
+    sp1_roi_f[:, :, 2] = sp1_roi_f[:, :, 2] * keep + 255.0 * w_water
+
+    Image.fromarray(np.clip(np.round(sp0_out), 0, 255).astype(np.uint8)).save(SP0_PATH)
+    Image.fromarray(np.clip(np.round(sp1_out), 0, 255).astype(np.uint8)).save(SP1_PATH)
+    print(f"Updated water splatmaps: {SP0_PATH}, {SP1_PATH}")
 
     # Verification stats
     old_bridge_y = bilinear_height(hm_m, BRIDGE_X, BRIDGE_Z)
@@ -234,6 +309,7 @@ def main():
     new_bridge_y_q = bilinear_height(hm_verify, BRIDGE_X, BRIDGE_Z)
     new_y_offset = BRIDGE_ORIGIN_WORLD_Y - new_bridge_y_q
 
+    # Check water elevation stability only on ORIGINAL lake water pixels
     water_max_dy = np.max(np.abs(hm_verify[z0:z1, x0:x1][water] - y_old_roi[water]))
     upper_road_mask = asph & (wz_grid < 175.0)
     upper_max_dy = np.max(np.abs(hm_verify[z0:z1, x0:x1][upper_road_mask] - y_old_roi[upper_road_mask])) if np.any(upper_road_mask) else 0.0
@@ -242,8 +318,21 @@ def main():
     print(f"Target dam road Y: {target_y:.3f} m (bridge deck at {BRIDGE_ORIGIN_WORLD_Y + 1.50:.4f} m)")
     print(f"Ponte #11 terrain Y: {old_bridge_y:.4f} m -> {new_bridge_y_q:.4f} m")
     print(f"Recommended Ponte #11 y_offset in props.txt: {new_y_offset:.2f} (exact {new_y_offset:.4f})")
-    print(f"Water max |dY|: {water_max_dy:.6f} m")
+    print(f"Original lake water max |dY|: {water_max_dy:.6f} m")
     print(f"Upper NW road (Z < 175) max |dY|: {upper_max_dy:.6f} m")
+
+    print("\nSpillway cross-section under Ponte #11 (along t_across, +NE lake -> -SW downstream):")
+    for t_val in range(-32, 21, 4):
+        p = np.array([BRIDGE_X, BRIDGE_Z]) + b_ax * t_val
+        yo = bilinear_height(hm_m, float(p[0]), float(p[1]))
+        yn = bilinear_height(hm_verify, float(p[0]), float(p[1]))
+        print(f"  t={t_val:+3d}m ({p[0]:6.1f}, {p[1]:5.1f}): old={yo:5.2f}m -> new={yn:5.2f}m")
+
+    print("\nBridge longitudinal approach profile (along s_along, t_across=0):")
+    for s_val in [-10.0, -7.5, -5.0, 0.0, 5.0, 7.5, 10.0]:
+        p = np.array([BRIDGE_X, BRIDGE_Z]) + b_az * s_val
+        yn = bilinear_height(hm_verify, float(p[0]), float(p[1]))
+        print(f"  s={s_val:+5.1f}m ({p[0]:6.1f}, {p[1]:5.1f}): new={yn:5.2f}m")
 
     print("\nLongitudinal centerline profile (every 10 m in X):")
     prev_y = None
@@ -273,10 +362,11 @@ def main():
         mask_d = dy_vis > 0.01
         rgb[mask_d, 0] = np.clip(rgb[mask_d, 0] + 220 * dnorm[mask_d], 0, 255)
         rgb[mask_d, 1] = np.clip(rgb[mask_d, 1] + 180 * (1.0 - 0.4 * dnorm[mask_d]), 0, 255)
-        rgb[water] = [30, 110, 220]
-        # Asphalt border tint
-        rgb[asph_dam, 0] = np.clip(rgb[asph_dam, 0] * 0.6 + 100, 0, 255)
-        rgb[asph & ~asph_dam] = [180, 70, 70]
+        water_new = sp1_out[np.ix_(zs_sp, xs_sp)][:, :, 2] >= 80
+        asph_new = sp0_out[np.ix_(zs_sp, xs_sp)][:, :, 0] >= 115
+        rgb[asph_new & asph_dam, 0] = np.clip(rgb[asph_new & asph_dam, 0] * 0.6 + 100, 0, 255)
+        rgb[asph_new & ~asph_dam] = [180, 70, 70]
+        rgb[water_new] = [30, 110, 220]
 
         im = Image.fromarray(rgb.astype(np.uint8))
         draw = ImageDraw.Draw(im)

@@ -18,6 +18,7 @@ struct BVHNode {
 static std::vector<CurbSegment>    g_CurbSegments;
 static std::vector<BVHNode>        g_BVHNodes;
 static std::vector<BridgeCollider> g_BridgeColliders;
+static std::vector<GuardrailOBB>   g_GuardrailOBBs;
 
 static bool OverlapAABB(const AABB2D& a, const AABB2D& b)
 {
@@ -110,6 +111,11 @@ void BuildCurbBVH(const std::vector<CurbSegment>& segments)
 void SetBridgeColliders(const std::vector<BridgeCollider>& bridges)
 {
     g_BridgeColliders = bridges;
+}
+
+void SetGuardrailColliders(const std::vector<GuardrailOBB>& guardrails)
+{
+    g_GuardrailOBBs = guardrails;
 }
 
 float GetDriveableSurfaceHeight(float world_x, float world_z, float reference_y)
@@ -330,7 +336,7 @@ void ResolveBusBridgeGuardrailCollision(
     float             dt
 )
 {
-    if (g_BridgeColliders.empty())
+    if (g_GuardrailOBBs.empty())
         return;
 
     glm::vec3 c_loc = (body_obb.min_local + body_obb.max_local) * 0.5f;
@@ -365,59 +371,49 @@ void ResolveBusBridgeGuardrailCollision(
         float best_pen = 0.0f;
         glm::vec4 best_n(0.0f);
 
-        for (size_t i = 0; i < g_BridgeColliders.size(); ++i)
+        for (size_t i = 0; i < g_GuardrailOBBs.size(); ++i)
         {
-            const BridgeCollider& b = g_BridgeColliders[i];
-            if (!OverlapAABB(bus_box, b.world_bbox))
+            const GuardrailOBB& r = g_GuardrailOBBs[i];
+            if (!OverlapAABB(bus_box, r.world_bbox))
                 continue;
 
-            float rail_y0 = b.center.y + b.rail_y_min * b.scale;
-            float rail_y1 = b.center.y + b.rail_y_max * b.scale;
-            if (bus_y_max < rail_y0 || bus_y_min > rail_y1)
+            if (bus_y_max < r.y_min || bus_y_min > r.y_max)
                 continue;
 
-            float r_hx = b.rail_half_x * b.scale;
-            float r_hz = b.rail_half_z * b.scale;
-            const glm::vec4 axes[4] = { u_x, u_z, b.axis_x, b.axis_z };
+            const glm::vec4 axes[4] = { u_x, u_z, r.axis_x, r.axis_z };
+            glm::vec4 diff = C_bus - r.center;
+            diff.y = 0.0f;
+            diff.w = 0.0f;
 
-            for (int side = -1; side <= 1; side += 2)
+            float min_overlap = std::numeric_limits<float>::max();
+            glm::vec4 min_axis(0.0f);
+            bool separated = false;
+
+            for (int a = 0; a < 4; ++a)
             {
-                glm::vec4 C_rail = glm::vec4(b.center.x, 0.0f, b.center.z, 1.0f)
-                                 + b.axis_x * (static_cast<float>(side) * b.rail_center_x * b.scale);
-                glm::vec4 diff = C_bus - C_rail;
-                diff.y = 0.0f;
-                diff.w = 0.0f;
-
-                float min_overlap = std::numeric_limits<float>::max();
-                glm::vec4 min_axis(0.0f);
-                bool separated = false;
-
-                for (int a = 0; a < 4; ++a)
+                const glm::vec4& A = axes[a];
+                float dist = dotproduct(diff, A);
+                float r_b = h_bus.x * std::fabs(dotproduct(u_x, A))
+                          + h_bus.z * std::fabs(dotproduct(u_z, A));
+                float r_r = r.half_x * std::fabs(dotproduct(r.axis_x, A))
+                          + r.half_z * std::fabs(dotproduct(r.axis_z, A));
+                float overlap = (r_b + r_r) - std::fabs(dist);
+                if (overlap <= 0.0f)
                 {
-                    const glm::vec4& A = axes[a];
-                    float dist = dotproduct(diff, A);
-                    float r_b = h_bus.x * std::fabs(dotproduct(u_x, A))
-                              + h_bus.z * std::fabs(dotproduct(u_z, A));
-                    float r_r = r_hx * std::fabs(dotproduct(b.axis_x, A))
-                              + r_hz * std::fabs(dotproduct(b.axis_z, A));
-                    float overlap = (r_b + r_r) - std::fabs(dist);
-                    if (overlap <= 0.0f)
-                    {
-                        separated = true;
-                        break;
-                    }
-                    if (overlap < min_overlap)
-                    {
-                        min_overlap = overlap;
-                        min_axis = (dist < 0.0f) ? -A : A;
-                    }
+                    separated = true;
+                    break;
                 }
-
-                if (!separated && min_overlap > best_pen)
+                if (overlap < min_overlap)
                 {
-                    best_pen = min_overlap;
-                    best_n   = min_axis;
+                    min_overlap = overlap;
+                    min_axis = (dist < 0.0f) ? -A : A;
                 }
+            }
+
+            if (!separated && min_overlap > best_pen)
+            {
+                best_pen = min_overlap;
+                best_n   = min_axis;
             }
         }
 
