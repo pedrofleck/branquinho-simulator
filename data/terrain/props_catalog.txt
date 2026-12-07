@@ -27,4 +27,6 @@ portico           data/portico/portico.obj          1.00   0.00   0.00  +X  24.9
 tambor            data/portico/tambor.obj           1.00   0.00   0.50  -Z   0.74   0.74  #FF5722  curb
 predio_vale       data/predio_vale/predio_vale.obj  1.00   0.00  10.00  +Z  58.72  16.00  #8E24AA  curb
 ru6               data/ru6/ru6.obj                  1.00   0.00  10.00  +Z  44.19  54.77  #3F51B5  curb
+iph               data/iph/iph.obj                  1.00   0.00  42.50  +Z  27.50  82.20  #00897B  curb
+lamef             data/lamef/lamef.obj              1.00   0.00  32.00  +Z  67.22  56.56  #FDD835  curb
 zona_parada       data/zona_parada/zona_parada.obj  1.00   0.00   0.00  +X   3.78  18.06  #00E676  road  editor_only
