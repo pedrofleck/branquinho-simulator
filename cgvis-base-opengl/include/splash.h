@@ -5,7 +5,7 @@
 #include <GLFW/glfw3.h>
 
 // Tela de abertura (Splash Screen) escalável com a resolução:
-// Fundo branco, logo do INF (centro-esquerda), logo do OpenGL (centro-direita)
+// Fundo branco, logo do INF (centro-esquerda), logo da UFRGS (centro-direita)
 // e título da disciplina abaixo.
 class SplashScreen
 {
@@ -30,7 +30,7 @@ private:
     };
 
     SplashTexture m_InfLogo;
-    SplashTexture m_OpenGLLogo;
+    SplashTexture m_UfrgsLogo;
     SplashTexture m_TitleText;
     SplashTexture m_LoadingBg;
 

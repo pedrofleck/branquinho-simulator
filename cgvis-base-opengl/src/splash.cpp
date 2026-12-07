@@ -1,7 +1,7 @@
 // ============================================================================
 // splash.cpp - Tela de abertura (Splash Screen) escalável com a resolução
 //
-// Renderiza os logotipos do INF/UFRGS e do OpenGL lado a lado sobre fundo
+// Renderiza os logotipos do INF/UFRGS e da UFRGS lado a lado sobre fundo
 // branco, acompanhados pelo título da disciplina abaixo, preservando a razão
 // de aspecto e escalando proporcionalmente em qualquer resolução de janela.
 // ============================================================================
@@ -250,10 +250,10 @@ bool SplashScreen::Init()
         "data/splash/inf_logo.png",
         m_InfLogo.id, m_InfLogo.width, m_InfLogo.height);
 
-    bool okOgl = LoadPremultipliedRGBA(
-        "../../../data/splash/opengl_logo.png",
-        "data/splash/opengl_logo.png",
-        m_OpenGLLogo.id, m_OpenGLLogo.width, m_OpenGLLogo.height);
+    bool okUfrgs = LoadPremultipliedRGBA(
+        "../../../data/splash/ufrgs_logo.png",
+        "data/splash/ufrgs_logo.png",
+        m_UfrgsLogo.id, m_UfrgsLogo.width, m_UfrgsLogo.height);
 
     bool okTitle = LoadPremultipliedRGBA(
         "../../../data/splash/splash_title.png",
@@ -265,7 +265,7 @@ bool SplashScreen::Init()
         "data/splash/splash_loading.png",
         m_LoadingBg.id, m_LoadingBg.width, m_LoadingBg.height);
 
-    if (!okInf || !okOgl || !okTitle || !okLoadingBg)
+    if (!okInf || !okUfrgs || !okTitle || !okLoadingBg)
     {
         Destroy();
         return false;
@@ -312,22 +312,22 @@ void SplashScreen::Render(GLFWwindow* window, float alpha)
     const float scale = std::min(static_cast<float>(fbW) / 1280.0f,
                                  static_cast<float>(fbH) / 720.0f);
 
-    const float infAspect = static_cast<float>(m_InfLogo.width) / static_cast<float>(m_InfLogo.height);
-    const float oglAspect = static_cast<float>(m_OpenGLLogo.width) / static_cast<float>(m_OpenGLLogo.height);
+    const float infAspect   = static_cast<float>(m_InfLogo.width) / static_cast<float>(m_InfLogo.height);
+    const float ufrgsAspect = static_cast<float>(m_UfrgsLogo.width) / static_cast<float>(m_UfrgsLogo.height);
 
     const float infH   = 122.0f;
     const float infW   = infH * infAspect;
-    const float oglH   = 102.0f;
-    const float oglW   = oglH * oglAspect;
+    const float ufrgsH = 148.0f;
+    const float ufrgsW = ufrgsH * ufrgsAspect;
     const float gap    = 92.0f;
-    const float totalW = infW + gap + oglW;
-    const float logosY = 38.0f;
+    const float totalW = infW + gap + ufrgsW;
+    const float logosY = 42.0f;
 
-    const float infCx = -totalW * 0.5f + infW * 0.5f;
-    const float oglCx =  totalW * 0.5f - oglW * 0.5f;
+    const float infCx   = -totalW * 0.5f + infW * 0.5f;
+    const float ufrgsCx =  totalW * 0.5f - ufrgsW * 0.5f;
 
-    DrawQuadLogical(m_InfLogo.id,    m_VBO, infCx, logosY, infW, infH, fbW, fbH, scale);
-    DrawQuadLogical(m_OpenGLLogo.id, m_VBO, oglCx, logosY, oglW, oglH, fbW, fbH, scale);
+    DrawQuadLogical(m_InfLogo.id,   m_VBO, infCx,   logosY, infW,   infH,   fbW, fbH, scale);
+    DrawQuadLogical(m_UfrgsLogo.id, m_VBO, ufrgsCx, logosY, ufrgsW, ufrgsH, fbW, fbH, scale);
 
     const float titleAspect = static_cast<float>(m_TitleText.width) / static_cast<float>(m_TitleText.height);
     float titleH = 34.0f;
@@ -437,10 +437,10 @@ void SplashScreen::Destroy()
         glDeleteTextures(1, &m_InfLogo.id);
         m_InfLogo = SplashTexture{};
     }
-    if (m_OpenGLLogo.id != 0)
+    if (m_UfrgsLogo.id != 0)
     {
-        glDeleteTextures(1, &m_OpenGLLogo.id);
-        m_OpenGLLogo = SplashTexture{};
+        glDeleteTextures(1, &m_UfrgsLogo.id);
+        m_UfrgsLogo = SplashTexture{};
     }
     if (m_TitleText.id != 0)
     {

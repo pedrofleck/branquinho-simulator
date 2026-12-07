@@ -211,3 +211,9 @@ PROMPT: Eleve o trecho reto do asfalto ao lado da represa em `data/vale_processe
 # Colisão das pontes (tabuleiro com as rodas e guarda-peitos com a lataria)
 
 PROMPT: Implemente em `collisions.h` e `collisions.cpp` a colisão para todas as instâncias de ponte (`barragem.obj`): a superfície do tabuleiro deve colidir com as rodas do ônibus (integrada à consulta de altura da suspensão) e os guarda-peitos laterais devem colidir com a lataria do ônibus via OBB vs OBB (SAT) com verificação de sobreposição vertical.
+
+---
+
+# Substituição do logo OpenGL pelo logo da UFRGS na splash screen
+
+PROMPT: Substitua o logotipo do OpenGL na splash screen inicial pelo logotipo da UFRGS rasterizado a partir de `Logo_UFRGS_formato_SVG-01.svg`.
