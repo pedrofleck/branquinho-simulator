@@ -994,6 +994,57 @@ static void PrepareRoadsAndSmoothTerrain(
     }
     stbi_image_free(splat0);
 
+    // Amostra o canal B de splatmap_1.png (água) para abrir passagens sob pontes sem meio-fio transversal
+    std::vector<float> w_water_raw(N, 0.0f);
+    if (splat0_filename != NULL)
+    {
+        std::string splat1_filename(splat0_filename);
+        size_t pos_s0 = splat1_filename.rfind("splatmap_0.png");
+        if (pos_s0 != std::string::npos)
+        {
+            splat1_filename.replace(pos_s0, 14, "splatmap_1.png");
+            int sw1 = 0, sh1 = 0, sc1 = 0;
+            unsigned char* splat1 = stbi_load(splat1_filename.c_str(), &sw1, &sh1, &sc1, 4);
+            if (splat1 != NULL && sw1 >= 2 && sh1 >= 2)
+            {
+                for (int y = 0; y < H; ++y)
+                {
+                    float v  = (H > 1) ? (static_cast<float>(y) / static_cast<float>(H - 1)) : 0.0f;
+                    float sy = v * static_cast<float>(sh1) - 0.5f;
+                    sy = std::max(0.0f, std::min(static_cast<float>(sh1 - 1), sy));
+                    int y0 = static_cast<int>(sy);
+                    int y1 = std::min(sh1 - 1, y0 + 1);
+                    float ty = sy - static_cast<float>(y0);
+
+                    for (int x = 0; x < W; ++x)
+                    {
+                        size_t idx = static_cast<size_t>(y) * static_cast<size_t>(W) + static_cast<size_t>(x);
+                        if (valid_mask[idx] == 0)
+                            continue;
+
+                        float u  = (W > 1) ? (static_cast<float>(x) / static_cast<float>(W - 1)) : 0.0f;
+                        float sx = u * static_cast<float>(sw1) - 0.5f;
+                        sx = std::max(0.0f, std::min(static_cast<float>(sw1 - 1), sx));
+                        int x0 = static_cast<int>(sx);
+                        int x1 = std::min(sw1 - 1, x0 + 1);
+                        float tx = sx - static_cast<float>(x0);
+
+                        const unsigned char* p00 = &splat1[(static_cast<size_t>(y0) * sw1 + x0) * 4];
+                        const unsigned char* p10 = &splat1[(static_cast<size_t>(y0) * sw1 + x1) * 4];
+                        const unsigned char* p01 = &splat1[(static_cast<size_t>(y1) * sw1 + x0) * 4];
+                        const unsigned char* p11 = &splat1[(static_cast<size_t>(y1) * sw1 + x1) * 4];
+
+                        float b0 = p00[2] * (1.0f - tx) + p10[2] * tx;
+                        float b1 = p01[2] * (1.0f - tx) + p11[2] * tx;
+                        w_water_raw[idx] = std::max(0.0f, std::min(1.0f, (b0 * (1.0f - ty) + b1 * ty) / 255.0f));
+                    }
+                }
+            }
+            if (splat1 != NULL)
+                stbi_image_free(splat1);
+        }
+    }
+
     // 1. Suavização leve (1 passagem 3x3) sobre w_r_raw (somente asfalto escuro) ignorando valid_mask == 0
     static const float kMaskKernel[3][3] = {
         { 1.0f, 2.0f, 1.0f },
@@ -1131,7 +1182,7 @@ static void PrepareRoadsAndSmoothTerrain(
     sec_wave.reserve(N / 32);
     for (size_t i = 0; i < N; ++i)
     {
-        if (valid_mask[i] > 0 && w_g_raw[i] >= 0.25f)
+        if (valid_mask[i] > 0 && (w_g_raw[i] >= 0.25f || w_water_raw[i] >= 0.25f))
         {
             dist_to_sec[i] = 0.0f;
             sec_wave.push_back(i);

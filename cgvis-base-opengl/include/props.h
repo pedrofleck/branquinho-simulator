@@ -162,6 +162,7 @@ private:
 
     int  FindCatalogIndex(const std::string& type) const;
     void RebuildInstanceTransform(PropInstance& inst) const;
+    void SyncBridgeColliders() const;
     void ClearSelection();
     void SelectObject(EditorSelectionKind kind, int idx);
     void PushUndoForSelection(bool tree_deleted = false);

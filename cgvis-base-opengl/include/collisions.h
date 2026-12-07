@@ -22,8 +22,60 @@ struct WheelCollider {
     float     radius;       // raio de colisão horizontal da roda no mundo (m)
 };
 
+struct BridgeCollider {
+    glm::vec4 center;         // (ground_pos.x, ground_pos.y, ground_pos.z, 1.0f)
+    glm::vec4 axis_x;         // eixo +X local unitário no plano XZ do mundo (w = 0)
+    glm::vec4 axis_z;         // eixo +Z local unitário no plano XZ do mundo (w = 0)
+    float     scale;          // escala uniforme do prop
+    float     deck_local_y;   // altura local da pista da ponte (1.000f)
+    float     deck_half_x;    // meia-largura local da pista (2.875f)
+    float     deck_half_z;    // meio-comprimento local da pista (5.000f)
+    float     rail_center_x;  // deslocamento lateral dos guarda-peitos (±2.710f)
+    float     rail_half_x;    // meia-espessura do guarda-peito (0.165f)
+    float     rail_half_z;    // meio-comprimento do guarda-peito (5.000f)
+    float     rail_y_min;     // altura local mínima do guarda-peito (1.062f)
+    float     rail_y_max;     // altura local máxima do guarda-peito (1.700f)
+    AABB2D    world_bbox;     // AABB XZ no mundo para broadphase
+};
+
+struct GuardrailOBB {
+    glm::vec4 center;     // (world_x, 0, world_z, 1)
+    glm::vec4 axis_x;     // eixo +X local unitário no plano XZ do mundo (w = 0)
+    glm::vec4 axis_z;     // eixo +Z local unitário no plano XZ do mundo (w = 0)
+    float     half_x;     // meia-largura no mundo (m)
+    float     half_z;     // meio-comprimento no mundo (m)
+    float     y_min;      // altura mínima no mundo (m)
+    float     y_max;      // altura máxima no mundo (m)
+    AABB2D    world_bbox; // AABB XZ no mundo para broadphase
+};
+
+struct BusBodyOBB {
+    glm::vec3 min_local;
+    glm::vec3 max_local;
+};
+
 namespace Collisions {
     void BuildCurbBVH(const std::vector<CurbSegment>& segments);
+
+    void SetBridgeColliders(const std::vector<BridgeCollider>& bridges);
+
+    void SetGuardrailColliders(const std::vector<GuardrailOBB>& guardrails);
+
+    float GetDriveableSurfaceHeight(
+        float world_x,
+        float world_z,
+        float reference_y = 1e9f
+    );
+
+    void ResolveBusBridgeGuardrailCollision(
+        glm::vec4&        pos,
+        float&            yaw,
+        float&            speed,
+        const glm::vec3&  scale,
+        const glm::vec4&  forward_local,
+        const BusBodyOBB& body_obb,
+        float             dt
+    );
 
     void ResolveBusCurbCollision(
         const glm::vec4&     prev_pos,

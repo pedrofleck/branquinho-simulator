@@ -15,8 +15,10 @@ struct BVHNode {
     int count = 0;
 };
 
-static std::vector<CurbSegment> g_CurbSegments;
-static std::vector<BVHNode>     g_BVHNodes;
+static std::vector<CurbSegment>    g_CurbSegments;
+static std::vector<BVHNode>        g_BVHNodes;
+static std::vector<BridgeCollider> g_BridgeColliders;
+static std::vector<GuardrailOBB>   g_GuardrailOBBs;
 
 static bool OverlapAABB(const AABB2D& a, const AABB2D& b)
 {
@@ -104,6 +106,44 @@ void BuildCurbBVH(const std::vector<CurbSegment>& segments)
     g_BVHNodes.clear();
     if (!g_CurbSegments.empty())
         BuildBVHNode(0, static_cast<int>(g_CurbSegments.size()));
+}
+
+void SetBridgeColliders(const std::vector<BridgeCollider>& bridges)
+{
+    g_BridgeColliders = bridges;
+}
+
+void SetGuardrailColliders(const std::vector<GuardrailOBB>& guardrails)
+{
+    g_GuardrailOBBs = guardrails;
+}
+
+float GetDriveableSurfaceHeight(float world_x, float world_z, float reference_y)
+{
+    float best_y = GetTerrainHeight(world_x, world_z);
+
+    for (size_t i = 0; i < g_BridgeColliders.size(); ++i)
+    {
+        const BridgeCollider& b = g_BridgeColliders[i];
+        if (world_x < b.world_bbox.min_x || world_x > b.world_bbox.max_x ||
+            world_z < b.world_bbox.min_z || world_z > b.world_bbox.max_z)
+            continue;
+        if (b.scale <= 1e-5f)
+            continue;
+
+        glm::vec4 rel(world_x - b.center.x, 0.0f, world_z - b.center.z, 0.0f);
+        float lx = dotproduct(rel, b.axis_x) / b.scale;
+        float lz = dotproduct(rel, b.axis_z) / b.scale;
+
+        if (std::fabs(lx) <= b.deck_half_x && std::fabs(lz) <= b.deck_half_z)
+        {
+            float deck_y = b.center.y + b.deck_local_y * b.scale;
+            if (deck_y > best_y && deck_y <= reference_y + 2.0f)
+                best_y = deck_y;
+        }
+    }
+
+    return best_y;
 }
 
 void ResolveBusCurbCollision(
@@ -282,6 +322,140 @@ void ResolveBusCurbCollision(
         {
             float curb_drag = 2.2f + 4.0f * impact_cos;
             speed *= std::exp(-curb_drag * dt);
+        }
+    }
+}
+
+void ResolveBusBridgeGuardrailCollision(
+    glm::vec4&        pos,
+    float&            yaw,
+    float&            speed,
+    const glm::vec3&  scale,
+    const glm::vec4&  forward_local,
+    const BusBodyOBB& body_obb,
+    float             dt
+)
+{
+    if (g_GuardrailOBBs.empty())
+        return;
+
+    glm::vec3 c_loc = (body_obb.min_local + body_obb.max_local) * 0.5f;
+    glm::vec3 h_bus = (body_obb.max_local - body_obb.min_local) * 0.5f;
+    c_loc.x *= scale.x; c_loc.y *= scale.y; c_loc.z *= scale.z;
+    h_bus.x *= scale.x; h_bus.y *= scale.y; h_bus.z *= scale.z;
+
+    const float bus_y_min = pos.y + body_obb.min_local.y * scale.y;
+    const float bus_y_max = pos.y + body_obb.max_local.y * scale.y;
+    const float bus_rad   = std::sqrt(h_bus.x * h_bus.x + h_bus.z * h_bus.z);
+
+    bool collided_any = false;
+    glm::vec4 last_normal(0.0f);
+
+    for (int iter = 0; iter < 3; ++iter)
+    {
+        glm::mat4 R = Matrix_Rotate_Y(yaw);
+        glm::vec4 u_x = R * glm::vec4(1.0f, 0.0f, 0.0f, 0.0f);
+        glm::vec4 u_z = R * glm::vec4(0.0f, 0.0f, 1.0f, 0.0f);
+        u_x.y = 0.0f; u_x.w = 0.0f;
+        u_z.y = 0.0f; u_z.w = 0.0f;
+
+        glm::vec4 C_bus = glm::vec4(pos.x, 0.0f, pos.z, 1.0f) + u_x * c_loc.x + u_z * c_loc.z;
+        C_bus.w = 1.0f;
+
+        AABB2D bus_box;
+        bus_box.min_x = C_bus.x - bus_rad;
+        bus_box.max_x = C_bus.x + bus_rad;
+        bus_box.min_z = C_bus.z - bus_rad;
+        bus_box.max_z = C_bus.z + bus_rad;
+
+        float best_pen = 0.0f;
+        glm::vec4 best_n(0.0f);
+
+        for (size_t i = 0; i < g_GuardrailOBBs.size(); ++i)
+        {
+            const GuardrailOBB& r = g_GuardrailOBBs[i];
+            if (!OverlapAABB(bus_box, r.world_bbox))
+                continue;
+
+            if (bus_y_max < r.y_min || bus_y_min > r.y_max)
+                continue;
+
+            const glm::vec4 axes[4] = { u_x, u_z, r.axis_x, r.axis_z };
+            glm::vec4 diff = C_bus - r.center;
+            diff.y = 0.0f;
+            diff.w = 0.0f;
+
+            float min_overlap = std::numeric_limits<float>::max();
+            glm::vec4 min_axis(0.0f);
+            bool separated = false;
+
+            for (int a = 0; a < 4; ++a)
+            {
+                const glm::vec4& A = axes[a];
+                float dist = dotproduct(diff, A);
+                float r_b = h_bus.x * std::fabs(dotproduct(u_x, A))
+                          + h_bus.z * std::fabs(dotproduct(u_z, A));
+                float r_r = r.half_x * std::fabs(dotproduct(r.axis_x, A))
+                          + r.half_z * std::fabs(dotproduct(r.axis_z, A));
+                float overlap = (r_b + r_r) - std::fabs(dist);
+                if (overlap <= 0.0f)
+                {
+                    separated = true;
+                    break;
+                }
+                if (overlap < min_overlap)
+                {
+                    min_overlap = overlap;
+                    min_axis = (dist < 0.0f) ? -A : A;
+                }
+            }
+
+            if (!separated && min_overlap > best_pen)
+            {
+                best_pen = min_overlap;
+                best_n   = min_axis;
+            }
+        }
+
+        if (best_pen <= 0.0f)
+            break;
+
+        pos += best_n * (best_pen + 0.002f);
+        pos.w = 1.0f;
+        last_normal = best_n;
+        collided_any = true;
+    }
+
+    if (collided_any)
+    {
+        glm::vec4 fwd = Matrix_Rotate_Y(yaw) * forward_local;
+        fwd.y = 0.0f;
+        fwd.w = 0.0f;
+        float flen = norm(fwd);
+        if (flen > 1e-6f)
+            fwd = fwd / flen;
+
+        glm::vec4 move_dir = (speed >= 0.0f) ? fwd : -fwd;
+        float impact_cos = std::max(0.0f, -dotproduct(move_dir, last_normal));
+        float vn = dotproduct(fwd * speed, last_normal);
+
+        if (vn < -0.5f && impact_cos <= 0.70f)
+        {
+            float bounce = std::min(0.025f, std::fabs(vn) * dt * 0.30f);
+            pos += last_normal * bounce;
+            pos.w = 1.0f;
+        }
+
+        if (impact_cos > 0.70f)
+        {
+            speed *= std::exp(-10.0f * dt);
+            if (std::fabs(speed) < 0.25f)
+                speed = 0.0f;
+        }
+        else
+        {
+            float rail_drag = 2.2f + 4.0f * impact_cos;
+            speed *= std::exp(-rail_drag * dt);
         }
     }
 }
