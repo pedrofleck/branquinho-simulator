@@ -19,7 +19,11 @@
 #   placa   data/placa/placa.obj     1.00  0.00  0.70  +Z  0.60  0.60  #29B6F6  curb
 #   lixeira data/lixeira/lixeira.obj 1.00  0.00  0.80  -Z  0.50  0.50  #AB47BC  curb
 
-parada        data/parada/parada.obj         1.00   0.00  1.45  -Z  4.12   2.67  #FF9800  curb
-ponte             data/ponte/barragem.obj          1.00  -0.98  0.00  +X  5.75  10.00  #607D8B  road
-ponte_sem_guarda  data/ponte/ponte_sem_guarda.obj  1.00  -0.98  0.00  +X  5.75  10.00  #607D8B  road
-guarda_peito      data/ponte/guarda_peito.obj      1.50   0.00  0.08  +X  0.33  10.00  #90A4AE  curb
+parada            data/parada/parada.obj            1.00   0.00   1.45  -Z   4.12   2.67  #FF9800  curb
+ponte             data/ponte/barragem.obj           1.00  -0.98   0.00  +X   5.75  10.00  #607D8B  road
+ponte_sem_guarda  data/ponte/ponte_sem_guarda.obj   1.00  -0.98   0.00  +X   5.75  10.00  #607D8B  road
+guarda_peito      data/ponte/guarda_peito.obj       1.50   0.00   0.08  +X   0.33  10.00  #90A4AE  curb
+portico           data/portico/portico.obj          1.00   0.00   0.00  +X  24.90   8.77  #E53935  road
+tambor            data/portico/tambor.obj           1.00   0.00   0.50  -Z   0.74   0.74  #FF5722  curb
+predio_vale       data/predio_vale/predio_vale.obj  1.00   0.00  10.00  +Z  58.72  16.00  #8E24AA  curb
+ru6               data/ru6/ru6.obj                  1.00   0.00  10.00  +Z  44.19  54.77  #3F51B5  curb
