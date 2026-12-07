@@ -25,6 +25,7 @@ uniform mat4 model;
 uniform mat4 view;
 uniform mat4 projection;
 uniform int use_instancing;
+uniform vec4 clip_plane;
 
 // Atributos de vértice que serão gerados como saída ("out") pelo Vertex Shader.
 // ** Estes serão interpolados pelo rasterizador! ** gerando, assim, valores
@@ -70,6 +71,9 @@ void main()
 
     // Posição do vértice atual no sistema de coordenadas global (World).
     position_world = active_model * model_coefficients;
+
+    // Plano de recorte opcional para a passada de reflexo planar da água
+    gl_ClipDistance[0] = dot(position_world, clip_plane);
 
     // Posição do vértice atual no sistema de coordenadas local do modelo.
     position_model = model_coefficients;

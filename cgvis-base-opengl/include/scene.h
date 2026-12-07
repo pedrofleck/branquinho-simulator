@@ -301,6 +301,8 @@ extern GLint  g_material_clearcoat_uniform;
 extern GLint  g_material_alpha_mode_uniform;
 extern GLint  g_prop_tint_uniform;
 extern GLint  g_prop_alpha_uniform;
+extern GLint  g_clip_plane_uniform;
+extern GLint  g_has_water_system_uniform;
 extern float  g_TreeDrawRadius;
 const float   kTreeRadiusLow = 180.0f; // F6: círculo menor (maior performance)
 const float   kTreeRadiusMed = 350.0f; // F7: círculo padrão

@@ -104,6 +104,8 @@ GLint  g_material_clearcoat_uniform = -1;
 GLint  g_material_alpha_mode_uniform = -1;
 GLint  g_prop_tint_uniform           = -1;
 GLint  g_prop_alpha_uniform          = -1;
+GLint  g_clip_plane_uniform          = -1;
+GLint  g_has_water_system_uniform    = -1;
 std::vector<SceneMaterial> g_SceneMaterials;
 float  g_TreeDrawRadius         = kTreeRadiusMed;
 GLuint g_NumLoadedTextures   = 0;
@@ -3895,12 +3897,16 @@ void LoadShadersFromFiles()
     g_material_alpha_mode_uniform  = glGetUniformLocation(g_GpuProgramID, "material_alpha_mode");
     g_prop_tint_uniform            = glGetUniformLocation(g_GpuProgramID, "prop_tint");
     g_prop_alpha_uniform           = glGetUniformLocation(g_GpuProgramID, "prop_alpha");
+    g_clip_plane_uniform           = glGetUniformLocation(g_GpuProgramID, "clip_plane");
+    g_has_water_system_uniform     = glGetUniformLocation(g_GpuProgramID, "has_water_system");
 
     glUseProgram(g_GpuProgramID);
     glUniform1i(g_use_instancing_uniform, 0);
     glUniform1i(g_use_material_texture_uniform, 0);
     glUniform3f(g_prop_tint_uniform, 1.0f, 1.0f, 1.0f);
     glUniform1f(g_prop_alpha_uniform, 1.0f);
+    glUniform4f(g_clip_plane_uniform, 0.0f, 0.0f, 0.0f, 0.0f);
+    glUniform1i(g_has_water_system_uniform, 0);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "MaterialDiffuseTex"), kMaterialTextureUnit);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage0"),      0);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage1"),      1);

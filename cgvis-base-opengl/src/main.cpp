@@ -38,6 +38,7 @@
 #include "antialiasing.h"
 #include "splash.h"
 #include "audio.h"
+#include "water.h"
 
 // Variáveis de controle de execução
 bool g_VsyncEnabled = true; // Sincronização vertical (V-Sync) ativa por padrão
@@ -284,6 +285,7 @@ int main(int argc, char* argv[])
     int curFbW = 800, curFbH = 600;
     glfwGetFramebufferSize(window, &curFbW, &curFbH);
     g_AntiAliasing.Init(curFbW, curFbH);
+    g_Water.Init(curFbW, curFbH);
 
     // ------------------------------------------------------------------------
     // 3. Configuração de Estado Global do OpenGL
@@ -309,17 +311,6 @@ int main(int argc, char* argv[])
 
     while (!glfwWindowShouldClose(window))
     {
-        // Direciona a renderização da cena 3D para o FBO do modo de anti-aliasing ativo
-        g_AntiAliasing.BeginScenePass();
-
-        // Limpamos o framebuffer com a cor dinâmica do céu (variando com a hora do dia)
-        glm::vec3 sky_color = g_Lighting.GetSkyColor();
-        glClearColor(sky_color.r, sky_color.g, sky_color.b, 1.0f);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-
-        // Ativamos o programa de GPU que contém nossos shaders
-        glUseProgram(g_GpuProgramID);
-
         // Atualização da cinemática baseada no tempo decorrido (Delta T)
         double curTime = glfwGetTime();
         double deltaT = curTime - prevTime;
@@ -332,6 +323,7 @@ int main(int argc, char* argv[])
         g_Camera.UpdateFreeCamera(deltaT);
         g_Camera.UpdateOrbitCamera(deltaT, g_Bus);
         g_Props.Update(window, deltaT, g_Camera, g_Bus);
+        g_Water.Update(deltaT);
 
         // Oculta/captura o cursor nas câmeras Orbit e Bumper e o libera na câmera Livre
         g_Camera.ApplyCursorMode(window);
@@ -339,51 +331,135 @@ int main(int argc, char* argv[])
         // Atualiza a posição e direção dos faróis frontais conforme o estágio (L) e luz alta separada (P)
         g_Lighting.UpdateBusHeadlights(g_Bus.GetModelMatrix(), g_Bus.yaw, g_Bus.headlight_state, g_Bus.IsHighBeamActive());
 
-        // Envia parâmetros do Sol, postes mais próximos e faróis do ônibus para o Fragment Shader.
-        // F11 ativa câmera livre sem alterar o terreno; F10 alterna o terreno entre modo jogável e satélite.
+        // Parâmetros compartilhados de câmera, foco, iluminação e som
         bool is_free_cam       = (g_Camera.mode == Camera::Free);
         bool is_satellite_mode = (g_HasSatelliteTexture && g_SatelliteTerrainMode);
+        bool water_active      = (!is_satellite_mode && g_Water.IsReady());
         glm::vec3 active_focus_pos = is_free_cam
             ? glm::vec3(g_Camera.free_position.x, g_Camera.free_position.y, g_Camera.free_position.z)
             : glm::vec3(g_Bus.position.x, g_Bus.position.y, g_Bus.position.z);
-        g_Lighting.ApplyUniforms(g_GpuProgramID, !is_free_cam && !is_satellite_mode, active_focus_pos);
-        glUniform1i(glGetUniformLocation(g_GpuProgramID, "has_satellite_texture"), is_satellite_mode ? 1 : 0);
 
-        // Computamos as matrizes View e Projection através do módulo Camera
-        glm::mat4 view = g_Camera.ComputeViewMatrix(g_Bus);
+        glm::vec4 cam_pos4, cam_dir4, cam_up4;
+        g_Camera.GetCameraBasis(g_Bus, cam_pos4, cam_dir4, cam_up4);
+        glm::vec3 cam_pos(cam_pos4.x, cam_pos4.y, cam_pos4.z);
+
+        // Dispara ripples reativos caso o ônibus toque a lâmina d'água
+        static float s_BusRippleCooldown = 0.0f;
+        s_BusRippleCooldown = std::max(0.0f, s_BusRippleCooldown - static_cast<float>(deltaT));
+        if (water_active && s_BusRippleCooldown <= 0.0f &&
+            std::fabs(g_Bus.speed) > 0.25f &&
+            g_Water.IsPointInWater(g_Bus.position.x, g_Bus.position.z))
+        {
+            float strength = std::min(1.6f, 0.45f + std::fabs(g_Bus.speed) * 0.12f);
+            g_Water.AddRipple(g_Bus.position.x, g_Bus.position.z, strength);
+            s_BusRippleCooldown = 0.18f;
+        }
+
+        glm::mat4 view       = g_Camera.ComputeViewMatrix(g_Bus);
         glm::mat4 projection = g_Camera.ComputeProjectionMatrix();
-        
-        glUniformMatrix4fv(g_view_uniform, 1, GL_FALSE, glm::value_ptr(view));
-        glUniformMatrix4fv(g_projection_uniform, 1, GL_FALSE, glm::value_ptr(projection));
 
         // Atualiza o som do motor (RPM, carga, câmbio virtual) e sua posição relativa à câmera
         g_Audio.Update(deltaT, g_Bus, view);
 
-        // Renderiza ônibus depois de atualizar a câmera
-        g_Bus.Draw(*branquinhomodel);
-
-        // Renderiza o terreno multi-material do Campus do Vale
-        glm::mat4 model = Matrix_Translate(0.0f, 0.0f, 0.0f);
-        glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(model));
-        glUniform1i(g_object_id_uniform, PLANE);
-        DrawVirtualObject("terrain");
-
-        // Renderiza o meio-fio 3D geométrico apenas no modo jogável (não sobre a foto satélite F10)
-        if (!g_SatelliteTerrainMode)
-            DrawRoadCurbs();
-
-        // Renderiza as árvores 3D conforme o raio configurado (F6/F7/F8); em câmera livre (F11), o círculo acompanha a câmera
+        glm::vec3 sky_color = g_Lighting.GetSkyColor();
         const glm::vec4& tree_cull_source = is_free_cam ? g_Camera.free_position : g_Bus.position;
-        DrawTreeForest(glm::vec3(tree_cull_source.x, tree_cull_source.y, tree_cull_source.z), g_TreeDrawRadius);
 
-        // Renderiza os postes de iluminação e suas lâmpadas superiores (com culling de distância no modo normal)
-        g_Lighting.DrawLightPoles(active_focus_pos, is_free_cam ? 0.0f : 450.0f);
+        auto renderOpaqueScene = [&](const glm::mat4& pass_view, bool include_ghost) {
+            glUniformMatrix4fv(g_view_uniform, 1, GL_FALSE, glm::value_ptr(pass_view));
+            glUniformMatrix4fv(g_projection_uniform, 1, GL_FALSE, glm::value_ptr(projection));
 
-        // Renderiza os props genéricos do cenário (paradas de ônibus, etc.) e o preview do editor 3D
-        g_Props.Draw(active_focus_pos, is_free_cam ? 0.0f : 550.0f);
-        g_Props.DrawGhostPreview();
+            // Renderiza ônibus depois de atualizar a câmera
+            g_Bus.Draw(*branquinhomodel);
 
-        // Vidros do ônibus por último: são translúcidos e precisam do resto da cena já desenhado atrás deles
+            // Renderiza o terreno multi-material do Campus do Vale
+            glm::mat4 model = Matrix_Translate(0.0f, 0.0f, 0.0f);
+            glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(model));
+            glUniform1i(g_object_id_uniform, PLANE);
+            DrawVirtualObject("terrain");
+
+            // Renderiza o meio-fio 3D geométrico apenas no modo jogável (não sobre a foto satélite F10)
+            if (!g_SatelliteTerrainMode)
+                DrawRoadCurbs();
+
+            // Renderiza as árvores 3D conforme o raio configurado (F6/F7/F8); em câmera livre (F11), o círculo acompanha a câmera
+            DrawTreeForest(glm::vec3(tree_cull_source.x, tree_cull_source.y, tree_cull_source.z), g_TreeDrawRadius);
+
+            // Renderiza os postes de iluminação e suas lâmpadas superiores (com culling de distância no modo normal)
+            g_Lighting.DrawLightPoles(active_focus_pos, is_free_cam ? 0.0f : 450.0f);
+
+            // Renderiza os props genéricos do cenário (paradas de ônibus, etc.) e o preview do editor 3D
+            g_Props.Draw(active_focus_pos, is_free_cam ? 0.0f : 550.0f);
+            if (include_ghost)
+                g_Props.DrawGhostPreview();
+        };
+
+        // 1. Passada opcional de reflexo planar em FBO 50% (espelha a câmera no plano do lago)
+        if (water_active && g_Water.ShouldRenderPlanarReflection(cam_pos))
+        {
+            g_Water.BeginReflectionPass();
+            glClearColor(sky_color.r, sky_color.g, sky_color.b, 1.0f);
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+            glUseProgram(g_GpuProgramID);
+            g_Lighting.ApplyUniforms(g_GpuProgramID, !is_free_cam, active_focus_pos);
+            glUniform1i(glGetUniformLocation(g_GpuProgramID, "has_satellite_texture"), 0);
+            if (g_has_water_system_uniform >= 0)
+                glUniform1i(g_has_water_system_uniform, 1);
+            if (g_clip_plane_uniform >= 0)
+                glUniform4f(g_clip_plane_uniform, 0.0f, 1.0f, 0.0f, -g_Water.GetWaterPlaneY() + 0.12f);
+
+            glEnable(GL_CLIP_DISTANCE0);
+            glm::mat4 refl_view = g_Water.ComputeReflectionViewMatrix(g_Camera, g_Bus);
+            renderOpaqueScene(refl_view, false);
+            glDisable(GL_CLIP_DISTANCE0);
+
+            if (g_clip_plane_uniform >= 0)
+                glUniform4f(g_clip_plane_uniform, 0.0f, 0.0f, 0.0f, 0.0f);
+            g_Water.EndReflectionPass();
+        }
+
+        // 2. Passada principal de cena opaca (para o FBO do modo de anti-aliasing ativo)
+        g_AntiAliasing.BeginScenePass();
+
+        glClearColor(sky_color.r, sky_color.g, sky_color.b, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+        glUseProgram(g_GpuProgramID);
+        g_Lighting.ApplyUniforms(g_GpuProgramID, !is_free_cam && !is_satellite_mode, active_focus_pos);
+        glUniform1i(glGetUniformLocation(g_GpuProgramID, "has_satellite_texture"), is_satellite_mode ? 1 : 0);
+        if (g_has_water_system_uniform >= 0)
+            glUniform1i(g_has_water_system_uniform, water_active ? 1 : 0);
+        if (g_clip_plane_uniform >= 0)
+            glUniform4f(g_clip_plane_uniform, 0.0f, 0.0f, 0.0f, 0.0f);
+
+        renderOpaqueScene(view, true);
+
+        // 3. Captura cor + profundidade da cena opaca e renderiza a superfície da água (estilo Star Fox)
+        if (water_active)
+        {
+            g_Water.CaptureSceneRefraction(
+                g_AntiAliasing.GetActiveSceneFbo(),
+                g_AntiAliasing.GetWidth(),
+                g_AntiAliasing.GetHeight()
+            );
+            g_AntiAliasing.RebindSceneFbo();
+
+            g_Water.Draw(
+                view,
+                projection,
+                cam_pos,
+                g_Lighting,
+                !is_free_cam,
+                active_focus_pos,
+                g_Camera.use_perspective,
+                g_Camera.nearplane,
+                g_Camera.farplane
+            );
+
+            glUseProgram(g_GpuProgramID);
+        }
+
+        // Vidros do ônibus por último: são translúcidos e precisam do resto da cena (incluindo água) já desenhado atrás deles
         g_Bus.DrawGlass(*branquinhomodel);
 
         // Finaliza a passada de cena (aplica FXAA ou faz blit do MSAA para o framebuffer 0)
@@ -413,8 +489,9 @@ int main(int argc, char* argv[])
         glfwPollEvents();
     }
 
-    // Finalizamos e liberamos recursos de áudio, AA e da GLFW
+    // Finalizamos e liberamos recursos de áudio, água, AA e da GLFW
     g_Audio.Shutdown();
+    g_Water.Destroy();
     g_AntiAliasing.Destroy();
     glfwTerminate();
     return 0;
@@ -432,9 +509,10 @@ void FramebufferSizeCallback(GLFWwindow* window, int width, int height)
     // Mapeamento das coordenadas normalizadas de dispositivo (NDC) para pixels da tela
     glViewport(0, 0, width, height);
 
-    // Atualiza a razão de aspecto da câmera e os FBOs de anti-aliasing
+    // Atualiza a razão de aspecto da câmera, os FBOs de anti-aliasing e da água
     g_Camera.SetScreenRatio(width, height);
     g_AntiAliasing.Resize(width, height);
+    g_Water.Resize(width, height);
 }
 
 void MouseButtonCallback(GLFWwindow* window, int button, int action, int mods)
@@ -618,6 +696,7 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
     {
         LoadShadersFromFiles();
         g_AntiAliasing.ReloadShaders();
+        g_Water.ReloadShaders();
         fprintf(stdout, "Shaders recarregados com sucesso!\n");
         fflush(stdout);
     }

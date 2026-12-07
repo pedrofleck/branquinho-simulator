@@ -109,6 +109,7 @@ uniform float prop_alpha;          // Opacidade do prop (0.55 para preview fanta
 
 uniform int has_satellite_texture;    // 1 quando o modo de satélite (F10) está ativo
 uniform int has_terrain_splatmaps;    // 1 quando os ativos de terreno multi-material foram carregados
+uniform int has_water_system;         // 1 quando o sistema dedicado de água está ativo
 
 // ----------------------------------------------------------------------------
 // Uniforms do Sistema de Iluminação Solar, Luzes Pontuais e Névoa (lighting.cpp)
@@ -395,7 +396,9 @@ void main()
                                    texture(TerrainMaterials, vec3(uv_org_far, 4.0)).rgb, 0.28);
             vec3 c_dirt      = mix(texture(TerrainMaterials, vec3(uv_organic, 5.0)).rgb,
                                    texture(TerrainMaterials, vec3(uv_org_far, 5.0)).rgb, 0.28);
-            vec3 c_water     = texture(TerrainMaterials, vec3(uv_water,    6.0)).rgb;
+            vec3 c_water     = (has_water_system == 1)
+                             ? (c_dirt * vec3(0.22, 0.26, 0.24))
+                             : texture(TerrainMaterials, vec3(uv_water,    6.0)).rgb;
             vec3 c_building  = texture(TerrainMaterials, vec3(uv_building, 7.0)).rgb;
 
             vec3 mat_color = w_asph_main * c_asph_main

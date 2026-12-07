@@ -201,7 +201,20 @@ void AntiAliasing::RebuildFramebuffers()
     }
 }
 
-void AntiAliasing::BeginScenePass() const
+GLuint AntiAliasing::GetActiveSceneFbo() const
+{
+    if (!m_Initialized)
+        return 0;
+
+    if (m_Mode == AAMode::FXAA && m_FxaaFbo != 0)
+        return m_FxaaFbo;
+    if ((m_Mode == AAMode::MSAA2x || m_Mode == AAMode::MSAA4x || m_Mode == AAMode::MSAA8x) && m_MsaaFbo != 0)
+        return m_MsaaFbo;
+
+    return 0;
+}
+
+void AntiAliasing::RebindSceneFbo() const
 {
     if (!m_Initialized)
         return;
@@ -223,6 +236,11 @@ void AntiAliasing::BeginScenePass() const
     }
 
     glViewport(0, 0, m_Width, m_Height);
+}
+
+void AntiAliasing::BeginScenePass() const
+{
+    RebindSceneFbo();
 }
 
 void AntiAliasing::EndScenePass() const

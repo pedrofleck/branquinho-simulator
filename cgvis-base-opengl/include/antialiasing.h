@@ -30,9 +30,13 @@ public:
     void CycleMode();
 
     void BeginScenePass() const;
+    void RebindSceneFbo() const;
     void EndScenePass() const;
     void Destroy();
 
+    GLuint      GetActiveSceneFbo() const;
+    int         GetWidth() const  { return m_Width; }
+    int         GetHeight() const { return m_Height; }
     AAMode      GetMode() const { return m_Mode; }
     const char* GetModeLabel() const;
 

@@ -223,3 +223,51 @@ PROMPT: Substitua o logotipo do OpenGL na splash screen inicial pelo logotipo da
 # Colisão com a zona de parada (`zona_parada`) para detecção das 4 rodas
 
 PROMPT: Implemente a colisão nos props no piso em frente às paradas de ônibus, no caso, não afeta nada no ônibus, mas quando as 4 rodas estiverem em cima, guardamos uma flag dizendo que o ônibus está na parada
+
+---
+
+# Sistema de renderização de água estilo Star Fox Adventures (paleta escura e atmosférica)
+
+PROMPT: Quero implementar um sistema de renderização de água em OpenGL 3.3 (GLSL `#version 330 core`) inspirado na água de *Star Fox Adventures* (GameCube), porém com uma paleta **mais escura, profunda e atmosférica**.
+
+Proponha um plano conciso de integração respeitando os padrões, abstrações e estilo de código já existentes no repositório, e só então implemente.
+
+### 1. Requisitos visuais e técnicos da água
+A água deve reproduzir o aspecto denso, "molhado", refrativo e reativo de *Star Fox Adventures*, adaptado para um tom mais escuro:
+
+1. **Refração real da cena submersa (obrigatório):**
+   - Capturar a cena opaca (cor e profundidade) em um FBO antes de desenhar a água (ou reutilizar o buffer de cena existente).
+   - No fragment shader da água, amostrar a textura de cor em screen-space aplicando distorção de UV baseada em duas camadas de normal map (ou DuDv/ruído procedural se não houver assets de textura) deslizando em direções e velocidades diferentes.
+   - Evitar artefatos de vazamento de objetos fora d'água na refração (checando profundidade ou zerando o offset quando o pixel amostrado estiver acima da superfície da água).
+
+2. **Escurecimento físico por profundidade (Beer-Lambert):**
+   - Calcular a profundidade real da água por pixel reconstruindo a profundidade linear da cena e da superfície da água via depth buffer.
+   - Aplicar absorção de cor exponencial (`exp(-depth * extinction)`): raso com transparência e refração visíveis (tom azul-petróleo/esverdeado escuro), transitando rapidamente para uma cor profunda bem escura (azul-abissal / quase preto).
+   - Aplicar *soft edges* (alpha suave quando `depth` tende a 0) para eliminar o corte seco entre a água e o terreno.
+
+3. **Reflexos com Fresnel:**
+   - Avalie o custo/complexidade no motor atual e escolha a melhor abordagem entre:
+     - **Opção A (preferencial para planos de água em altura constante):** Reflexo planar em um FBO de resolução reduzida (ex.: 50%), invertendo a câmera no plano da água e usando `glEnable(GL_CLIP_DISTANCE0)` (`gl_ClipDistance[0]`) nos shaders opacos.
+     - **Opção B (se houver múltiplos planos em alturas variadas ou restrição de performance):** Reflexo baseado no skybox/cubemap ou cor ambiente do céu + gradiente de horizonte.
+   - Misturar refração e reflexo usando aproximação de **Fresnel (Schlick)** baseada na normal perturbada, garantindo que ângulos rasantes reflitam bastante e olhando de cima predomine o fundo escuro refratado.
+   - Adicionar **brilho especular nítido** da luz principal para reforçar o contraste de superfície úmida sobre a água escura.
+
+4. **Cáusticas sutis e espuma de borda:**
+   - Projetar cáusticas animadas (procedurais ou por textura) visíveis apenas em águas rasas, desvanecendo com a profundidade.
+   - Adicionar uma linha discreta e orgânica de espuma/brilho de contato onde `waterDepth` for muito pequeno (modulada por ruído para não parecer uma faixa artificial).
+
+5. **Movimento e interatividade:**
+   - Adicionar deslocamento suave de vértices (ondas de baixa amplitude) se a malha da água for subdividida (ou gerar um plano subdividido configurável).
+   - Expor uma API simples para **ripples reativos** (ex.: ring buffer de até 16 ondas passadas via uniforms `vec4(x, z, startTime, strength)`) que perturbam a normal em anéis expansivos quando objetos/personagens tocam a água.
+
+### 2. Restrições de implementação (OpenGL 3.3)
+- Compatível estritamente com **OpenGL 3.3 Core Profile** e **GLSL 330 core** (sem extensões modernas de OpenGL 4.x ou compute shaders).
+- Se o projeto não tiver texturas prontas de normal/DuDv/ruído, gerar texturas procedurais tileáveis na inicialização (ou implementar ruído eficiente no shader) para que o efeito funcione imediatamente sem depender de assets externos.
+- Centralizar todos os parâmetros visuais em uma struct/configuração fácil de ajustar (cores rasa/profunda, coeficiente de absorção, força da distorção, velocidade das ondas, intensidade do Fresnel, brilho especular, intensidade de espuma e cáusticas).
+- Garantir limpeza adequada de recursos OpenGL (FBOs, texturas, VAOs/VBOs, shaders) e suporte a redimensionamento da janela/viewport (resize dos FBOs).
+
+### 3. Entrega esperada
+- Implementação completa e compilável integrada ao loop de renderização.
+- Breve explicação de onde ajustar os parâmetros de cor/escurecimento e como disparar os ripples reativos a partir da lógica do jogo.
+
+Esse prompt acima foi gerado por uma IA que não teve acesso ao código. Considere que temos apenas textura atualmente para água, faça de forma que não faça diferença a profundidade (ou seja falsa, com textura, ou o fundo não seja visível), visto que não entraremos dentro da água
