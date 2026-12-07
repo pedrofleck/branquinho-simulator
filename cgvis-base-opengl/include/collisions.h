@@ -54,12 +54,40 @@ struct BusBodyOBB {
     glm::vec3 max_local;
 };
 
+struct BusStopZone {
+    int       id;           // id da instância em props.txt
+    glm::vec4 center;       // (world_x, world_y, world_z, 1.0f)
+    glm::vec4 axis_x;       // eixo +X local unitário no plano XZ (w = 0)
+    glm::vec4 axis_z;       // eixo +Z local unitário no plano XZ (w = 0)
+    float     half_x;       // meia-largura no mundo (1.89f * scale)
+    float     half_z;       // meio-comprimento no mundo (9.03f * scale)
+    AABB2D    world_bbox;   // AABB XZ no mundo para broadphase
+};
+
+struct BusStopStatus {
+    bool in_zone = false;   // todas as 4 rodas dentro da zona da parada
+    bool aligned = false;   // ônibus aproximadamente paralelo ao eixo Z da zona
+    bool stopped = false;   // |speed| < 0.15 m/s
+    int  stop_id = -1;      // id do prop zona_parada (-1 se fora de todas)
+};
+
 namespace Collisions {
     void BuildCurbBVH(const std::vector<CurbSegment>& segments);
 
     void SetBridgeColliders(const std::vector<BridgeCollider>& bridges);
 
     void SetGuardrailColliders(const std::vector<GuardrailOBB>& guardrails);
+
+    void SetBusStopZones(const std::vector<BusStopZone>& zones);
+
+    BusStopStatus CheckBusAtStop(
+        const glm::vec4&     pos,
+        float                yaw,
+        float                speed,
+        const glm::vec3&     scale,
+        const glm::vec4&     forward_local,
+        const WheelCollider  wheels[4]
+    );
 
     float GetDriveableSurfaceHeight(
         float world_x,

@@ -52,6 +52,7 @@ struct PropCatalogEntry
     glm::vec3                bbox_max      = glm::vec3(1.0f, 2.0f, 1.0f);
     float                    pick_radius   = 2.0f;
     bool                     loaded        = false;
+    bool                     editor_only   = false;
 };
 
 struct PropInstance
@@ -62,8 +63,9 @@ struct PropInstance
     glm::vec3   ground_pos     = glm::vec3(0.0f);
     float       y_offset       = 0.0f;
     float       rotation_y_deg = 0.0f;
-    float       scale          = 1.0f;
-    glm::mat4   model_matrix   = glm::mat4(1.0f);
+    float       scale                = 1.0f;
+    glm::mat4   model_matrix         = glm::mat4(1.0f);
+    int         waiting_passengers   = 0;
 };
 
 struct EditorUndoEntry
@@ -91,10 +93,23 @@ public:
 
     void ToggleEditor();
     bool IsEditorActive() const { return editor_active; }
+    void SetShowStopZonesInGame(bool show) { show_stop_zones_in_game = show; }
+    bool GetShowStopZonesInGame() const { return show_stop_zones_in_game; }
 
     void Update(GLFWwindow* window, double deltaT, const Camera& camera, const Bus& bus);
     void Draw(const glm::vec3& focus_pos, float max_dist) const;
     void DrawGhostPreview() const;
+    void SetStopPassengers(int prop_id, int count);
+    int  GetStopPassengers(int prop_id) const;
+    const std::vector<PropInstance>& GetInstances() const { return instances; }
+
+    void DrawStopPassengerBadges(
+        GLFWwindow*      window,
+        const glm::mat4& view,
+        const glm::mat4& projection,
+        const glm::vec3& focus_pos,
+        float            max_dist
+    ) const;
     void DrawPropLabels(
         GLFWwindow*      window,
         const glm::mat4& view,
@@ -117,6 +132,7 @@ private:
     int                           next_id;
 
     bool                editor_active;
+    bool                show_stop_zones_in_game;
     int                 active_catalog_idx;
     EditorSelectionKind sel_kind;
     int                 selected_index;

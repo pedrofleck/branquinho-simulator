@@ -22,6 +22,17 @@
 void  TextRendering_PrintString(GLFWwindow* window, const std::string& str, float x, float y, float scale = 1.0f);
 float TextRendering_LineHeight(GLFWwindow* window);
 float TextRendering_CharWidth(GLFWwindow* window);
+void  TextRendering_DrawPassengerBadge(
+    GLFWwindow* window,
+    float       ndc_x,
+    float       ndc_y,
+    float       radius_px,
+    int         count,
+    float       r,
+    float       g,
+    float       b,
+    float       alpha
+);
 
 PropManager g_Props;
 
@@ -122,6 +133,7 @@ PropManager::PropManager()
     , cached_cam_persp(true)
     , cached_cam_ortho_dist(12.0f)
     , status_timer(0.0)
+    , show_stop_zones_in_game(false)
 {
 }
 
@@ -149,6 +161,7 @@ void PropManager::SyncBridgeColliders() const
 {
     std::vector<BridgeCollider> bridges;
     std::vector<GuardrailOBB> guardrails;
+    std::vector<BusStopZone> stop_zones;
 
     auto make_rail_obb = [](const glm::vec4& center, const glm::vec4& ax, const glm::vec4& az,
                             float half_x, float half_z, float y_min, float y_max) -> GuardrailOBB {
@@ -172,9 +185,15 @@ void PropManager::SyncBridgeColliders() const
     for (size_t i = 0; i < instances.size(); ++i)
     {
         const PropInstance& inst = instances[i];
+        if (!editor_active && inst.catalog_index >= 0 && inst.catalog_index < static_cast<int>(catalog.size()))
+        {
+            if (catalog[inst.catalog_index].editor_only && !show_stop_zones_in_game)
+                continue;
+        }
         const bool is_ponte            = (inst.type == "ponte");
         const bool is_ponte_sem_guarda = (inst.type == "ponte_sem_guarda");
-        if (!is_ponte && !is_ponte_sem_guarda && inst.type != "guarda_peito")
+        const bool is_zona_parada      = (inst.type == "zona_parada");
+        if (!is_ponte && !is_ponte_sem_guarda && inst.type != "guarda_peito" && !is_zona_parada)
             continue;
 
         glm::mat4 R = Matrix_Rotate_Y(inst.rotation_y_deg * kDegToRad);
@@ -228,6 +247,30 @@ void PropManager::SyncBridgeColliders() const
                 }
             }
         }
+        else if (is_zona_parada)
+        {
+            float hx = 1.89f * inst.scale;
+            float hz = 9.03f * inst.scale;
+            if (inst.catalog_index >= 0 && inst.catalog_index < static_cast<int>(catalog.size()))
+            {
+                hx = 0.5f * catalog[inst.catalog_index].footprint_w * inst.scale;
+                hz = 0.5f * catalog[inst.catalog_index].footprint_d * inst.scale;
+            }
+            BusStopZone zone;
+            zone.id     = inst.id;
+            zone.center = glm::vec4(inst.ground_pos.x, inst.ground_pos.y, inst.ground_pos.z, 1.0f);
+            zone.axis_x = ax;
+            zone.axis_z = az;
+            zone.half_x = hx;
+            zone.half_z = hz;
+            float ext_x = std::fabs(ax.x) * hx + std::fabs(az.x) * hz;
+            float ext_z = std::fabs(ax.z) * hx + std::fabs(az.z) * hz;
+            zone.world_bbox.min_x = zone.center.x - ext_x;
+            zone.world_bbox.max_x = zone.center.x + ext_x;
+            zone.world_bbox.min_z = zone.center.z - ext_z;
+            zone.world_bbox.max_z = zone.center.z + ext_z;
+            stop_zones.push_back(zone);
+        }
         else // guarda_peito
         {
             glm::vec4 c_rail(inst.ground_pos.x, 0.0f, inst.ground_pos.z, 1.0f);
@@ -242,6 +285,7 @@ void PropManager::SyncBridgeColliders() const
     }
     Collisions::SetBridgeColliders(bridges);
     Collisions::SetGuardrailColliders(guardrails);
+    Collisions::SetBusStopZones(stop_zones);
 }
 
 void PropManager::ClearSelection()
@@ -308,6 +352,7 @@ bool PropManager::Init(const char* catalog_path, const char* instances_path)
         std::string axis_str;
         std::string color_str;
         std::string snap_str;
+        std::string flag_str;
         if (!(iss >> entry.type >> entry.obj_path >> entry.default_scale
                   >> entry.default_y_off >> entry.curb_offset >> axis_str
                   >> entry.footprint_w >> entry.footprint_d))
@@ -316,8 +361,10 @@ bool PropManager::Init(const char* catalog_path, const char* instances_path)
         }
         iss >> color_str;
         iss >> snap_str;
-        entry.front_axis = ParseFrontAxis(axis_str);
-        entry.snap_mode  = ParseSnapMode(snap_str);
+        iss >> flag_str;
+        entry.front_axis  = ParseFrontAxis(axis_str);
+        entry.snap_mode   = ParseSnapMode(snap_str);
+        entry.editor_only = (flag_str == "editor_only" || flag_str == "trigger" || flag_str == "invisible");
 
         std::string resolved_obj = ResolveRepoPath(entry.obj_path);
         std::string prefix = "prop_" + entry.type + "::";
@@ -431,6 +478,11 @@ bool PropManager::SaveInstances()
     for (size_t i = 0; i < instances.size(); ++i)
     {
         const PropInstance& inst = instances[i];
+        if (!editor_active && inst.catalog_index >= 0 && inst.catalog_index < static_cast<int>(catalog.size()))
+        {
+            if (catalog[inst.catalog_index].editor_only && !show_stop_zones_in_game)
+                continue;
+        }
         char buf[256];
         std::snprintf(
             buf, sizeof(buf),
@@ -1566,10 +1618,17 @@ void PropManager::Draw(const glm::vec3& focus_pos, float max_dist) const
     for (size_t i = 0; i < instances.size(); ++i)
     {
         const PropInstance& inst = instances[i];
+        if (!editor_active && inst.catalog_index >= 0 && inst.catalog_index < static_cast<int>(catalog.size()))
+        {
+            if (catalog[inst.catalog_index].editor_only && !show_stop_zones_in_game)
+                continue;
+        }
         if (inst.catalog_index < 0 || inst.catalog_index >= static_cast<int>(catalog.size()))
             continue;
         const PropCatalogEntry& cat = catalog[inst.catalog_index];
         if (!cat.loaded)
+            continue;
+        if (cat.editor_only && !editor_active && !show_stop_zones_in_game)
             continue;
 
         if (max_dist > 0.0f)
@@ -1582,7 +1641,19 @@ void PropManager::Draw(const glm::vec3& focus_pos, float max_dist) const
 
         bool is_selected = editor_active && (sel_kind == SEL_PROP) && (static_cast<int>(i) == selected_index);
         glm::vec3 tint = is_selected ? glm::vec3(1.25f, 0.95f, 0.35f) : glm::vec3(1.0f);
-        DrawPropObject(cat, inst.model_matrix, tint, 1.0f);
+        if (cat.editor_only)
+        {
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glDepthMask(GL_FALSE);
+            DrawPropObject(cat, inst.model_matrix, tint, 0.42f);
+            glDepthMask(GL_TRUE);
+            glDisable(GL_BLEND);
+        }
+        else
+        {
+            DrawPropObject(cat, inst.model_matrix, tint, 1.0f);
+        }
     }
 
     BindSceneMaterialTexture(nullptr);
@@ -1617,6 +1688,76 @@ void PropManager::DrawGhostPreview() const
     glEnable(GL_CULL_FACE);
 }
 
+void PropManager::SetStopPassengers(int prop_id, int count)
+{
+    int clamped = std::max(0, count);
+    for (size_t i = 0; i < instances.size(); ++i)
+    {
+        if (instances[i].id == prop_id)
+        {
+            instances[i].waiting_passengers = clamped;
+            return;
+        }
+    }
+}
+
+int PropManager::GetStopPassengers(int prop_id) const
+{
+    for (size_t i = 0; i < instances.size(); ++i)
+    {
+        if (instances[i].id == prop_id)
+            return instances[i].waiting_passengers;
+    }
+    return 0;
+}
+
+void PropManager::DrawStopPassengerBadges(
+    GLFWwindow*      window,
+    const glm::mat4& view,
+    const glm::mat4& projection,
+    const glm::vec3& focus_pos,
+    float            max_dist
+) const
+{
+    const float max_dist2 = (max_dist > 0.0f) ? (max_dist * max_dist) : 0.0f;
+
+    for (size_t i = 0; i < instances.size(); ++i)
+    {
+        const PropInstance& inst = instances[i];
+        if (inst.type != "parada")
+            continue;
+
+        if (max_dist > 0.0f)
+        {
+            float dx = inst.ground_pos.x - focus_pos.x;
+            float dz = inst.ground_pos.z - focus_pos.z;
+            if (dx * dx + dz * dz > max_dist2)
+                continue;
+        }
+
+        float top_y = 3.8f;
+        if (inst.catalog_index >= 0 && inst.catalog_index < static_cast<int>(catalog.size()))
+            top_y = std::max(3.6f, catalog[inst.catalog_index].bbox_max.y * inst.scale + 1.4f);
+
+        glm::vec4 world_p(inst.ground_pos.x, inst.ground_pos.y + top_y, inst.ground_pos.z, 1.0f);
+        glm::vec4 clip = projection * view * world_p;
+        if (clip.w <= 0.5f)
+            continue;
+
+        float ndc_x = clip.x / clip.w;
+        float ndc_y = clip.y / clip.w;
+        if (std::fabs(ndc_x) > 0.96f || std::fabs(ndc_y) > 0.96f)
+            continue;
+
+        float radius_px = std::max(13.0f, std::min(22.0f, 260.0f / clip.w));
+        TextRendering_DrawPassengerBadge(
+            window, ndc_x, ndc_y, radius_px,
+            inst.waiting_passengers,
+            0.90f, 0.50f, 0.08f, 0.60f
+        );
+    }
+}
+
 void PropManager::DrawPropLabels(
     GLFWwindow*      window,
     const glm::mat4& view,
@@ -1631,6 +1772,11 @@ void PropManager::DrawPropLabels(
     for (size_t i = 0; i < instances.size(); ++i)
     {
         const PropInstance& inst = instances[i];
+        if (!editor_active && inst.catalog_index >= 0 && inst.catalog_index < static_cast<int>(catalog.size()))
+        {
+            if (catalog[inst.catalog_index].editor_only && !show_stop_zones_in_game)
+                continue;
+        }
         if (max_dist > 0.0f)
         {
             float dx = inst.ground_pos.x - focus_pos.x;

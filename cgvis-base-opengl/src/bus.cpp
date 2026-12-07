@@ -30,6 +30,18 @@
 #include "matrices.h"
 #include "collisions.h"
 
+void TextRendering_DrawPassengerBadge(
+    GLFWwindow* window,
+    float       ndc_x,
+    float       ndc_y,
+    float       radius_px,
+    int         count,
+    float       r,
+    float       g,
+    float       b,
+    float       alpha
+);
+
 Bus g_Bus;
 
 Bus::Bus(){
@@ -110,6 +122,7 @@ Bus::Bus(){
     high_beam_latched     = false;
     high_beam_ignore_hold = false;
     high_beam_press_time  = 0.0;
+    passenger_count       = 0;
 }
 
 void Bus::OnKey(int key, int action){
@@ -489,6 +502,22 @@ void Bus::UpdatePos(double deltaT){
         dt
     );
 
+    // Detecta se o ônibus está dentro de alguma zona de parada (zona_parada)
+    BusStopStatus prev_stop = stop_status;
+    stop_status = Collisions::CheckBusAtStop(position, yaw, speed, scale, forward_local, wheels);
+    if (stop_status.in_zone != prev_stop.in_zone ||
+        stop_status.stop_id != prev_stop.stop_id ||
+        (stop_status.in_zone && stop_status.stopped != prev_stop.stopped))
+    {
+        if (stop_status.in_zone)
+            printf("Zona de Parada #%d: %s%s\n",
+                   stop_status.stop_id,
+                   stop_status.stopped ? "PARADO NA PARADA" : "DENTRO DA ZONA",
+                   stop_status.aligned ? " (alinhado)" : " (desalinhado)");
+        else if (prev_stop.in_zone)
+            printf("Saiu da Zona de Parada #%d\n", prev_stop.stop_id);
+    }
+
     // Update wheel rotation
     wheel_angle += (speed * deltaT) / (WheelRadius(wheel_rr) * scale.y);
 
@@ -519,6 +548,48 @@ glm::vec4 Bus::GetCenterGlobal() const
     glm::vec4 center = position + Matrix_Rotate_Y(yaw) * center_local;
     center.w = 1.0f;
     return center;
+}
+
+void Bus::SetPassengerCount(int count)
+{
+    passenger_count = std::max(0, count);
+}
+
+void Bus::DrawPassengerBadge(
+    GLFWwindow*      window,
+    const glm::mat4& view,
+    const glm::mat4& projection,
+    bool             is_bumper_cam
+) const
+{
+    if (is_bumper_cam)
+    {
+        TextRendering_DrawPassengerBadge(
+            window, 0.0f, 0.88f, 21.0f,
+            passenger_count,
+            0.12f, 0.48f, 0.88f, 0.62f
+        );
+        return;
+    }
+
+    glm::vec4 world_p = GetCenterGlobal();
+    world_p.y += 2.7f * scale.y;
+
+    glm::vec4 clip = projection * view * world_p;
+    if (clip.w <= 0.5f)
+        return;
+
+    float ndc_x = clip.x / clip.w;
+    float ndc_y = clip.y / clip.w;
+    if (std::fabs(ndc_x) > 0.96f || std::fabs(ndc_y) > 0.96f)
+        return;
+
+    float radius_px = std::max(15.0f, std::min(24.0f, 300.0f / clip.w));
+    TextRendering_DrawPassengerBadge(
+        window, ndc_x, ndc_y, radius_px,
+        passenger_count,
+        0.12f, 0.48f, 0.88f, 0.62f
+    );
 }
 
 void Bus::Draw(ObjModel& model)

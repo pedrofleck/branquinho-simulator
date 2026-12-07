@@ -19,6 +19,7 @@ static std::vector<CurbSegment>    g_CurbSegments;
 static std::vector<BVHNode>        g_BVHNodes;
 static std::vector<BridgeCollider> g_BridgeColliders;
 static std::vector<GuardrailOBB>   g_GuardrailOBBs;
+static std::vector<BusStopZone>    g_BusStopZones;
 
 static bool OverlapAABB(const AABB2D& a, const AABB2D& b)
 {
@@ -780,6 +781,89 @@ void BuildCameraRay(
         out_dir = -w;
         out_dir.w = 0.0f;
     }
+}
+
+void SetBusStopZones(const std::vector<BusStopZone>& zones)
+{
+    g_BusStopZones = zones;
+}
+
+BusStopStatus CheckBusAtStop(
+    const glm::vec4&     pos,
+    float                yaw,
+    float                speed,
+    const glm::vec3&     scale,
+    const glm::vec4&     forward_local,
+    const WheelCollider  wheels[4]
+)
+{
+    BusStopStatus status;
+    if (g_BusStopZones.empty())
+        return status;
+
+    glm::mat4 M = Matrix_Translate(pos.x, 0.0f, pos.z)
+                * Matrix_Rotate_Y(yaw)
+                * Matrix_Scale(scale.x, 1.0f, scale.z);
+
+    glm::vec4 w_world[4];
+    AABB2D bus_box;
+    bus_box.min_x = std::numeric_limits<float>::max();
+    bus_box.min_z = std::numeric_limits<float>::max();
+    bus_box.max_x = std::numeric_limits<float>::lowest();
+    bus_box.max_z = std::numeric_limits<float>::lowest();
+
+    for (int i = 0; i < 4; ++i)
+    {
+        w_world[i] = M * wheels[i].center_local;
+        w_world[i].y = 0.0f;
+        w_world[i].w = 1.0f;
+        bus_box.min_x = std::min(bus_box.min_x, w_world[i].x);
+        bus_box.max_x = std::max(bus_box.max_x, w_world[i].x);
+        bus_box.min_z = std::min(bus_box.min_z, w_world[i].z);
+        bus_box.max_z = std::max(bus_box.max_z, w_world[i].z);
+    }
+
+    glm::vec4 fwd = Matrix_Rotate_Y(yaw) * forward_local;
+    fwd.y = 0.0f;
+    fwd.w = 0.0f;
+    float flen = norm(fwd);
+    if (flen > 1e-6f)
+        fwd = fwd / flen;
+
+    for (size_t zi = 0; zi < g_BusStopZones.size(); ++zi)
+    {
+        const BusStopZone& zone = g_BusStopZones[zi];
+        if (!OverlapAABB(zone.world_bbox, bus_box))
+            continue;
+        if (std::fabs(pos.y - zone.center.y) > 3.0f)
+            continue;
+
+        bool all_inside = true;
+        for (int i = 0; i < 4; ++i)
+        {
+            glm::vec4 d = w_world[i] - zone.center;
+            d.y = 0.0f;
+            d.w = 0.0f;
+            float lx = dotproduct(d, zone.axis_x);
+            float lz = dotproduct(d, zone.axis_z);
+            if (std::fabs(lx) > zone.half_x || std::fabs(lz) > zone.half_z)
+            {
+                all_inside = false;
+                break;
+            }
+        }
+
+        if (all_inside)
+        {
+            status.in_zone = true;
+            status.stop_id = zone.id;
+            status.aligned = (std::fabs(dotproduct(fwd, zone.axis_z)) >= 0.90f);
+            status.stopped = (std::fabs(speed) < 0.15f);
+            return status;
+        }
+    }
+
+    return status;
 }
 
 } // namespace Collisions

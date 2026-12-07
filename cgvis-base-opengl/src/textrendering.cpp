@@ -9,6 +9,9 @@
 
 // Based on http://hamelot.io/visualization/opengl-text-without-any-external-libraries/
 //   and on https://github.com/rougier/freetype-gl
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
 #include <string>
 
 #include <glad/glad.h>
@@ -36,11 +39,42 @@ const GLchar* const textvertexshader_source = ""
 const GLchar* const textfragmentshader_source = ""
 "#version 330\n"
 "uniform sampler2D tex;\n"
+"uniform vec4 text_color;\n"
 "in vec2 texCoords;\n"
 "out vec4 fragColor;\n"
 "void main()\n"
 "{\n"
-    "fragColor = vec4(0, 0, 0, texture(tex, texCoords).r);\n"
+    "fragColor = vec4(text_color.rgb, text_color.a * texture(tex, texCoords).r);\n"
+"}\n"
+"\0";
+
+const GLchar* const badgevertexshader_source = ""
+"#version 330\n"
+"layout (location = 0) in vec4 position;\n"
+"out vec2 localUV;\n"
+"void main()\n"
+"{\n"
+    "gl_Position = vec4(position.xy, 0.0, 1.0);\n"
+    "localUV = position.zw;\n"
+"}\n"
+"\0";
+
+const GLchar* const badgefragmentshader_source = ""
+"#version 330\n"
+"uniform vec4 fill_color;\n"
+"uniform vec4 border_color;\n"
+"in vec2 localUV;\n"
+"out vec4 fragColor;\n"
+"void main()\n"
+"{\n"
+    "float d = length(localUV);\n"
+    "if (d > 1.0)\n"
+        "discard;\n"
+    "float aa = max(fwidth(d), 0.02);\n"
+    "float outer_mask = 1.0 - smoothstep(1.0 - aa, 1.0, d);\n"
+    "float border_t = smoothstep(0.82 - aa, 0.82 + aa, d);\n"
+    "vec4 col = mix(fill_color, border_color, border_t);\n"
+    "fragColor = vec4(col.rgb, col.a * outer_mask);\n"
 "}\n"
 "\0";
 
@@ -95,6 +129,13 @@ GLuint textVAO;
 GLuint textVBO;
 GLuint textprogram_id;
 GLuint texttexture_id;
+GLint  textcolor_uniform = -1;
+
+GLuint badgeVAO = 0;
+GLuint badgeVBO = 0;
+GLuint badgeprogram_id = 0;
+GLint  badge_fill_uniform = -1;
+GLint  badge_border_uniform = -1;
 
 void TextRendering_Init()
 {
@@ -124,6 +165,7 @@ void TextRendering_Init()
 
     GLuint texttex_uniform;
     texttex_uniform = glGetUniformLocation(textprogram_id, "tex");
+    textcolor_uniform = glGetUniformLocation(textprogram_id, "text_color");
     glCheckError();
 
     GLuint textureunit = 31;
@@ -143,11 +185,33 @@ void TextRendering_Init()
 
     glUseProgram(textprogram_id);
     glUniform1i(texttex_uniform, textureunit);
+    if (textcolor_uniform >= 0)
+        glUniform4f(textcolor_uniform, 0.0f, 0.0f, 0.0f, 1.0f);
     glUseProgram(0);
     glCheckError();
 
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindVertexArray(0);
+    glCheckError();
+
+    // Inicializa VAO/VBO e shaders para os ícones circulares (badges)
+    glGenBuffers(1, &badgeVBO);
+    glGenVertexArrays(1, &badgeVAO);
+    glBindVertexArray(badgeVAO);
+    glBindBuffer(GL_ARRAY_BUFFER, badgeVBO);
+    glBufferData(GL_ARRAY_BUFFER, 24 * sizeof(float), NULL, GL_DYNAMIC_DRAW);
+    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, 0);
+    glEnableVertexAttribArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindVertexArray(0);
+
+    GLuint badgevertexshader_id = glCreateShader(GL_VERTEX_SHADER);
+    TextRendering_LoadShader(badgevertexshader_source, badgevertexshader_id);
+    GLuint badgefragmentshader_id = glCreateShader(GL_FRAGMENT_SHADER);
+    TextRendering_LoadShader(badgefragmentshader_source, badgefragmentshader_id);
+    badgeprogram_id = CreateGpuProgram(badgevertexshader_id, badgefragmentshader_id);
+    badge_fill_uniform = glGetUniformLocation(badgeprogram_id, "fill_color");
+    badge_border_uniform = glGetUniformLocation(badgeprogram_id, "border_color");
     glCheckError();
 }
 
@@ -312,4 +376,137 @@ void TextRendering_PrintMatrixVectorProductDivW(GLFWwindow* window, glm::mat4 M,
     TextRendering_PrintString(window, buffer, x, y - 2*lineheight, scale);
     snprintf(buffer, 90, "[%+0.2f %+0.2f %+0.2f %+0.2f][%+0.2f]     [%+0.2f]        [%+0.2f]\n", M[0][3], M[1][3], M[2][3], M[3][3], v[3], r[3], r[3]/w);
     TextRendering_PrintString(window, buffer, x, y - 3*lineheight, scale);
+}
+
+void TextRendering_DrawPassengerBadge(
+    GLFWwindow* window,
+    float       ndc_x,
+    float       ndc_y,
+    float       radius_px,
+    int         count,
+    float       r,
+    float       g,
+    float       b,
+    float       alpha
+)
+{
+    int width = 0, height = 0;
+    glfwGetWindowSize(window, &width, &height);
+    if (width <= 0 || height <= 0 || badgeprogram_id == 0)
+        return;
+
+    float rx = (2.0f * radius_px) / static_cast<float>(width);
+    float ry = (2.0f * radius_px) / static_cast<float>(height);
+    float x0 = ndc_x - rx;
+    float x1 = ndc_x + rx;
+    float y0 = ndc_y - ry;
+    float y1 = ndc_y + ry;
+
+    struct { float x, y, u, v; } quad[6] = {
+        { x0, y1, -1.0f,  1.0f },
+        { x0, y0, -1.0f, -1.0f },
+        { x1, y0,  1.0f, -1.0f },
+        { x0, y1, -1.0f,  1.0f },
+        { x1, y0,  1.0f, -1.0f },
+        { x1, y1,  1.0f,  1.0f }
+    };
+
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+    glDepthFunc(GL_ALWAYS);
+    glDepthMask(GL_FALSE);
+
+    glBindBuffer(GL_ARRAY_BUFFER, badgeVBO);
+    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(quad), quad);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+
+    glUseProgram(badgeprogram_id);
+    if (badge_fill_uniform >= 0)
+        glUniform4f(badge_fill_uniform, r, g, b, alpha);
+    if (badge_border_uniform >= 0)
+        glUniform4f(badge_border_uniform, 1.0f, 1.0f, 1.0f, std::min(1.0f, alpha + 0.25f));
+    glBindVertexArray(badgeVAO);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+    glBindVertexArray(0);
+    glUseProgram(0);
+
+    // Mede a bounding box exata dos glifos para centralizar o número dentro do círculo
+    std::string num_str = std::to_string(count);
+    float pen_x = 0.0f;
+    float min_gx = 1e9f, max_gx = -1e9f;
+    float min_gy = 1e9f, max_gy = -1e9f;
+    bool  has_glyph = false;
+
+    for (size_t i = 0; i < num_str.size(); ++i)
+    {
+        texture_glyph_t* glyph = 0;
+        for (size_t j = 0; j < dejavufont.glyphs_count; ++j)
+        {
+            if (dejavufont.glyphs[j].codepoint == (uint32_t)num_str[i])
+            {
+                glyph = &dejavufont.glyphs[j];
+                break;
+            }
+        }
+        if (!glyph)
+            continue;
+
+        pen_x += glyph->kerning[0].kerning;
+        float gx0 = pen_x + glyph->offset_x;
+        float gy0 = (float)glyph->offset_y;
+        float gx1 = gx0 + glyph->width;
+        float gy1 = gy0 - glyph->height;
+
+        min_gx = std::min(min_gx, gx0);
+        max_gx = std::max(max_gx, gx1);
+        min_gy = std::min(min_gy, gy1);
+        max_gy = std::max(max_gy, gy0);
+        has_glyph = true;
+
+        pen_x += glyph->advance_x;
+    }
+
+    if (has_glyph)
+    {
+        float gw = std::max(1.0f, max_gx - min_gx);
+        float gh = std::max(1.0f, max_gy - min_gy);
+
+        // No TextRendering_PrintString: px = ndc * (width/2), e 1 unidade de glifo = 0.5 * textscale * font_scale pixels
+        float target_h_px = radius_px * 1.05f;
+        float target_w_px = radius_px * 1.35f;
+        float scale_h = (2.0f * target_h_px) / (gh * textscale);
+        float scale_w = (2.0f * target_w_px) / (gw * textscale);
+        float font_scale = std::min(scale_h, scale_w);
+
+        float eff_scale = font_scale * textscale;
+        float sx = eff_scale / static_cast<float>(width);
+        float sy = eff_scale / static_cast<float>(height);
+        float center_gx = 0.5f * (min_gx + max_gx);
+        float center_gy = 0.5f * (min_gy + max_gy);
+        float draw_x = ndc_x - center_gx * sx;
+        float draw_y = ndc_y - center_gy * sy;
+
+        if (textcolor_uniform >= 0)
+        {
+            glUseProgram(textprogram_id);
+            glUniform4f(textcolor_uniform, 1.0f, 1.0f, 1.0f, std::min(1.0f, alpha + 0.30f));
+            glUseProgram(0);
+        }
+
+        TextRendering_PrintString(window, num_str, draw_x, draw_y, font_scale);
+
+        if (textcolor_uniform >= 0)
+        {
+            glUseProgram(textprogram_id);
+            glUniform4f(textcolor_uniform, 0.0f, 0.0f, 0.0f, 1.0f);
+            glUseProgram(0);
+        }
+    }
+
+    glDepthMask(GL_TRUE);
+    glDepthFunc(GL_LESS);
+    glDisable(GL_BLEND);
+    glEnable(GL_CULL_FACE);
 }

@@ -389,6 +389,10 @@ int main(int argc, char* argv[])
         // Finaliza a passada de cena (aplica FXAA ou faz blit do MSAA para o framebuffer 0)
         g_AntiAliasing.EndScenePass();
 
+        // Ícones redondos semitransparentes de lotação/espera nas paradas e no ônibus
+        g_Props.DrawStopPassengerBadges(window, view, projection, active_focus_pos, is_free_cam ? 350.0f : 220.0f);
+        g_Bus.DrawPassengerBadge(window, view, projection, g_Camera.mode == Camera::Bumper);
+
         // Exibe rótulos "#ID" flutuantes acima dos postes próximos quando ativo (F9)
         if (g_ShowPoleIDs)
             g_Lighting.DrawLightPoleIDs(window, view, projection, active_focus_pos, is_free_cam ? 220.0f : 130.0f);

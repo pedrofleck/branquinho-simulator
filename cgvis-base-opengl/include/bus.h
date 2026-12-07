@@ -5,8 +5,11 @@
 #include <glm/vec3.hpp>
 #include <glm/mat4x4.hpp>
 
+#include "collisions.h"
+
 struct ObjModel;    // declaração antecipada no lugar de #include "scene.h"
 struct SceneObject; // declaração antecipada no lugar de #include "scene.h"
+struct GLFWwindow;
 
 // Classe que encapsula o estado e a renderização do ônibus
 class Bus
@@ -62,6 +65,8 @@ public:
     float handbrake_release_rate; // queda ao soltar a tecla (m/s³)
     float gravity;              // aceleração da gravidade (m/s²)
     float terrain_pitch;        // inclinação longitudinal do terreno sob o ônibus (rad, + = frente mais alta)
+    BusStopStatus stop_status;  // estado atual de parada em zona_parada
+    int           passenger_count; // quantidade atual de passageiros dentro do ônibus
 
     // Suspensão
     //   A carroceria é um sistema massa-mola-amortecedor em 3 graus de liberdade
@@ -133,6 +138,17 @@ public:
 
     // Renderiza os vidros translúcidos (com blending); chamar depois de toda a cena opaca
     void DrawGlass(ObjModel& model);
+
+    void SetPassengerCount(int count);
+    int  GetPassengerCount() const { return passenger_count; }
+
+    // Renderiza o ícone redondo flutuante com a lotação atual do ônibus
+    void DrawPassengerBadge(
+        GLFWwindow*      window,
+        const glm::mat4& view,
+        const glm::mat4& projection,
+        bool             is_bumper_cam
+    ) const;
 
 private:
     // Desenha os materiais opacos (translucent = false) ou só os translúcidos (true)
