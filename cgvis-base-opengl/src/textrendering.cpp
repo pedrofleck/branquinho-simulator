@@ -663,3 +663,74 @@ void TextRendering_PrintStringOutlinedCentered(
         glUseProgram(0);
     }
 }
+
+void TextRendering_MeasureString(
+    GLFWwindow*        window,
+    const std::string& str,
+    float              scale,
+    float&             out_width_ndc,
+    float&             out_height_ndc
+)
+{
+    int width = 0, height = 0;
+    glfwGetWindowSize(window, &width, &height);
+    if (width <= 0 || height <= 0)
+    {
+        out_width_ndc  = 0.0f;
+        out_height_ndc = 0.0f;
+        return;
+    }
+
+    const float eff_scale = scale * textscale;
+    const float sx        = eff_scale / static_cast<float>(width);
+
+    float pen_x = 0.0f;
+    for (size_t i = 0; i < str.size(); ++i)
+    {
+        texture_glyph_t* glyph = 0;
+        for (size_t j = 0; j < dejavufont.glyphs_count; ++j)
+        {
+            if (dejavufont.glyphs[j].codepoint == (uint32_t)str[i])
+            {
+                glyph = &dejavufont.glyphs[j];
+                break;
+            }
+        }
+        if (!glyph)
+            continue;
+        pen_x += glyph->kerning[0].kerning;
+        pen_x += glyph->advance_x;
+    }
+
+    out_width_ndc  = pen_x * sx;
+    out_height_ndc = (dejavufont.height / static_cast<float>(height)) * eff_scale;
+}
+
+void TextRendering_PrintStringColored(
+    GLFWwindow*        window,
+    const std::string& str,
+    float              x,
+    float              y,
+    float              scale,
+    float              r,
+    float              g,
+    float              b,
+    float              a
+)
+{
+    if (textcolor_uniform >= 0)
+    {
+        glUseProgram(textprogram_id);
+        glUniform4f(textcolor_uniform, r, g, b, a);
+        glUseProgram(0);
+    }
+
+    TextRendering_PrintString(window, str, x, y, scale);
+
+    if (textcolor_uniform >= 0)
+    {
+        glUseProgram(textprogram_id);
+        glUniform4f(textcolor_uniform, 0.0f, 0.0f, 0.0f, 1.0f);
+        glUseProgram(0);
+    }
+}

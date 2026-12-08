@@ -57,6 +57,9 @@ public:
     float GetRpm()  const { return rpm; }
     int   GetGear() const { return auto_gear; }
     bool  IsMuted() const { return muted; }
+    void  SetMuted(bool m);
+    bool  IsPaused() const { return paused; }
+    void  SetPaused(bool p);
     bool  HasDevice() const { return device_ok; }
 
     // Estado interno (amostras, dispositivo miniaudio e mixer), definido em audio.cpp
@@ -67,6 +70,7 @@ private:
 
     bool        device_ok;
     bool        muted;
+    bool        paused;
     EngineState state;
     float       state_time;     // tempo (s) no estado atual
     float       rpm;            // rotação atual do motor

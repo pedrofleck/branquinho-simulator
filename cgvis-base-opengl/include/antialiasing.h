@@ -28,6 +28,7 @@ public:
     void ReloadShaders();
     void Resize(int width, int height);
     void CycleMode();
+    void SetMode(AAMode mode);
 
     void BeginScenePass() const;
     void RebindSceneFbo() const;

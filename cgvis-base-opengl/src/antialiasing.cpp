@@ -99,6 +99,20 @@ void AntiAliasing::CycleMode()
     fflush(stdout);
 }
 
+void AntiAliasing::SetMode(AAMode mode)
+{
+    if (m_Mode == mode)
+        return;
+
+    m_Mode = mode;
+
+    if (m_Initialized)
+        RebuildFramebuffers();
+
+    printf("Anti-Aliasing: %s\n", GetModeLabel());
+    fflush(stdout);
+}
+
 const char* AntiAliasing::GetModeLabel() const
 {
     switch (m_Mode)

@@ -386,3 +386,18 @@ PROMPT: O pivô das portas está no lugar errado. Atualmente está na ponta da A
 # Build multithreaded mantendo MinGW Makefiles
 
 PROMPT: Mude isso para a build continuar da mesma forma que antes, mas multithreaded, de forma que não quebre para outras pessoas fazendo a build, além disso, tem que funcionar apertando o play no VSCode
+
+
+---
+
+# Menu inicial, menu em jogo com blur, configuracoes e modo debug
+
+PROMPT: Vamos implementar um menu em jogo e inicial! O fundo do inicial, por hora, será a imagem placeholder, já o menu de em jogo será sobreposto ao jogo, que terá um leve blur por baixo. Faça um menu simples, mas bonito. Em ambos terá "Jogar (ou continuar, qunado in-game), configurações e "Voltar para a Área de Trabalho". Dentro das configurações, terá como escolher resolução (somente placeholder, ainda não funcional), reflexos (ativados ou desativados), sombras (placeholder, com alto, baixo e desligado, sendo desligado o atual), anti-aliasing (desligado, FXAA - padrão, MSAA 2, 4 e 8x) e ativar o modo debug (com esse ativo, vão funcionar as teclas F de câmera livre, editores de props e terreno, mostrar nome dos props e tudo que for relacionado a debug). Pode incluir algo que eu possa ter esquecido também
+
+
+---
+
+# Refinamento visual do menu, distancia de visao unificada, debug padrao e loading continuo
+
+PROMPT: O menu tá "muito IA", deixe-o um pouco mais simples e bonito
+A distância de árvores não é só de árvores, né? Inclui postes e prédios, se não incluir, inclua. E não tá aparecendo a opção "todas" também. O modo debug, por hora, tem que estar ativado por padrão. Demorou, também, para aprecer o menu inicial, faça a tela de carregamento ficar até o menu estar completamente carregado

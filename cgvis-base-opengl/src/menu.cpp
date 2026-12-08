@@ -1,0 +1,1160 @@
+// ============================================================================
+// menu.cpp - Implementação do Menu Inicial, Menu em Jogo (Pause) e Configurações
+// ============================================================================
+
+#include "menu.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <string>
+
+#include <GLFW/glfw3.h>
+#include <stb_image.h>
+
+#include "antialiasing.h"
+#include "audio.h"
+#include "mirrors.h"
+#include "scene.h"
+#include "water.h"
+
+MenuSystem g_Menu;
+
+// Símbolos definidos em main.cpp e textrendering.cpp
+extern bool g_VsyncEnabled;
+extern bool g_IsFullscreen;
+extern bool g_DebugMode;
+
+void ToggleFullscreen(GLFWwindow* window);
+void ApplyDebugMode(bool enabled);
+
+void TextRendering_MeasureString(GLFWwindow* window, const std::string& str, float scale, float& out_width_ndc, float& out_height_ndc);
+void TextRendering_PrintStringColored(GLFWwindow* window, const std::string& str, float x, float y, float scale, float r, float g, float b, float a);
+
+namespace
+{
+
+const GLuint kMenuTextureUnit = 29; // Livre (cena 0..8, AA 14, mat 15, splash 30, texto 31)
+
+const char* const kResolutions[] = {
+    "1920 x 1080",
+    "1600 x 900",
+    "1280 x 720",
+    "2560 x 1440"
+};
+const int kNumResolutions = 4;
+
+const char* const kShadowLabels[] = {
+    "Desligado",
+    "Baixo",
+    "Alto"
+};
+const int kNumShadows = 3;
+
+enum SettingsRow
+{
+    SET_RESOLUTION = 0,
+    SET_FULLSCREEN,
+    SET_VSYNC,
+    SET_AA,
+    SET_REFLECTIONS,
+    SET_SHADOWS,
+    SET_TREES,
+    SET_AUDIO,
+    SET_DEBUG,
+    SET_BACK,
+    SET_COUNT
+};
+
+const GLchar* const kQuadVertexShader =
+    "#version 330 core\n"
+    "layout (location = 0) in vec4 aPosUV;\n"
+    "out vec2 vUV;\n"
+    "void main()\n"
+    "{\n"
+    "    gl_Position = vec4(aPosUV.xy, 0.0, 1.0);\n"
+    "    vUV = aPosUV.zw;\n"
+    "}\n";
+
+const GLchar* const kPanelFragmentShader =
+    "#version 330 core\n"
+    "in vec2 vUV;\n"
+    "uniform vec2  uRectSize;\n"
+    "uniform float uRadius;\n"
+    "uniform vec4  uFillColor;\n"
+    "uniform vec4  uBorderColor;\n"
+    "uniform float uBorderWidth;\n"
+    "uniform float uAlpha;\n"
+    "out vec4 fragColor;\n"
+    "void main()\n"
+    "{\n"
+    "    vec2 halfSize = 0.5 * uRectSize;\n"
+    "    vec2 p = (vUV - 0.5) * uRectSize;\n"
+    "    float r = min(uRadius, min(halfSize.x, halfSize.y));\n"
+    "    vec2 q = abs(p) - (halfSize - vec2(r));\n"
+    "    float dist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;\n"
+    "    float aa = max(fwidth(dist), 1.0);\n"
+    "    float outerAlpha = 1.0 - smoothstep(-aa * 0.5, aa * 0.5, dist);\n"
+    "    if (outerAlpha <= 0.001)\n"
+    "        discard;\n"
+    "    float innerMask = (uBorderWidth > 0.0)\n"
+    "        ? smoothstep(-uBorderWidth - aa * 0.5, -uBorderWidth + aa * 0.5, dist)\n"
+    "        : 0.0;\n"
+    "    vec4 col = mix(uFillColor, uBorderColor, innerMask);\n"
+    "    fragColor = vec4(col.rgb, col.a * outerAlpha * uAlpha);\n"
+    "}\n";
+
+const GLchar* const kTexFragmentShader =
+    "#version 330 core\n"
+    "in vec2 vUV;\n"
+    "uniform sampler2D uTex;\n"
+    "uniform vec4  uTint;\n"
+    "uniform float uVignette;\n"
+    "uniform float uLeftGradient;\n"
+    "uniform float uAlpha;\n"
+    "out vec4 fragColor;\n"
+    "void main()\n"
+    "{\n"
+    "    vec4 texCol = texture(uTex, vUV);\n"
+    "    vec2 d = vUV - vec2(0.5);\n"
+    "    float vig = 1.0 - uVignette * dot(d, d) * 1.6;\n"
+    "    vig = clamp(vig, 0.25, 1.0);\n"
+    "    float leftDark = 1.0 - uLeftGradient * smoothstep(0.68, 0.0, vUV.x);\n"
+    "    fragColor = vec4(texCol.rgb * uTint.rgb * vig * leftDark, texCol.a * uTint.a * uAlpha);\n"
+    "}\n";
+
+const GLchar* const kBlurFragmentShader =
+    "#version 330 core\n"
+    "in vec2 vUV;\n"
+    "uniform sampler2D uTex;\n"
+    "uniform vec2 uDir;\n"
+    "out vec4 fragColor;\n"
+    "void main()\n"
+    "{\n"
+    "    vec3 sum = texture(uTex, vUV).rgb * 0.227027;\n"
+    "    sum += texture(uTex, vUV + uDir * 1.384615).rgb * 0.316216;\n"
+    "    sum += texture(uTex, vUV - uDir * 1.384615).rgb * 0.316216;\n"
+    "    sum += texture(uTex, vUV + uDir * 3.230769).rgb * 0.070270;\n"
+    "    sum += texture(uTex, vUV - uDir * 3.230769).rgb * 0.070270;\n"
+    "    fragColor = vec4(sum, 1.0);\n"
+    "}\n";
+
+GLuint CompileMenuShader(GLenum type, const GLchar* src)
+{
+    GLuint id = glCreateShader(type);
+    glShaderSource(id, 1, &src, NULL);
+    glCompileShader(id);
+
+    GLint ok = GL_FALSE;
+    glGetShaderiv(id, GL_COMPILE_STATUS, &ok);
+    if (!ok)
+    {
+        GLint len = 0;
+        glGetShaderiv(id, GL_INFO_LOG_LENGTH, &len);
+        std::string log(static_cast<size_t>(std::max(1, len)), '\0');
+        glGetShaderInfoLog(id, len, &len, &log[0]);
+        fprintf(stderr, "Menu shader error:\n%s\n", log.c_str());
+        glDeleteShader(id);
+        return 0;
+    }
+    return id;
+}
+
+GLuint LoadMenuBackgroundTexture(const char* primaryPath, const char* fallbackPath)
+{
+    stbi_set_flip_vertically_on_load(true);
+    int w = 0, h = 0, ch = 0;
+    unsigned char* data = stbi_load(primaryPath, &w, &h, &ch, 4);
+    if (!data && fallbackPath)
+    {
+        stbi_set_flip_vertically_on_load(true);
+        data = stbi_load(fallbackPath, &w, &h, &ch, 4);
+    }
+    if (!data || w <= 0 || h <= 0)
+    {
+        if (data) stbi_image_free(data);
+        fprintf(stderr, "WARNING: Menu background texture not found (%s).\n", primaryPath);
+        return 0;
+    }
+
+    GLuint tex = 0;
+    glGenTextures(1, &tex);
+    glActiveTexture(GL_TEXTURE0 + kMenuTextureUnit);
+    glBindSampler(kMenuTextureUnit, 0);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
+    GLint prevAlign = 4;
+    glGetIntegerv(GL_UNPACK_ALIGNMENT, &prevAlign);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, prevAlign);
+
+    stbi_image_free(data);
+    return tex;
+}
+
+inline void LogicalToNdcRect(
+    float cx, float cy, float lw, float lh,
+    int fbW, int fbH, float uiScale,
+    float& x0, float& y0, float& x1, float& y1,
+    float& pxW, float& pxH
+)
+{
+    pxW = lw * uiScale;
+    pxH = lh * uiScale;
+    x0 = (2.0f * (cx - lw * 0.5f) * uiScale) / static_cast<float>(fbW);
+    x1 = (2.0f * (cx + lw * 0.5f) * uiScale) / static_cast<float>(fbW);
+    y0 = (2.0f * (cy - lh * 0.5f) * uiScale) / static_cast<float>(fbH);
+    y1 = (2.0f * (cy + lh * 0.5f) * uiScale) / static_cast<float>(fbH);
+}
+
+void UploadQuad(GLuint vbo, float x0, float y0, float x1, float y1, float u0 = 0.0f, float v0 = 0.0f, float u1 = 1.0f, float v1 = 1.0f)
+{
+    const float verts[24] = {
+        x0, y0, u0, v0,
+        x1, y0, u1, v0,
+        x1, y1, u1, v1,
+
+        x0, y0, u0, v0,
+        x1, y1, u1, v1,
+        x0, y1, u0, v1
+    };
+    glBindBuffer(GL_ARRAY_BUFFER, vbo);
+    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(verts), verts);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+}
+
+void DrawRoundedRect(
+    GLuint program, GLuint vao, GLuint vbo,
+    GLint rectSizeLoc, GLint radiusLoc, GLint fillLoc, GLint borderLoc, GLint borderWidthLoc, GLint alphaLoc,
+    float x0, float y0, float x1, float y1, float pxW, float pxH,
+    float radiusPx, float borderWidthPx,
+    float r, float g, float b, float a,
+    float br, float bg, float bb, float ba,
+    float masterAlpha
+)
+{
+    UploadQuad(vbo, x0, y0, x1, y1);
+    glUseProgram(program);
+    glUniform2f(rectSizeLoc, pxW, pxH);
+    glUniform1f(radiusLoc, radiusPx);
+    glUniform4f(fillLoc, r, g, b, a);
+    glUniform4f(borderLoc, br, bg, bb, ba);
+    glUniform1f(borderWidthLoc, borderWidthPx);
+    glUniform1f(alphaLoc, masterAlpha);
+
+    glBindVertexArray(vao);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+    glBindVertexArray(0);
+    glUseProgram(0);
+}
+
+void DrawCenteredText(GLFWwindow* window, const std::string& text, float ndcCx, float ndcCy, float scale, float r, float g, float b, float a)
+{
+    float w = 0.0f, h = 0.0f;
+    TextRendering_MeasureString(window, text, scale, w, h);
+    const float drawX = ndcCx - 0.5f * w;
+    const float drawY = ndcCy - 0.30f * h;
+    TextRendering_PrintStringColored(window, text, drawX, drawY, scale, r, g, b, a);
+}
+
+void DrawLeftText(GLFWwindow* window, const std::string& text, float ndcLeftX, float ndcCy, float scale, float r, float g, float b, float a)
+{
+    float w = 0.0f, h = 0.0f;
+    TextRendering_MeasureString(window, text, scale, w, h);
+    const float drawY = ndcCy - 0.30f * h;
+    TextRendering_PrintStringColored(window, text, ndcLeftX, drawY, scale, r, g, b, a);
+}
+
+void DrawRightText(GLFWwindow* window, const std::string& text, float ndcRightX, float ndcCy, float scale, float r, float g, float b, float a)
+{
+    float w = 0.0f, h = 0.0f;
+    TextRendering_MeasureString(window, text, scale, w, h);
+    const float drawX = ndcRightX - w;
+    const float drawY = ndcCy - 0.30f * h;
+    TextRendering_PrintStringColored(window, text, drawX, drawY, scale, r, g, b, a);
+}
+
+} // namespace
+
+MenuSystem::MenuSystem()
+    : m_Screen(MenuScreen::MainMenu)
+    , m_ReturnScreen(MenuScreen::MainMenu)
+    , m_Initialized(false)
+    , m_FbW(1280)
+    , m_FbH(720)
+    , m_BlurW(640)
+    , m_BlurH(360)
+    , m_SelectedIndex(0)
+    , m_OpenAlpha(0.0f)
+    , m_ResolutionIndex(0)
+    , m_ReflectionsEnabled(true)
+    , m_ShadowQuality(0)
+    , m_PanelProgram(0)
+    , m_TexProgram(0)
+    , m_BlurProgram(0)
+    , m_VAO(0)
+    , m_VBO(0)
+    , m_BgTexture(0)
+    , m_PanelRectSizeLoc(-1)
+    , m_PanelRadiusLoc(-1)
+    , m_PanelFillLoc(-1)
+    , m_PanelBorderLoc(-1)
+    , m_PanelBorderWidthLoc(-1)
+    , m_PanelAlphaLoc(-1)
+    , m_TexSamplerLoc(-1)
+    , m_TexTintLoc(-1)
+    , m_TexVignetteLoc(-1)
+    , m_TexLeftGradLoc(-1)
+    , m_TexAlphaLoc(-1)
+    , m_BlurTexLoc(-1)
+    , m_BlurDirLoc(-1)
+    , m_ItemCount(0)
+{
+    m_BlurFbo[0] = m_BlurFbo[1] = 0;
+    m_BlurTex[0] = m_BlurTex[1] = 0;
+    for (int i = 0; i < kMaxItems; ++i)
+    {
+        m_HoverAnim[i] = 0.0f;
+        m_HitRects[i]  = ItemHitRect{ 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, false };
+    }
+}
+
+MenuSystem::~MenuSystem()
+{
+    Destroy();
+}
+
+void MenuSystem::Init(int fbW, int fbH)
+{
+    if (m_Initialized)
+        return;
+
+    m_FbW = std::max(1, fbW);
+    m_FbH = std::max(1, fbH);
+
+    GLuint vs = CompileMenuShader(GL_VERTEX_SHADER, kQuadVertexShader);
+    GLuint fsPanel = CompileMenuShader(GL_FRAGMENT_SHADER, kPanelFragmentShader);
+    GLuint fsTex   = CompileMenuShader(GL_FRAGMENT_SHADER, kTexFragmentShader);
+    GLuint fsBlur  = CompileMenuShader(GL_FRAGMENT_SHADER, kBlurFragmentShader);
+
+    if (vs && fsPanel)
+    {
+        // CreateGpuProgram deleta os shader IDs recebidos, então compilamos um VS por programa
+        GLuint vs1 = CompileMenuShader(GL_VERTEX_SHADER, kQuadVertexShader);
+        m_PanelProgram = CreateGpuProgram(vs1, fsPanel);
+        m_PanelRectSizeLoc    = glGetUniformLocation(m_PanelProgram, "uRectSize");
+        m_PanelRadiusLoc      = glGetUniformLocation(m_PanelProgram, "uRadius");
+        m_PanelFillLoc        = glGetUniformLocation(m_PanelProgram, "uFillColor");
+        m_PanelBorderLoc      = glGetUniformLocation(m_PanelProgram, "uBorderColor");
+        m_PanelBorderWidthLoc = glGetUniformLocation(m_PanelProgram, "uBorderWidth");
+        m_PanelAlphaLoc       = glGetUniformLocation(m_PanelProgram, "uAlpha");
+    }
+    if (vs && fsTex)
+    {
+        GLuint vs2 = CompileMenuShader(GL_VERTEX_SHADER, kQuadVertexShader);
+        m_TexProgram = CreateGpuProgram(vs2, fsTex);
+        m_TexSamplerLoc  = glGetUniformLocation(m_TexProgram, "uTex");
+        m_TexTintLoc     = glGetUniformLocation(m_TexProgram, "uTint");
+        m_TexVignetteLoc = glGetUniformLocation(m_TexProgram, "uVignette");
+        m_TexLeftGradLoc = glGetUniformLocation(m_TexProgram, "uLeftGradient");
+        m_TexAlphaLoc    = glGetUniformLocation(m_TexProgram, "uAlpha");
+    }
+    if (vs && fsBlur)
+    {
+        m_BlurProgram = CreateGpuProgram(vs, fsBlur);
+        m_BlurTexLoc  = glGetUniformLocation(m_BlurProgram, "uTex");
+        m_BlurDirLoc  = glGetUniformLocation(m_BlurProgram, "uDir");
+    }
+    else if (vs)
+    {
+        glDeleteShader(vs);
+    }
+
+    glGenVertexArrays(1, &m_VAO);
+    glGenBuffers(1, &m_VBO);
+    glBindVertexArray(m_VAO);
+    glBindBuffer(GL_ARRAY_BUFFER, m_VBO);
+    glBufferData(GL_ARRAY_BUFFER, 24 * sizeof(float), NULL, GL_DYNAMIC_DRAW);
+    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)0);
+    glEnableVertexAttribArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindVertexArray(0);
+
+    m_BgTexture = LoadMenuBackgroundTexture(
+        "../../../data/splash/splash_loading.png",
+        "data/splash/splash_loading.png"
+    );
+
+    CreateBlurFramebuffers(m_FbW, m_FbH);
+
+    // Sincroniza estado inicial de reflexos com os módulos da engine
+    g_Mirrors.SetEnabled(m_ReflectionsEnabled);
+    g_Water.config.enable_planar_reflection = m_ReflectionsEnabled;
+
+    m_Screen        = MenuScreen::MainMenu;
+    m_ReturnScreen  = MenuScreen::MainMenu;
+    m_SelectedIndex = 0;
+    m_OpenAlpha     = 0.0f;
+    m_Initialized   = true;
+}
+
+void MenuSystem::CreateBlurFramebuffers(int fbW, int fbH)
+{
+    DestroyBlurFramebuffers();
+
+    m_BlurW = std::max(64, fbW / 2);
+    m_BlurH = std::max(64, fbH / 2);
+
+    glGenFramebuffers(2, m_BlurFbo);
+    glGenTextures(2, m_BlurTex);
+
+    for (int i = 0; i < 2; ++i)
+    {
+        glActiveTexture(GL_TEXTURE0 + kMenuTextureUnit);
+        glBindSampler(kMenuTextureUnit, 0);
+        glBindTexture(GL_TEXTURE_2D, m_BlurTex[i]);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, m_BlurW, m_BlurH, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+        glBindFramebuffer(GL_FRAMEBUFFER, m_BlurFbo[i]);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_BlurTex[i], 0);
+    }
+
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+void MenuSystem::DestroyBlurFramebuffers()
+{
+    if (m_BlurFbo[0] != 0 || m_BlurFbo[1] != 0)
+    {
+        glDeleteFramebuffers(2, m_BlurFbo);
+        m_BlurFbo[0] = m_BlurFbo[1] = 0;
+    }
+    if (m_BlurTex[0] != 0 || m_BlurTex[1] != 0)
+    {
+        glDeleteTextures(2, m_BlurTex);
+        m_BlurTex[0] = m_BlurTex[1] = 0;
+    }
+}
+
+void MenuSystem::Resize(int fbW, int fbH)
+{
+    if (fbW <= 0 || fbH <= 0)
+        return;
+
+    m_FbW = fbW;
+    m_FbH = fbH;
+
+    if (m_Initialized)
+        CreateBlurFramebuffers(fbW, fbH);
+}
+
+void MenuSystem::Destroy()
+{
+    DestroyBlurFramebuffers();
+
+    if (m_BgTexture != 0)
+    {
+        glDeleteTextures(1, &m_BgTexture);
+        m_BgTexture = 0;
+    }
+    if (m_VBO != 0)
+    {
+        glDeleteBuffers(1, &m_VBO);
+        m_VBO = 0;
+    }
+    if (m_VAO != 0)
+    {
+        glDeleteVertexArrays(1, &m_VAO);
+        m_VAO = 0;
+    }
+    if (m_PanelProgram != 0)
+    {
+        glDeleteProgram(m_PanelProgram);
+        m_PanelProgram = 0;
+    }
+    if (m_TexProgram != 0)
+    {
+        glDeleteProgram(m_TexProgram);
+        m_TexProgram = 0;
+    }
+    if (m_BlurProgram != 0)
+    {
+        glDeleteProgram(m_BlurProgram);
+        m_BlurProgram = 0;
+    }
+
+    m_Initialized = false;
+}
+
+void MenuSystem::OpenMainMenu()
+{
+    m_Screen        = MenuScreen::MainMenu;
+    m_ReturnScreen  = MenuScreen::MainMenu;
+    m_SelectedIndex = 0;
+    m_OpenAlpha     = 0.0f;
+}
+
+void MenuSystem::OpenPauseMenu()
+{
+    m_Screen        = MenuScreen::InGamePause;
+    m_ReturnScreen  = MenuScreen::InGamePause;
+    m_SelectedIndex = 0;
+    m_OpenAlpha     = 0.0f;
+    for (int i = 0; i < kMaxItems; ++i)
+        m_HoverAnim[i] = 0.0f;
+}
+
+void MenuSystem::CloseMenu()
+{
+    m_Screen = MenuScreen::None;
+}
+
+void MenuSystem::Update(double deltaT)
+{
+    const float dt = std::min(0.1f, std::max(0.0f, static_cast<float>(deltaT)));
+
+    if (!IsOpen())
+    {
+        m_OpenAlpha = 0.0f;
+        return;
+    }
+
+    m_OpenAlpha = std::min(1.0f, m_OpenAlpha + dt * 6.5f);
+
+    const float rate = 12.0f;
+    const float k    = 1.0f - std::exp(-rate * dt);
+    for (int i = 0; i < kMaxItems; ++i)
+    {
+        const float target = (i == m_SelectedIndex) ? 1.0f : 0.0f;
+        m_HoverAnim[i] += (target - m_HoverAnim[i]) * k;
+    }
+}
+
+void MenuSystem::CaptureAndBlurBackground(int fbW, int fbH)
+{
+    if (!m_Initialized || m_BlurProgram == 0 || m_BlurFbo[0] == 0 || m_BlurFbo[1] == 0)
+        return;
+    if (fbW <= 0 || fbH <= 0)
+        return;
+
+    if (fbW != m_FbW || fbH != m_FbH)
+        Resize(fbW, fbH);
+
+    // Copia o framebuffer principal para m_BlurFbo[0] em meia resolução
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_BlurFbo[0]);
+    glBlitFramebuffer(0, 0, fbW, fbH, 0, 0, m_BlurW, m_BlurH, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_BLEND);
+    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+
+    UploadQuad(m_VBO, -1.0f, -1.0f, 1.0f, 1.0f);
+
+    glUseProgram(m_BlurProgram);
+    glUniform1i(m_BlurTexLoc, static_cast<GLint>(kMenuTextureUnit));
+    glBindVertexArray(m_VAO);
+    glViewport(0, 0, m_BlurW, m_BlurH);
+
+    const float invW = 1.0f / static_cast<float>(m_BlurW);
+    const float invH = 1.0f / static_cast<float>(m_BlurH);
+
+    // 2 passadas separáveis (H + V) para um desfoque suave e limpo
+    for (int pass = 0; pass < 2; ++pass)
+    {
+        // Horizontal: BlurTex[0] -> BlurFbo[1]
+        glBindFramebuffer(GL_FRAMEBUFFER, m_BlurFbo[1]);
+        glActiveTexture(GL_TEXTURE0 + kMenuTextureUnit);
+        glBindSampler(kMenuTextureUnit, 0);
+        glBindTexture(GL_TEXTURE_2D, m_BlurTex[0]);
+        glUniform2f(m_BlurDirLoc, invW, 0.0f);
+        glDrawArrays(GL_TRIANGLES, 0, 6);
+
+        // Vertical: BlurTex[1] -> BlurFbo[0]
+        glBindFramebuffer(GL_FRAMEBUFFER, m_BlurFbo[0]);
+        glBindTexture(GL_TEXTURE_2D, m_BlurTex[1]);
+        glUniform2f(m_BlurDirLoc, 0.0f, invH);
+        glDrawArrays(GL_TRIANGLES, 0, 6);
+    }
+
+    glBindVertexArray(0);
+    glUseProgram(0);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, fbW, fbH);
+}
+
+void MenuSystem::ComputeLayout(int fbW, int fbH)
+{
+    for (int i = 0; i < kMaxItems; ++i)
+        m_HitRects[i].valid = false;
+
+    const float uiScale = std::min(static_cast<float>(fbW) / 1280.0f,
+                                   static_cast<float>(fbH) / 720.0f);
+
+    if (m_Screen == MenuScreen::MainMenu || m_Screen == MenuScreen::InGamePause)
+    {
+        m_ItemCount = 3;
+        const float itemW   = 420.0f;
+        const float itemH   = 46.0f;
+        const float gap     = 10.0f;
+        const float startCy = -10.0f;
+        const float cx      = -310.0f; // Alinhado à esquerda (-520 .. -100)
+
+        for (int i = 0; i < 3; ++i)
+        {
+            const float cy = startCy - i * (itemH + gap);
+            float x0, y0, x1, y1, pxW, pxH;
+            LogicalToNdcRect(cx, cy, itemW, itemH, fbW, fbH, uiScale, x0, y0, x1, y1, pxW, pxH);
+            m_HitRects[i] = ItemHitRect{ x0, y0, x1, y1, x0, x1, true };
+        }
+    }
+    else if (m_Screen == MenuScreen::Settings)
+    {
+        m_ItemCount = SET_COUNT;
+        const float rowW    = 600.0f;
+        const float rowH    = 36.0f;
+        const float gap     = 6.0f;
+        const float startCy = 166.0f;
+
+        for (int i = 0; i < 9; ++i)
+        {
+            const float cy = startCy - i * (rowH + gap);
+            float x0, y0, x1, y1, pxW, pxH;
+            LogicalToNdcRect(0.0f, cy, rowW, rowH, fbW, fbH, uiScale, x0, y0, x1, y1, pxW, pxH);
+            const float valMid = x0 + 0.72f * (x1 - x0);
+            m_HitRects[i] = ItemHitRect{ x0, y0, x1, y1, valMid, x1, true };
+        }
+
+        // Botão Voltar na base
+        float bx0, by0, bx1, by1, bpxW, bpxH;
+        LogicalToNdcRect(0.0f, -242.0f, 220.0f, 44.0f, fbW, fbH, uiScale, bx0, by0, bx1, by1, bpxW, bpxH);
+        m_HitRects[SET_BACK] = ItemHitRect{ bx0, by0, bx1, by1, bx0, bx1, true };
+    }
+    else
+    {
+        m_ItemCount = 0;
+    }
+}
+
+void MenuSystem::Render(GLFWwindow* window)
+{
+    if (!m_Initialized || !IsOpen())
+        return;
+
+    int fbW = 0, fbH = 0;
+    glfwGetFramebufferSize(window, &fbW, &fbH);
+    if (fbW <= 0 || fbH <= 0)
+        return;
+
+    ComputeLayout(fbW, fbH);
+
+    const float uiScale = std::min(static_cast<float>(fbW) / 1280.0f,
+                                   static_cast<float>(fbH) / 720.0f);
+
+    glViewport(0, 0, fbW, fbH);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    // 1. Fundo: imagem placeholder (fluxo MainMenu) ou cena borrada (fluxo Pause)
+    if (IsMainMenuFlow())
+    {
+        glClearColor(0.04f, 0.06f, 0.11f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+
+        if (m_BgTexture != 0 && m_TexProgram != 0)
+        {
+            // Cover mantendo proporção (assume imagem 16:9 como splash_loading.png)
+            const float imgAspect = 16.0f / 9.0f;
+            const float fbAspect  = static_cast<float>(fbW) / static_cast<float>(fbH);
+            float quadW = 2.0f;
+            float quadH = 2.0f;
+            if (fbAspect > imgAspect)
+                quadH = 2.0f * (fbAspect / imgAspect);
+            else
+                quadW = 2.0f * (imgAspect / fbAspect);
+
+            UploadQuad(m_VBO, -quadW * 0.5f, -quadH * 0.5f, quadW * 0.5f, quadH * 0.5f);
+
+            glUseProgram(m_TexProgram);
+            glActiveTexture(GL_TEXTURE0 + kMenuTextureUnit);
+            glBindSampler(kMenuTextureUnit, 0);
+            glBindTexture(GL_TEXTURE_2D, m_BgTexture);
+            glUniform1i(m_TexSamplerLoc, static_cast<GLint>(kMenuTextureUnit));
+            glUniform4f(m_TexTintLoc, 0.88f, 0.90f, 0.94f, 1.0f);
+            glUniform1f(m_TexVignetteLoc, 0.35f);
+            glUniform1f(m_TexLeftGradLoc, m_Screen == MenuScreen::Settings ? 0.45f : 0.72f);
+            glUniform1f(m_TexAlphaLoc, 1.0f);
+
+            glBindVertexArray(m_VAO);
+            glDrawArrays(GL_TRIANGLES, 0, 6);
+            glBindVertexArray(0);
+            glUseProgram(0);
+        }
+    }
+    else if (IsPauseFlow())
+    {
+        if (m_BlurTex[0] != 0 && m_TexProgram != 0)
+        {
+            UploadQuad(m_VBO, -1.0f, -1.0f, 1.0f, 1.0f);
+            glUseProgram(m_TexProgram);
+            glActiveTexture(GL_TEXTURE0 + kMenuTextureUnit);
+            glBindSampler(kMenuTextureUnit, 0);
+            glBindTexture(GL_TEXTURE_2D, m_BlurTex[0]);
+            glUniform1i(m_TexSamplerLoc, static_cast<GLint>(kMenuTextureUnit));
+            glUniform4f(m_TexTintLoc, 0.68f, 0.68f, 0.70f, 1.0f);
+            glUniform1f(m_TexVignetteLoc, 0.45f);
+            glUniform1f(m_TexLeftGradLoc, m_Screen == MenuScreen::Settings ? 0.25f : 0.55f);
+            glUniform1f(m_TexAlphaLoc, 1.0f);
+
+            glBindVertexArray(m_VAO);
+            glDrawArrays(GL_TRIANGLES, 0, 6);
+            glBindVertexArray(0);
+            glUseProgram(0);
+        }
+    }
+
+    const float alpha = m_OpenAlpha;
+
+    // 2. Elementos da tela ativa
+    if (m_Screen == MenuScreen::MainMenu || m_Screen == MenuScreen::InGamePause)
+    {
+        const bool isMain = (m_Screen == MenuScreen::MainMenu);
+        const float leftNdc = (2.0f * -520.0f * uiScale) / static_cast<float>(fbW);
+
+        // Título limpo alinhado à esquerda
+        const float titleY    = (2.0f * 116.0f * uiScale) / static_cast<float>(fbH);
+        const float subtitleY = (2.0f * 72.0f * uiScale) / static_cast<float>(fbH);
+        DrawLeftText(window, isMain ? "BRANQUINHO" : "PAUSADO", leftNdc, titleY, 1.65f * uiScale, 0.97f, 0.97f, 0.98f, alpha);
+        DrawLeftText(window, isMain ? "Simulador  -  Rota do Vale (UFRGS)" : "Branquinho Simulator", leftNdc, subtitleY, 0.84f * uiScale, 0.70f, 0.73f, 0.78f, alpha);
+
+        // Linha divisória fina
+        float dx0, dy0, dx1, dy1, dpxW, dpxH;
+        LogicalToNdcRect(-310.0f, 40.0f, 420.0f, 1.0f, fbW, fbH, uiScale, dx0, dy0, dx1, dy1, dpxW, dpxH);
+        DrawRoundedRect(
+            m_PanelProgram, m_VAO, m_VBO,
+            m_PanelRectSizeLoc, m_PanelRadiusLoc, m_PanelFillLoc, m_PanelBorderLoc, m_PanelBorderWidthLoc, m_PanelAlphaLoc,
+            dx0, dy0, dx1, dy1, dpxW, dpxH,
+            0.5f, 0.0f,
+            1.0f, 1.0f, 1.0f, 0.22f,
+            0.0f, 0.0f, 0.0f, 0.0f,
+            alpha
+        );
+
+        const char* labels[3] = {
+            isMain ? "Jogar" : "Continuar",
+            "Configuracoes",
+            "Voltar para a Area de Trabalho"
+        };
+
+        for (int i = 0; i < 3; ++i)
+        {
+            const float h = m_HoverAnim[i];
+            const ItemHitRect& r = m_HitRects[i];
+            const float pxW = 420.0f * uiScale;
+            const float pxH = 46.0f * uiScale;
+            const float cyLogical = -10.0f - i * (46.0f + 10.0f);
+
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+            if (h > 0.01f)
+            {
+                DrawRoundedRect(
+                    m_PanelProgram, m_VAO, m_VBO,
+                    m_PanelRectSizeLoc, m_PanelRadiusLoc, m_PanelFillLoc, m_PanelBorderLoc, m_PanelBorderWidthLoc, m_PanelAlphaLoc,
+                    r.x0, r.y0, r.x1, r.y1, pxW, pxH,
+                    6.0f * uiScale, 0.0f,
+                    1.0f, 1.0f, 1.0f, 0.09f * h,
+                    0.0f, 0.0f, 0.0f, 0.0f,
+                    alpha
+                );
+
+                float bx0, by0, bx1, by1, bpxW, bpxH;
+                LogicalToNdcRect(-514.0f, cyLogical, 3.0f, 22.0f * (0.35f + 0.65f * h), fbW, fbH, uiScale, bx0, by0, bx1, by1, bpxW, bpxH);
+                DrawRoundedRect(
+                    m_PanelProgram, m_VAO, m_VBO,
+                    m_PanelRectSizeLoc, m_PanelRadiusLoc, m_PanelFillLoc, m_PanelBorderLoc, m_PanelBorderWidthLoc, m_PanelAlphaLoc,
+                    bx0, by0, bx1, by1, bpxW, bpxH,
+                    1.5f * uiScale, 0.0f,
+                    1.0f, 1.0f, 1.0f, 0.92f * h,
+                    0.0f, 0.0f, 0.0f, 0.0f,
+                    alpha
+                );
+            }
+
+            const float textOffsetNdc = (2.0f * (12.0f + 10.0f * h) * uiScale) / static_cast<float>(fbW);
+            const float bright = 0.72f + 0.28f * h;
+            DrawLeftText(
+                window, labels[i],
+                leftNdc + textOffsetNdc, 0.5f * (r.y0 + r.y1),
+                1.02f * uiScale,
+                bright, bright, bright, alpha
+            );
+        }
+
+        const float hintY = (2.0f * -290.0f * uiScale) / static_cast<float>(fbH);
+        DrawLeftText(
+            window,
+            isMain ? "Enter: confirmar" : "ESC: voltar ao jogo",
+            leftNdc, hintY, 0.68f * uiScale, 0.55f, 0.58f, 0.62f, alpha * 0.85f
+        );
+    }
+    else if (m_Screen == MenuScreen::Settings)
+    {
+        // Painel neutro grafite translúcido
+        float cx0, cy0, cx1, cy1, cpxW, cpxH;
+        LogicalToNdcRect(0.0f, -6.0f, 680.0f, 566.0f, fbW, fbH, uiScale, cx0, cy0, cx1, cy1, cpxW, cpxH);
+        DrawRoundedRect(
+            m_PanelProgram, m_VAO, m_VBO,
+            m_PanelRectSizeLoc, m_PanelRadiusLoc, m_PanelFillLoc, m_PanelBorderLoc, m_PanelBorderWidthLoc, m_PanelAlphaLoc,
+            cx0, cy0, cx1, cy1, cpxW, cpxH,
+            10.0f * uiScale, 1.0f * uiScale,
+            0.050f, 0.055f, 0.065f, 0.82f,
+            1.0f, 1.0f, 1.0f, 0.14f,
+            alpha
+        );
+
+        const float titleY = (2.0f * 234.0f * uiScale) / static_cast<float>(fbH);
+        DrawCenteredText(window, "CONFIGURACOES", 0.0f, titleY, 1.18f * uiScale, 0.96f, 0.96f, 0.97f, alpha);
+
+        // Divisória
+        float dx0, dy0, dx1, dy1, dpxW, dpxH;
+        LogicalToNdcRect(0.0f, 204.0f, 600.0f, 1.0f, fbW, fbH, uiScale, dx0, dy0, dx1, dy1, dpxW, dpxH);
+        DrawRoundedRect(
+            m_PanelProgram, m_VAO, m_VBO,
+            m_PanelRectSizeLoc, m_PanelRadiusLoc, m_PanelFillLoc, m_PanelBorderLoc, m_PanelBorderWidthLoc, m_PanelAlphaLoc,
+            dx0, dy0, dx1, dy1, dpxW, dpxH,
+            0.5f, 0.0f,
+            1.0f, 1.0f, 1.0f, 0.14f,
+            0.0f, 0.0f, 0.0f, 0.0f,
+            alpha
+        );
+
+        // Prepara rótulos e valores atuais
+        const char* treeLabel = "Media";
+        if (g_TreeDrawRadius <= 0.0f)
+            treeLabel = "Todas";
+        else if (g_TreeDrawRadius <= kTreeRadiusLow + 1.0f)
+            treeLabel = "Baixa";
+
+        const char* rowNames[9] = {
+            "Resolucao *",
+            "Tela Cheia",
+            "V-Sync",
+            "Anti-Aliasing",
+            "Reflexos",
+            "Sombras *",
+            "Distancia de Visao",
+            "Audio",
+            "Modo Debug"
+        };
+
+        std::string rowValues[9] = {
+            kResolutions[m_ResolutionIndex],
+            g_IsFullscreen ? "Ativada" : "Desativada",
+            g_VsyncEnabled ? "Ativado" : "Desativado",
+            g_AntiAliasing.GetModeLabel(),
+            m_ReflectionsEnabled ? "Ativados" : "Desativados",
+            kShadowLabels[m_ShadowQuality],
+            treeLabel,
+            g_Audio.IsMuted() ? "Mudo" : "Ligado",
+            g_DebugMode ? "Ativado" : "Desativado"
+        };
+
+        for (int i = 0; i < 9; ++i)
+        {
+            const float h = m_HoverAnim[i];
+            const ItemHitRect& r = m_HitRects[i];
+            const float pxW = 600.0f * uiScale;
+            const float pxH = 36.0f * uiScale;
+
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+            if (h > 0.01f)
+            {
+                DrawRoundedRect(
+                    m_PanelProgram, m_VAO, m_VBO,
+                    m_PanelRectSizeLoc, m_PanelRadiusLoc, m_PanelFillLoc, m_PanelBorderLoc, m_PanelBorderWidthLoc, m_PanelAlphaLoc,
+                    r.x0, r.y0, r.x1, r.y1, pxW, pxH,
+                    6.0f * uiScale, 0.0f,
+                    1.0f, 1.0f, 1.0f, 0.09f * h,
+                    0.0f, 0.0f, 0.0f, 0.0f,
+                    alpha
+                );
+            }
+
+            const float padX = (2.0f * 16.0f * uiScale) / static_cast<float>(fbW);
+            const float cy   = 0.5f * (r.y0 + r.y1);
+            const bool isPlaceholder = (i == SET_RESOLUTION || i == SET_SHADOWS);
+
+            const float lblB = isPlaceholder ? (0.58f + 0.22f * h) : (0.76f + 0.24f * h);
+            DrawLeftText(window, rowNames[i], r.x0 + padX, cy, 0.85f * uiScale, lblB, lblB, lblB, alpha);
+
+            const std::string valStr = "<  " + rowValues[i] + "  >";
+            const float valB = isPlaceholder ? (0.58f + 0.26f * h) : (0.80f + 0.20f * h);
+            DrawRightText(window, valStr, r.x1 - padX, cy, 0.85f * uiScale, valB, valB, valB, alpha);
+        }
+
+        // Nota sobre placeholders
+        const float noteY = (2.0f * -194.0f * uiScale) / static_cast<float>(fbH);
+        DrawCenteredText(
+            window,
+            "* Resolucao e Sombras sao placeholders (ainda sem efeito grafico)",
+            0.0f, noteY, 0.66f * uiScale, 0.55f, 0.58f, 0.63f, alpha * 0.9f
+        );
+
+        // Botão Voltar
+        {
+            const float h = m_HoverAnim[SET_BACK];
+            const ItemHitRect& r = m_HitRects[SET_BACK];
+            const float pxW = 220.0f * uiScale;
+            const float pxH = 44.0f * uiScale;
+
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+            DrawRoundedRect(
+                m_PanelProgram, m_VAO, m_VBO,
+                m_PanelRectSizeLoc, m_PanelRadiusLoc, m_PanelFillLoc, m_PanelBorderLoc, m_PanelBorderWidthLoc, m_PanelAlphaLoc,
+                r.x0, r.y0, r.x1, r.y1, pxW, pxH,
+                6.0f * uiScale, 1.0f * uiScale,
+                1.0f, 1.0f, 1.0f, 0.06f + 0.10f * h,
+                1.0f, 1.0f, 1.0f, 0.14f + 0.28f * h,
+                alpha
+            );
+
+            const float tb = 0.80f + 0.20f * h;
+            DrawCenteredText(window, "Voltar", 0.5f * (r.x0 + r.x1), 0.5f * (r.y0 + r.y1), 0.92f * uiScale, tb, tb, tb, alpha);
+        }
+    }
+
+    glDisable(GL_BLEND);
+    glEnable(GL_CULL_FACE);
+    glEnable(GL_DEPTH_TEST);
+}
+
+void MenuSystem::ActivateItem(GLFWwindow* window, int index, int dir)
+{
+    if (m_Screen == MenuScreen::MainMenu)
+    {
+        if (index == 0)
+            CloseMenu();
+        else if (index == 1)
+        {
+            m_ReturnScreen  = MenuScreen::MainMenu;
+            m_Screen        = MenuScreen::Settings;
+            m_SelectedIndex = 0;
+        }
+        else if (index == 2)
+            glfwSetWindowShouldClose(window, GL_TRUE);
+    }
+    else if (m_Screen == MenuScreen::InGamePause)
+    {
+        if (index == 0)
+            CloseMenu();
+        else if (index == 1)
+        {
+            m_ReturnScreen  = MenuScreen::InGamePause;
+            m_Screen        = MenuScreen::Settings;
+            m_SelectedIndex = 0;
+        }
+        else if (index == 2)
+            glfwSetWindowShouldClose(window, GL_TRUE);
+    }
+    else if (m_Screen == MenuScreen::Settings)
+    {
+        switch (index)
+        {
+            case SET_RESOLUTION:
+                m_ResolutionIndex = (m_ResolutionIndex + dir + kNumResolutions) % kNumResolutions;
+                break;
+
+            case SET_FULLSCREEN:
+                ToggleFullscreen(window);
+                break;
+
+            case SET_VSYNC:
+                g_VsyncEnabled = !g_VsyncEnabled;
+                glfwSwapInterval(g_VsyncEnabled ? 1 : 0);
+                break;
+
+            case SET_AA:
+            {
+                const AAMode modes[5] = {
+                    AAMode::Off, AAMode::FXAA, AAMode::MSAA2x, AAMode::MSAA4x, AAMode::MSAA8x
+                };
+                int cur = 1;
+                for (int k = 0; k < 5; ++k)
+                {
+                    if (modes[k] == g_AntiAliasing.GetMode())
+                    {
+                        cur = k;
+                        break;
+                    }
+                }
+                int next = (cur + dir + 5) % 5;
+                g_AntiAliasing.SetMode(modes[next]);
+                break;
+            }
+
+            case SET_REFLECTIONS:
+                m_ReflectionsEnabled = !m_ReflectionsEnabled;
+                g_Mirrors.SetEnabled(m_ReflectionsEnabled);
+                g_Water.config.enable_planar_reflection = m_ReflectionsEnabled;
+                break;
+
+            case SET_SHADOWS:
+                m_ShadowQuality = (m_ShadowQuality + dir + kNumShadows) % kNumShadows;
+                break;
+
+            case SET_TREES:
+            {
+                const float radii[3] = { kTreeRadiusLow, kTreeRadiusMed, kTreeRadiusAll };
+                int cur = 1;
+                if (g_TreeDrawRadius <= 0.0f)                   cur = 2;
+                else if (g_TreeDrawRadius <= kTreeRadiusLow + 1.0f) cur = 0;
+                int next = (cur + dir + 3) % 3;
+                g_TreeDrawRadius = radii[next];
+                break;
+            }
+
+            case SET_AUDIO:
+                g_Audio.SetMuted(!g_Audio.IsMuted());
+                break;
+
+            case SET_DEBUG:
+                ApplyDebugMode(!g_DebugMode);
+                break;
+
+            case SET_BACK:
+                m_Screen        = m_ReturnScreen;
+                m_SelectedIndex = 1;
+                break;
+
+            default:
+                break;
+        }
+    }
+}
+
+void MenuSystem::OnKey(GLFWwindow* window, int key, int action)
+{
+    if (!IsOpen() || action != GLFW_PRESS)
+        return;
+
+    if (key == GLFW_KEY_ESCAPE)
+    {
+        if (m_Screen == MenuScreen::Settings)
+        {
+            m_Screen        = m_ReturnScreen;
+            m_SelectedIndex = 1;
+        }
+        else if (m_Screen == MenuScreen::InGamePause)
+        {
+            CloseMenu();
+        }
+        return;
+    }
+
+    if (m_ItemCount <= 0)
+        return;
+
+    if (key == GLFW_KEY_UP || key == GLFW_KEY_W)
+    {
+        m_SelectedIndex = (m_SelectedIndex - 1 + m_ItemCount) % m_ItemCount;
+    }
+    else if (key == GLFW_KEY_DOWN || key == GLFW_KEY_S)
+    {
+        m_SelectedIndex = (m_SelectedIndex + 1) % m_ItemCount;
+    }
+    else if ((key == GLFW_KEY_LEFT || key == GLFW_KEY_A) && m_Screen == MenuScreen::Settings)
+    {
+        if (m_SelectedIndex != SET_BACK)
+            ActivateItem(window, m_SelectedIndex, -1);
+    }
+    else if ((key == GLFW_KEY_RIGHT || key == GLFW_KEY_D) && m_Screen == MenuScreen::Settings)
+    {
+        if (m_SelectedIndex != SET_BACK)
+            ActivateItem(window, m_SelectedIndex, 1);
+    }
+    else if (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER || key == GLFW_KEY_SPACE)
+    {
+        ActivateItem(window, m_SelectedIndex, 1);
+    }
+}
+
+void MenuSystem::OnCursorPos(GLFWwindow* window, double xpos, double ypos)
+{
+    if (!IsOpen())
+        return;
+
+    int winW = 0, winH = 0;
+    glfwGetWindowSize(window, &winW, &winH);
+    if (winW <= 0 || winH <= 0)
+        return;
+
+    const float ndcX = 2.0f * static_cast<float>(xpos / winW) - 1.0f;
+    const float ndcY = 1.0f - 2.0f * static_cast<float>(ypos / winH);
+
+    for (int i = 0; i < m_ItemCount; ++i)
+    {
+        const ItemHitRect& r = m_HitRects[i];
+        if (!r.valid)
+            continue;
+        if (ndcX >= r.x0 && ndcX <= r.x1 && ndcY >= r.y0 && ndcY <= r.y1)
+        {
+            m_SelectedIndex = i;
+            break;
+        }
+    }
+}
+
+void MenuSystem::OnMouseButton(GLFWwindow* window, int button, int action, double xpos, double ypos)
+{
+    if (!IsOpen() || button != GLFW_MOUSE_BUTTON_LEFT || action != GLFW_PRESS)
+        return;
+
+    int winW = 0, winH = 0;
+    glfwGetWindowSize(window, &winW, &winH);
+    if (winW <= 0 || winH <= 0)
+        return;
+
+    const float ndcX = 2.0f * static_cast<float>(xpos / winW) - 1.0f;
+    const float ndcY = 1.0f - 2.0f * static_cast<float>(ypos / winH);
+
+    for (int i = 0; i < m_ItemCount; ++i)
+    {
+        const ItemHitRect& r = m_HitRects[i];
+        if (!r.valid)
+            continue;
+        if (ndcX >= r.x0 && ndcX <= r.x1 && ndcY >= r.y0 && ndcY <= r.y1)
+        {
+            m_SelectedIndex = i;
+            int dir = 1;
+            if (m_Screen == MenuScreen::Settings && i != SET_BACK)
+            {
+                // Metade esquerda da área de valor decrementa, metade direita incrementa
+                const float mid = 0.5f * (r.valX0 + r.valX1);
+                if (ndcX >= r.valX0 && ndcX < mid)
+                    dir = -1;
+            }
+            ActivateItem(window, i, dir);
+            break;
+        }
+    }
+}

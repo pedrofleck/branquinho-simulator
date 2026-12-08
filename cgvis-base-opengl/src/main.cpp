@@ -43,11 +43,13 @@
 #include "water.h"
 #include "particles.h"
 #include "mirrors.h"
+#include "menu.h"
 
 // Variáveis de controle de execução
-bool g_VsyncEnabled = true; // Sincronização vertical (V-Sync) ativa por padrão
-bool g_SplashActive = true; // Bloqueia comandos de gameplay enquanto a splash screen está ativa
+bool g_VsyncEnabled = true;  // Sincronização vertical (V-Sync) ativa por padrão
+bool g_SplashActive = true;  // Bloqueia comandos de gameplay enquanto a splash screen está ativa
 bool g_ShowPoleIDs  = false; // Exibe rótulos "#ID" acima dos postes e props próximos (alternável com F9)
+bool g_DebugMode    = true;  // Habilita teclas F de debug, editores, IDs e métricas de FPS/AA
 
 // Configuração inicial do ônibus na cena (coordenadas do mapa e orientação em graus)
 constexpr float BUS_INITIAL_X       = -683.8f;
@@ -82,6 +84,8 @@ void CursorPosCallback(GLFWwindow* window, double xpos, double ypos);
 void ScrollCallback(GLFWwindow* window, double xoffset, double yoffset);
 void Correcao_KeyCallback(int key, int action, int mod);
 void ToggleFullscreen(GLFWwindow* window);
+void ApplyDebugMode(bool enabled);
+void ClearGameplayInputs();
 void SetWorkingDirectoryToExecutable();
 
 int main(int argc, char* argv[])
@@ -208,10 +212,10 @@ int main(int argc, char* argv[])
     }
 
     // Fase 2: Segunda splash com barra de carregamento centralizada na parte inferior
+    // (0%..80% carregamento assíncrono da cena; 80%..100% inicialização síncrona de módulos + menu)
     const double splash2Start = glfwGetTime();
     double lastTime           = splash2Start;
     float  displayedProgress  = 0.0f;
-    double completeTime       = -1.0;
 
     while (!glfwWindowShouldClose(window))
     {
@@ -231,28 +235,15 @@ int main(int argc, char* argv[])
             return EXIT_FAILURE;
         }
 
-        const float targetProgress = loader.GetProgress();
+        const float targetProgress = loader.GetProgress() * 0.80f;
         if (displayedProgress < targetProgress)
             displayedProgress = std::min(targetProgress, displayedProgress + kMaxBarSpeed * static_cast<float>(dt));
 
-        float alpha = static_cast<float>(std::min(1.0, (now - splash2Start) / kFadeDuration));
-        if (loader.IsDone() && displayedProgress >= 0.999f)
-        {
-            if (completeTime < 0.0)
-                completeTime = now;
-
-            const double sinceComplete = now - completeTime;
-            if (sinceComplete >= kCompleteHoldDuration + kFadeDuration)
-                break;
-
-            if (sinceComplete > kCompleteHoldDuration)
-            {
-                const float fadeOutAlpha = static_cast<float>(std::max(0.0, 1.0 - (sinceComplete - kCompleteHoldDuration) / kFadeDuration));
-                alpha = std::min(alpha, fadeOutAlpha);
-            }
-        }
-
+        const float alpha = static_cast<float>(std::min(1.0, (now - splash2Start) / kFadeDuration));
         splash.PresentLoading(window, displayedProgress, alpha);
+
+        if (loader.IsDone() && displayedProgress >= 0.799f)
+            break;
     }
 
     if (glfwWindowShouldClose(window))
@@ -273,19 +264,18 @@ int main(int argc, char* argv[])
     // Carrega os postes de iluminação do mapa (ou usa poste de fallback caso o arquivo não exista)
     if (!g_Lighting.LoadStreetLampsFromFile("../../../data/terrain/lightpoles.txt"))
         g_Lighting.AddStreetLamp(glm::vec3(-3.2f, 0.0f, -2.0f), 3.14159265f / 2.0f);
+    splash.PresentLoading(window, 0.83f, 1.0f);
 
     // Carrega catálogo e instâncias dos props 3D do cenário (paradas de ônibus, bancos, etc.)
     g_Props.Init("../../../data/terrain/props_catalog.txt", "../../../data/terrain/props.txt");
     g_Passengers.Init(g_Props, g_Lighting.GetTimeOfDayHours());
+    splash.PresentLoading(window, 0.88f, 1.0f);
 
-    // Inicializamos o subsistema de rasterização de fontes para o HUD
+    // Inicializamos o subsistema de rasterização de fontes para o HUD e o sistema de áudio
     TextRendering_Init();
-
-    // Carrega os sons do motor e abre o dispositivo de áudio (sem dispositivo, segue sem som)
     g_Audio.Init("../../../data/branquinho_v2/sound/");
-
-    splash.Destroy();
-    g_SplashActive = false;
+    g_Audio.SetPaused(true);
+    splash.PresentLoading(window, 0.92f, 1.0f);
 
     int curFbW = 800, curFbH = 600;
     glfwGetFramebufferSize(window, &curFbW, &curFbH);
@@ -302,6 +292,18 @@ int main(int argc, char* argv[])
         }
         g_Mirrors.Init(*branquinhomodel, body_min, body_max);
     }
+    splash.PresentLoading(window, 0.96f, 1.0f);
+
+    g_Menu.Init(curFbW, curFbH);
+    splash.PresentLoading(window, 1.0f, 1.0f);
+
+    // Breve pausa com a barra em 100% mantendo a mesma imagem de fundo antes de exibir o menu inicial
+    const double readyHoldStart = glfwGetTime();
+    while (!glfwWindowShouldClose(window) && (glfwGetTime() - readyHoldStart) < 0.15)
+        splash.PresentLoading(window, 1.0f, 1.0f);
+
+    splash.Destroy();
+    g_SplashActive = false;
 
     // ------------------------------------------------------------------------
     // 3. Configuração de Estado Global do OpenGL
@@ -329,27 +331,54 @@ int main(int argc, char* argv[])
         double deltaT = curTime - prevTime;
         prevTime = curTime;
 
-        // Atualiza a física/cinemática do ônibus e a câmera livre (se ativa) antes de calcular câmera e faróis.
-        // O acelerador só age com o motor ligado (tecla E).
-        g_Bus.engine_on = g_Audio.IsEngineRunning();
-        const bool electrical_on = (g_Audio.GetState() == BusAudio::Running || g_Audio.GetState() == BusAudio::Cranking);
-        if (!electrical_on)
-            g_Bus.main_headlight_on = false;
-        g_Bus.headlight_state = electrical_on ? (g_Bus.main_headlight_on ? 2 : 1) : 0;
-        g_Bus.UpdatePos(deltaT);
-        g_Smoke.Update(deltaT, g_Bus);
-        g_Camera.UpdateFreeCamera(deltaT);
-        g_Camera.UpdateOrbitCamera(deltaT, g_Bus);
-        g_Props.Update(window, deltaT, g_Camera, g_Bus);
-        g_TerrainEditor.Update(window, deltaT, g_Camera);
-        g_Water.Update(deltaT);
-        if (!g_TerrainEditor.IsActive())
-            g_Lighting.UpdateTime(deltaT);
-        g_Passengers.Update(deltaT, g_Lighting.GetTimeOfDayHours(), g_Bus, g_Props);
-        g_Bus.UpdateDoors(deltaT); // segue os alvos de porta definidos pelo embarque/desembarque
+        g_Menu.Update(deltaT);
 
-        // Oculta/captura o cursor nas câmeras Orbit e Bumper e o libera na câmera Livre
-        g_Camera.ApplyCursorMode(window);
+        const bool menu_open = g_Menu.IsOpen();
+        if (menu_open)
+        {
+            if (g_Camera.cursor_captured)
+            {
+                glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+                g_Camera.cursor_captured      = false;
+                g_Camera.cursor_reset_pending = true;
+                g_Camera.left_button_pressed  = false;
+            }
+            g_Audio.SetPaused(true);
+
+            if (g_Menu.IsMainMenuFlow())
+            {
+                g_Menu.Render(window);
+                glfwSwapBuffers(window);
+                glfwPollEvents();
+                continue;
+            }
+        }
+        else
+        {
+            g_Audio.SetPaused(false);
+
+            // Atualiza a física/cinemática do ônibus e a câmera livre (se ativa) antes de calcular câmera e faróis.
+            // O acelerador só age com o motor ligado (tecla E).
+            g_Bus.engine_on = g_Audio.IsEngineRunning();
+            const bool electrical_on = (g_Audio.GetState() == BusAudio::Running || g_Audio.GetState() == BusAudio::Cranking);
+            if (!electrical_on)
+                g_Bus.main_headlight_on = false;
+            g_Bus.headlight_state = electrical_on ? (g_Bus.main_headlight_on ? 2 : 1) : 0;
+            g_Bus.UpdatePos(deltaT);
+            g_Smoke.Update(deltaT, g_Bus);
+            g_Camera.UpdateFreeCamera(deltaT);
+            g_Camera.UpdateOrbitCamera(deltaT, g_Bus);
+            g_Props.Update(window, deltaT, g_Camera, g_Bus);
+            g_TerrainEditor.Update(window, deltaT, g_Camera);
+            g_Water.Update(deltaT);
+            if (!g_TerrainEditor.IsActive())
+                g_Lighting.UpdateTime(deltaT);
+            g_Passengers.Update(deltaT, g_Lighting.GetTimeOfDayHours(), g_Bus, g_Props);
+            g_Bus.UpdateDoors(deltaT); // segue os alvos de porta definidos pelo embarque/desembarque
+
+            // Oculta/captura o cursor nas câmeras Orbit e Bumper e o libera na câmera Livre
+            g_Camera.ApplyCursorMode(window);
+        }
 
         // Atualiza a posição e direção dos faróis frontais e luzes traseiras do ônibus
         g_Lighting.UpdateBusHeadlights(g_Bus.GetModelMatrix(), g_Bus.yaw, g_Bus.headlight_state, g_Bus.IsHighBeamActive());
@@ -391,7 +420,8 @@ int main(int argc, char* argv[])
         glm::mat4 projection = g_Camera.ComputeProjectionMatrix();
 
         // Atualiza o som do motor (RPM, carga, câmbio virtual) e sua posição relativa à câmera
-        g_Audio.Update(deltaT, g_Bus, view);
+        if (!menu_open)
+            g_Audio.Update(deltaT, g_Bus, view);
 
         glm::vec3 sky_color = g_Lighting.GetSkyColor();
         const glm::vec4& tree_cull_source = is_free_cam ? g_Camera.free_position : g_Bus.position;
@@ -413,17 +443,32 @@ int main(int argc, char* argv[])
             if (!g_SatelliteTerrainMode)
                 DrawRoadCurbs();
 
-            // Renderiza as árvores 3D conforme o raio configurado (F6/F7/F8); em câmera livre (F11), o círculo acompanha a câmera
+            // Alcance de renderização unificado (árvores, postes e prédios/props)
+            float tree_r = g_TreeDrawRadius;
+            float pole_r = 450.0f;
+            float prop_r = 550.0f;
+            if (g_TreeDrawRadius <= 0.0f)
+            {
+                pole_r = 0.0f;
+                prop_r = 0.0f;
+            }
+            else if (g_TreeDrawRadius <= kTreeRadiusLow + 1.0f)
+            {
+                pole_r = 260.0f;
+                prop_r = 320.0f;
+            }
+
+            // Renderiza as árvores 3D conforme o raio configurado (F6/F7/F8 ou Menu); em câmera livre (F11), o círculo acompanha a câmera
             DrawTreeForest(
                 glm::vec3(tree_cull_source.x, tree_cull_source.y, tree_cull_source.z),
-                reduced_detail ? std::min(g_TreeDrawRadius, 120.0f) : g_TreeDrawRadius
+                reduced_detail ? ((tree_r <= 0.0f) ? 120.0f : std::min(tree_r, 120.0f)) : tree_r
             );
 
             // Renderiza os postes de iluminação e suas lâmpadas superiores (com culling de distância no modo normal)
-            g_Lighting.DrawLightPoles(active_focus_pos, reduced_detail ? 220.0f : (is_free_cam ? 0.0f : 450.0f));
+            g_Lighting.DrawLightPoles(active_focus_pos, reduced_detail ? 220.0f : (is_free_cam ? 0.0f : pole_r));
 
-            // Renderiza os props genéricos do cenário (paradas de ônibus, etc.) e o preview do editor 3D
-            g_Props.Draw(active_focus_pos, reduced_detail ? 260.0f : (is_free_cam ? 0.0f : 550.0f));
+            // Renderiza os props genéricos do cenário (prédios, paradas, etc.) e o preview do editor 3D
+            g_Props.Draw(active_focus_pos, reduced_detail ? 260.0f : (is_free_cam ? 0.0f : prop_r));
             if (include_ghost)
                 g_Props.DrawGhostPreview();
         };
@@ -548,24 +593,37 @@ int main(int argc, char* argv[])
         // Efeito óptico na câmera ao passar em frente às luzes (flare, starburst, ofuscamento)
         g_Lighting.DrawCameraLightGlare(window, view, projection, glm::vec3(cam_pos.x, cam_pos.y, cam_pos.z));
 
+        if (menu_open)
+        {
+            int pauseFbW = 0, pauseFbH = 0;
+            glfwGetFramebufferSize(window, &pauseFbW, &pauseFbH);
+            g_Menu.CaptureAndBlurBackground(pauseFbW, pauseFbH);
+            g_Menu.Render(window);
+            glfwSwapBuffers(window);
+            glfwPollEvents();
+            continue;
+        }
+
         // Ícones redondos semitransparentes de lotação/espera nas paradas e no ônibus
         g_Props.DrawStopPassengerBadges(window, view, projection, active_focus_pos, is_free_cam ? 140.0f : 80.0f);
         g_Bus.DrawPassengerBadge(window, view, projection, g_Camera.mode == Camera::Bumper);
         g_Passengers.DrawNavArrowOverlay(window, view, g_Bus, g_Camera.mode == Camera::Bumper);
         g_Passengers.DrawMissedStopWarning(window, g_Bus);
 
-        // Exibe rótulos "#ID" flutuantes acima dos postes próximos quando ativo (F9)
-        if (g_ShowPoleIDs)
+        // Exibe rótulos "#ID" flutuantes acima dos postes e props próximos quando Modo Debug estiver ativo (F9)
+        if (g_DebugMode && g_ShowPoleIDs)
             g_Lighting.DrawLightPoleIDs(window, view, projection, active_focus_pos, is_free_cam ? 220.0f : 130.0f);
 
-        if (g_ShowPoleIDs || g_Props.IsEditorActive())
+        if (g_DebugMode && (g_ShowPoleIDs || g_Props.IsEditorActive()))
             g_Props.DrawPropLabels(window, view, projection, active_focus_pos, is_free_cam ? 260.0f : 150.0f);
 
-        g_Props.DrawEditorHUD(window);
-        g_TerrainEditor.DrawHUD(window);
+        if (g_DebugMode)
+        {
+            g_Props.DrawEditorHUD(window);
+            g_TerrainEditor.DrawHUD(window);
+            TextRendering_ShowFramesPerSecond(window);
+        }
 
-        // Exibimos a taxa de quadros por segundo no canto superior da tela
-        TextRendering_ShowFramesPerSecond(window);
         TextRendering_ShowEngineInfo(window);
 
         // Troca os buffers de tela (Double Buffering) para exibir o quadro renderizado
@@ -575,7 +633,8 @@ int main(int argc, char* argv[])
         glfwPollEvents();
     }
 
-    // Finalizamos e liberamos recursos de áudio, retrovisores, fumaça, água, AA e da GLFW
+    // Finalizamos e liberamos recursos de menu, áudio, retrovisores, fumaça, água, AA e da GLFW
+    g_Menu.Destroy();
     g_Audio.Shutdown();
     g_Mirrors.Destroy();
     g_Smoke.Destroy();
@@ -597,16 +656,26 @@ void FramebufferSizeCallback(GLFWwindow* window, int width, int height)
     // Mapeamento das coordenadas normalizadas de dispositivo (NDC) para pixels da tela
     glViewport(0, 0, width, height);
 
-    // Atualiza a razão de aspecto da câmera, os FBOs de anti-aliasing e da água
+    // Atualiza a razão de aspecto da câmera, os FBOs de anti-aliasing, água e menu
     g_Camera.SetScreenRatio(width, height);
     g_AntiAliasing.Resize(width, height);
     g_Water.Resize(width, height);
+    g_Menu.Resize(width, height);
 }
 
 void MouseButtonCallback(GLFWwindow* window, int button, int action, int mods)
 {
+    if (g_SplashActive)
+        return;
+
     double xpos, ypos;
     glfwGetCursorPos(window, &xpos, &ypos);
+
+    if (g_Menu.IsOpen())
+    {
+        g_Menu.OnMouseButton(window, button, action, xpos, ypos);
+        return;
+    }
 
     // Encaminha cliques de mouse para o menu/editor de terreno primeiro; se clicou no menu UI, não gira a câmera
     if (g_TerrainEditor.IsActive())
@@ -621,6 +690,15 @@ void MouseButtonCallback(GLFWwindow* window, int button, int action, int mods)
 
 void CursorPosCallback(GLFWwindow* window, double xpos, double ypos)
 {
+    if (g_SplashActive)
+        return;
+
+    if (g_Menu.IsOpen())
+    {
+        g_Menu.OnCursorPos(window, xpos, ypos);
+        return;
+    }
+
     // Encaminha a movimentação do cursor para atualizar ângulos theta/phi da câmera Look-At e raycast do editor
     g_Props.OnCursorPos(xpos, ypos);
     g_TerrainEditor.OnCursorPos(xpos, ypos);
@@ -629,12 +707,41 @@ void CursorPosCallback(GLFWwindow* window, double xpos, double ypos)
 
 void ScrollCallback(GLFWwindow* window, double xoffset, double yoffset)
 {
+    if (g_SplashActive || g_Menu.IsOpen())
+        return;
+
     if (g_Props.IsEditorActive() && g_Camera.mode == Camera::Free)
         g_Props.OnScroll(window, yoffset);
     else if (g_TerrainEditor.IsActive() && g_Camera.mode == Camera::Free)
         g_TerrainEditor.OnScroll(yoffset);
     else
         g_Camera.OnScroll(xoffset, yoffset);
+}
+
+void ClearGameplayInputs()
+{
+    g_Bus.keyW = g_Bus.keyA = g_Bus.keyS = g_Bus.keyD = g_Bus.keySpace = false;
+    g_Camera.keyW = g_Camera.keyA = g_Camera.keyS = g_Camera.keyD = false;
+    g_Camera.keySpace = g_Camera.keyX = g_Camera.keyShift = false;
+    g_Camera.left_button_pressed = false;
+}
+
+void ApplyDebugMode(bool enabled)
+{
+    g_DebugMode = enabled;
+    if (!enabled)
+    {
+        if (g_Props.IsEditorActive())
+            g_Props.ToggleEditor();
+        if (g_TerrainEditor.IsActive())
+            g_TerrainEditor.CloseEditor();
+        if (g_Camera.mode == Camera::Free)
+            g_Camera.ToggleFreeCamera(g_Bus.GetCenterGlobal());
+        g_ShowPoleIDs            = false;
+        g_SatelliteTerrainMode   = false;
+        g_Camera.use_perspective = true;
+    }
+    printf("Modo Debug: %s\n", g_DebugMode ? "ATIVADO" : "DESATIVADO");
 }
 
 void ToggleFullscreen(GLFWwindow* window)
@@ -684,6 +791,21 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
     if (g_SplashActive)
         return;
 
+    if (g_Menu.IsOpen())
+    {
+        g_Menu.OnKey(window, key, action);
+        return;
+    }
+
+    // ESC em jogo abre o menu de pausa
+    if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS)
+    {
+        ClearGameplayInputs();
+        g_Menu.OpenPauseMenu();
+        g_Audio.SetPaused(true);
+        return;
+    }
+
     // Encaminha teclas J e K para o controle da posição do Sol (desativado durante o Editor de Terreno F5)
     if (!g_TerrainEditor.IsActive())
         g_Lighting.OnKey(key, action);
@@ -726,27 +848,94 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
     if (g_TerrainEditor.IsActive())
         g_TerrainEditor.OnKey(window, key, action, mod);
 
-    // Tecla F3 recarrega props.txt, lightpoles.txt e trees.txt do disco em tempo real
-    if (key == GLFW_KEY_F3 && action == GLFW_PRESS)
+    if (g_DebugMode)
     {
-        g_Props.ReloadAllEditable();
-        g_Passengers.SyncStopsWithProps(g_Props, g_Lighting.GetTimeOfDayHours());
-    }
+        // Tecla F3 recarrega props.txt, lightpoles.txt e trees.txt do disco em tempo real
+        if (key == GLFW_KEY_F3 && action == GLFW_PRESS)
+        {
+            g_Props.ReloadAllEditable();
+            g_Passengers.SyncStopsWithProps(g_Props, g_Lighting.GetTimeOfDayHours());
+        }
 
-    // Tecla F4 alterna o Editor 3D de Props no simulador
-    if (key == GLFW_KEY_F4 && action == GLFW_PRESS)
-    {
-        if (g_TerrainEditor.IsActive())
-            g_TerrainEditor.CloseEditor();
-        g_Props.ToggleEditor();
-    }
-
-    // Tecla F5 alterna o Editor de Terreno e Ruas in-game
-    if (key == GLFW_KEY_F5 && action == GLFW_PRESS)
-    {
-        if (g_Props.IsEditorActive())
+        // Tecla F4 alterna o Editor 3D de Props no simulador
+        if (key == GLFW_KEY_F4 && action == GLFW_PRESS)
+        {
+            if (g_TerrainEditor.IsActive())
+                g_TerrainEditor.CloseEditor();
             g_Props.ToggleEditor();
-        g_TerrainEditor.ToggleEditor();
+        }
+
+        // Tecla F5 alterna o Editor de Terreno e Ruas in-game
+        if (key == GLFW_KEY_F5 && action == GLFW_PRESS)
+        {
+            if (g_Props.IsEditorActive())
+                g_Props.ToggleEditor();
+            g_TerrainEditor.ToggleEditor();
+        }
+
+        // Teclas F6 / F7 / F8 alternam o alcance de renderização das árvores 3D
+        if (key == GLFW_KEY_F6 && action == GLFW_PRESS)
+        {
+            g_TreeDrawRadius = kTreeRadiusLow;
+            printf("Arvores (F6): Circulo reduzido (raio %.0fm - maior performance).\n", g_TreeDrawRadius);
+        }
+        if (key == GLFW_KEY_F7 && action == GLFW_PRESS)
+        {
+            g_TreeDrawRadius = kTreeRadiusMed;
+            printf("Arvores (F7): Circulo padrao (raio %.0fm).\n", g_TreeDrawRadius);
+        }
+        if (key == GLFW_KEY_F8 && action == GLFW_PRESS)
+        {
+            g_TreeDrawRadius = kTreeRadiusAll;
+            printf("Arvores (F8): 100%% das arvores (%zu instancias, sem culling de raio).\n", GetTotalTreeCount());
+        }
+
+        // Tecla F9 alterna exibição dos IDs flutuantes dos postes e props
+        if (key == GLFW_KEY_F9 && action == GLFW_PRESS)
+        {
+            g_ShowPoleIDs = !g_ShowPoleIDs;
+            printf("IDs dos postes (F9): %s\n", g_ShowPoleIDs ? "ATIVADOS" : "OCULTOS");
+        }
+
+        // Tecla F10 alterna o terreno entre o modo jogável (multi-material) e a imagem de satélite
+        if (key == GLFW_KEY_F10 && action == GLFW_PRESS)
+        {
+            if (g_HasSatelliteTexture)
+            {
+                g_SatelliteTerrainMode = !g_SatelliteTerrainMode;
+                printf("Terreno: %s\n", g_SatelliteTerrainMode ? "Imagem de satelite (F10)" : "Modo jogavel (F10)");
+            }
+            else
+            {
+                printf("Terreno: satelite_2012_low.png nao encontrada.\n");
+            }
+        }
+
+        // Tecla F11 ativa/desativa apenas a câmera livre, sem alterar o terreno
+        if (key == GLFW_KEY_F11 && action == GLFW_PRESS)
+        {
+            g_Bus.keyW = g_Bus.keyA = g_Bus.keyS = g_Bus.keyD = false;
+            g_Camera.ToggleFreeCamera(g_Bus.GetCenterGlobal());
+        }
+
+        // Tecla F12 alterna o modo de Anti-Aliasing (FXAA -> MSAA 2x -> MSAA 4x -> MSAA 8x -> OFF)
+        if (key == GLFW_KEY_F12 && action == GLFW_PRESS)
+            g_AntiAliasing.CycleMode();
+
+        // Tecla O alterna entre Projeção Perspectiva e Projeção Ortográfica (tecla P reservada para Luz Alta)
+        if (key == GLFW_KEY_O && action == GLFW_PRESS)
+            g_Camera.use_perspective = !g_Camera.use_perspective;
+
+        // Tecla R recarrega os arquivos de shader em tempo de execução (Hot-Reload)
+        if (key == GLFW_KEY_R && action == GLFW_PRESS)
+        {
+            LoadShadersFromFiles();
+            g_AntiAliasing.ReloadShaders();
+            g_Water.ReloadShaders();
+            g_Smoke.ReloadShaders();
+            fprintf(stdout, "Shaders recarregados com sucesso!\n");
+            fflush(stdout);
+        }
     }
 
     // Tecla V alterna V-Sync (Sincronização Vertical com o monitor)
@@ -762,58 +951,6 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
         g_Camera.ToggleCameraMode();
     }
 
-    // Teclas F6 / F7 / F8 alternam o alcance de renderização das árvores 3D
-    if (key == GLFW_KEY_F6 && action == GLFW_PRESS)
-    {
-        g_TreeDrawRadius = kTreeRadiusLow;
-        printf("Arvores (F6): Circulo reduzido (raio %.0fm - maior performance).\n", g_TreeDrawRadius);
-    }
-    if (key == GLFW_KEY_F7 && action == GLFW_PRESS)
-    {
-        g_TreeDrawRadius = kTreeRadiusMed;
-        printf("Arvores (F7): Circulo padrao (raio %.0fm).\n", g_TreeDrawRadius);
-    }
-    if (key == GLFW_KEY_F8 && action == GLFW_PRESS)
-    {
-        g_TreeDrawRadius = kTreeRadiusAll;
-        printf("Arvores (F8): 100%% das arvores (%zu instancias, sem culling de raio).\n", GetTotalTreeCount());
-    }
-
-    // Tecla F9 alterna exibição dos IDs flutuantes dos postes
-    if (key == GLFW_KEY_F9 && action == GLFW_PRESS)
-    {
-        g_ShowPoleIDs = !g_ShowPoleIDs;
-        printf("IDs dos postes (F9): %s\n", g_ShowPoleIDs ? "ATIVADOS" : "OCULTOS");
-    }
-
-    // Tecla F10 alterna o terreno entre o modo jogável (multi-material) e a imagem de satélite
-    if (key == GLFW_KEY_F10 && action == GLFW_PRESS)
-    {
-        if (g_HasSatelliteTexture)
-        {
-            g_SatelliteTerrainMode = !g_SatelliteTerrainMode;
-            printf("Terreno: %s\n", g_SatelliteTerrainMode ? "Imagem de satelite (F10)" : "Modo jogavel (F10)");
-        }
-        else
-        {
-            printf("Terreno: satelite_2012_low.png nao encontrada.\n");
-        }
-    }
-
-    // Tecla F11 ativa/desativa apenas a câmera livre, sem alterar o terreno
-    if (key == GLFW_KEY_F11 && action == GLFW_PRESS){
-        g_Bus.keyW = g_Bus.keyA = g_Bus.keyS = g_Bus.keyD = false;
-        g_Camera.ToggleFreeCamera(g_Bus.GetCenterGlobal());
-    }
-
-    // Tecla F12 alterna o modo de Anti-Aliasing (FXAA -> MSAA 2x -> MSAA 4x -> MSAA 8x -> OFF)
-    if (key == GLFW_KEY_F12 && action == GLFW_PRESS)
-        g_AntiAliasing.CycleMode();
-
-    // Tecla O alterna entre Projeção Perspectiva e Projeção Ortográfica (tecla P reservada para Luz Alta)
-    if (key == GLFW_KEY_O && action == GLFW_PRESS)
-        g_Camera.use_perspective = !g_Camera.use_perspective;
-
     // Tecla / alterna exibição da flecha 3D verde de navegação para a próxima parada
     const char* key_name = glfwGetKeyName(key, scancode);
     if (action == GLFW_PRESS &&
@@ -821,17 +958,6 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
          (key_name != nullptr && key_name[0] == '/' && key_name[1] == '\0')))
     {
         g_Passengers.ToggleNavArrow();
-    }
-
-    // Tecla R recarrega os arquivos de shader em tempo de execução (Hot-Reload)
-    if (key == GLFW_KEY_R && action == GLFW_PRESS)
-    {
-        LoadShadersFromFiles();
-        g_AntiAliasing.ReloadShaders();
-        g_Water.ReloadShaders();
-        g_Smoke.ReloadShaders();
-        fprintf(stdout, "Shaders recarregados com sucesso!\n");
-        fflush(stdout);
     }
 }
 
@@ -884,6 +1010,8 @@ void TextRendering_ShowEngineInfo(GLFWwindow* window)
     float lineheight = TextRendering_LineHeight(window);
     float charwidth  = TextRendering_CharWidth(window);
 
+    float next_hud_row = g_DebugMode ? 3.0f : 1.0f;
+
     char buf[64];
     int  len = 0;
     switch (g_Audio.GetState())
@@ -896,19 +1024,21 @@ void TextRendering_ShowEngineInfo(GLFWwindow* window)
         case BusAudio::Stopping:
         case BusAudio::Off:      len = snprintf(buf, sizeof(buf), "Motor: desligado (E)");  break;
     }
-    TextRendering_PrintString(window, buf, 1.0f - (len + 1) * charwidth, 1.0f - 3.0f * lineheight, 1.0f);
+    TextRendering_PrintString(window, buf, 1.0f - (len + 1) * charwidth, 1.0f - next_hud_row * lineheight, 1.0f);
+    next_hud_row += 1.0f;
 
     const char* sound = !g_Audio.HasDevice() ? "Som: indisponivel" : (g_Audio.IsMuted() ? "Som: MUDO (M)" : "Som: ON (M)");
     len = (int)strlen(sound);
-    TextRendering_PrintString(window, sound, 1.0f - (len + 1) * charwidth, 1.0f - 4.0f * lineheight, 1.0f);
+    TextRendering_PrintString(window, sound, 1.0f - (len + 1) * charwidth, 1.0f - next_hud_row * lineheight, 1.0f);
+    next_hud_row += 1.0f;
 
     char time_buf[64];
     std::string time_str = g_Lighting.GetFormattedTime();
     int time_len = snprintf(time_buf, sizeof(time_buf), "Hora: %s [%s] (T)",
                             time_str.c_str(), g_Lighting.GetTimeModeLabel());
-    TextRendering_PrintString(window, time_buf, 1.0f - (time_len + 1) * charwidth, 1.0f - 5.0f * lineheight, 1.0f);
+    TextRendering_PrintString(window, time_buf, 1.0f - (time_len + 1) * charwidth, 1.0f - next_hud_row * lineheight, 1.0f);
+    next_hud_row += 1.0f;
 
-    float next_hud_row = 6.0f;
     if (g_Bus.handbrake_engaged)
     {
         const char* hb = "Freio de mao: ON (Espaco)";

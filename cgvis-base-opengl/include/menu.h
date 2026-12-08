@@ -1,0 +1,140 @@
+#ifndef _MENU_H
+#define _MENU_H
+
+// ============================================================================
+// menu.h - Menu Inicial, Menu em Jogo (Pause) e Tela de Configurações
+//
+// Recursos:
+//   - Menu Inicial sobre a imagem placeholder de fundo (data/splash/splash_loading.png)
+//   - Menu em Jogo (Pause) sobreposto à cena congelada com blur Gaussiano de fundo
+//   - Tela de Configurações unificada:
+//       * Resolucao (placeholder)
+//       * Tela Cheia (funcional)
+//       * V-Sync (funcional)
+//       * Anti-Aliasing: Desligado / FXAA (padrao) / MSAA 2x / 4x / 8x (funcional)
+//       * Reflexos: Ativados / Desativados (agua planar + retrovisores, funcional)
+//       * Sombras: Desligado (padrao) / Baixo / Alto (placeholder)
+//       * Distancia de Visao (arvores, postes e predios): Baixa / Media / Todas (funcional)
+//       * Audio: Ligado / Mudo (funcional)
+//       * Modo Debug: Ativado (padrao) / Desativado (funcional - controla teclas F e HUD debug)
+// ============================================================================
+
+#include <glad/glad.h>
+
+struct GLFWwindow;
+
+enum class MenuScreen
+{
+    None = 0,
+    MainMenu,
+    InGamePause,
+    Settings
+};
+
+class MenuSystem
+{
+public:
+    static const int kMaxItems = 16;
+
+    MenuSystem();
+    ~MenuSystem();
+
+    void Init(int fbW, int fbH);
+    void Resize(int fbW, int fbH);
+    void Destroy();
+
+    void Update(double deltaT);
+    void CaptureAndBlurBackground(int fbW, int fbH);
+    void Render(GLFWwindow* window);
+
+    void OpenMainMenu();
+    void OpenPauseMenu();
+    void CloseMenu();
+
+    bool IsOpen() const { return m_Screen != MenuScreen::None; }
+    MenuScreen GetScreen() const { return m_Screen; }
+
+    bool IsMainMenuFlow() const
+    {
+        return m_Screen == MenuScreen::MainMenu ||
+               (m_Screen == MenuScreen::Settings && m_ReturnScreen == MenuScreen::MainMenu);
+    }
+
+    bool IsPauseFlow() const
+    {
+        return m_Screen == MenuScreen::InGamePause ||
+               (m_Screen == MenuScreen::Settings && m_ReturnScreen == MenuScreen::InGamePause);
+    }
+
+    void OnKey(GLFWwindow* window, int key, int action);
+    void OnMouseButton(GLFWwindow* window, int button, int action, double xpos, double ypos);
+    void OnCursorPos(GLFWwindow* window, double xpos, double ypos);
+
+private:
+    struct ItemHitRect
+    {
+        float x0, y0, x1, y1;       // NDC do item completo
+        float valX0, valX1;         // Sub-faixa do controle de valor em Settings
+        bool  valid;
+    };
+
+    void CreateBlurFramebuffers(int fbW, int fbH);
+    void DestroyBlurFramebuffers();
+    void ComputeLayout(int fbW, int fbH);
+    void ActivateItem(GLFWwindow* window, int index, int dir);
+
+    MenuScreen m_Screen;
+    MenuScreen m_ReturnScreen;
+
+    bool m_Initialized;
+    int  m_FbW;
+    int  m_FbH;
+    int  m_BlurW;
+    int  m_BlurH;
+
+    int   m_SelectedIndex;
+    float m_HoverAnim[kMaxItems];
+    float m_OpenAlpha;
+
+    // Configurações mantidas pelo menu
+    int  m_ResolutionIndex;      // 0..3 (placeholder)
+    bool m_ReflectionsEnabled;   // true por padrão
+    int  m_ShadowQuality;        // 0 = Desligado (padrão), 1 = Baixo, 2 = Alto (placeholder)
+
+    // Recursos OpenGL
+    GLuint m_PanelProgram;
+    GLuint m_TexProgram;
+    GLuint m_BlurProgram;
+    GLuint m_VAO;
+    GLuint m_VBO;
+    GLuint m_BgTexture;
+
+    GLuint m_BlurFbo[2];
+    GLuint m_BlurTex[2];
+
+    // Uniforms do PanelProgram
+    GLint m_PanelRectSizeLoc;
+    GLint m_PanelRadiusLoc;
+    GLint m_PanelFillLoc;
+    GLint m_PanelBorderLoc;
+    GLint m_PanelBorderWidthLoc;
+    GLint m_PanelAlphaLoc;
+
+    // Uniforms do TexProgram
+    GLint m_TexSamplerLoc;
+    GLint m_TexTintLoc;
+    GLint m_TexVignetteLoc;
+    GLint m_TexLeftGradLoc;
+    GLint m_TexAlphaLoc;
+
+    // Uniforms do BlurProgram
+    GLint m_BlurTexLoc;
+    GLint m_BlurDirLoc;
+
+    ItemHitRect m_HitRects[kMaxItems];
+    int         m_ItemCount;
+};
+
+extern MenuSystem g_Menu;
+
+#endif // _MENU_H
