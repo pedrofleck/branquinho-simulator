@@ -1,0 +1,41 @@
+#ifndef _CONFIG_H
+#define _CONFIG_H
+
+// ============================================================================
+// config.h - Persistência de configurações do simulador
+//
+// Salva e carrega as preferências do usuário em:
+//   Windows: <Documentos>\Branquinho\settings.cfg
+//   Linux:   ~/Documents/Branquinho/settings.cfg
+// ============================================================================
+
+#include <string>
+
+struct ResolutionOption
+{
+    int width;
+    int height;
+};
+
+struct GameConfig
+{
+    int   resolution_width  = 0;     // 0 = usa resolução do desktop
+    int   resolution_height = 0;
+    bool  fullscreen        = true;
+    bool  vsync             = true;
+    float hud_scale         = 1.0f;  // 1.0f, 1.5f ou 2.0f
+    int   aa_mode           = 1;     // 0=Off, 1=FXAA, 2=MSAA2x, 3=MSAA4x, 4=MSAA8x
+    bool  reflections       = true;
+    int   shadows           = 0;     // placeholder: 0=Desligado, 1=Baixo, 2=Alto
+    int   view_distance     = 1;     // 0=Baixa, 1=Media, 2=Todas
+    bool  audio_muted       = false;
+    bool  debug_mode        = true;
+};
+
+extern GameConfig g_Config;
+
+std::string Config_GetFilePath();
+bool        Config_Load(GameConfig& cfg, int desktopW, int desktopH);
+bool        Config_Save(const GameConfig& cfg);
+
+#endif // _CONFIG_H

@@ -216,14 +216,16 @@ void TextRendering_Init()
 }
 
 float textscale = 1.5f;
+float g_HudScale = 1.0f;
 
-void TextRendering_PrintString(GLFWwindow* window, const std::string &str, float x, float y, float scale = 1.0f)
+static void PrintStringRaw(GLFWwindow* window, const std::string &str, float x, float y, float eff_scale)
 {
-    scale *= textscale;
     int width, height;
     glfwGetWindowSize(window, &width, &height);
-    float sx = scale / width;
-    float sy = scale / height;
+    if (width <= 0 || height <= 0)
+        return;
+    float sx = eff_scale / width;
+    float sy = eff_scale / height;
 
     for (size_t i = 0; i < str.size(); i++)
     {
@@ -284,18 +286,23 @@ void TextRendering_PrintString(GLFWwindow* window, const std::string &str, float
     }
 }
 
+void TextRendering_PrintString(GLFWwindow* window, const std::string &str, float x, float y, float scale = 1.0f)
+{
+    PrintStringRaw(window, str, x, y, scale * textscale * g_HudScale);
+}
+
 float TextRendering_LineHeight(GLFWwindow* window)
 {
     int width, height;
     glfwGetWindowSize(window, &width, &height);
-    return dejavufont.height / height * textscale;
+    return dejavufont.height / height * textscale * g_HudScale;
 }
 
 float TextRendering_CharWidth(GLFWwindow* window)
 {
     int width, height;
     glfwGetWindowSize(window, &width, &height);
-    return dejavufont.glyphs[32].advance_x / width * textscale;
+    return dejavufont.glyphs[32].advance_x / width * textscale * g_HudScale;
 }
 
 void TextRendering_PrintMatrix(GLFWwindow* window, glm::mat4 M, float x, float y, float scale = 1.0f)
@@ -394,8 +401,9 @@ void TextRendering_DrawCircleIndicator(
     if (width <= 0 || height <= 0 || badgeprogram_id == 0)
         return;
 
-    float rx = (2.0f * radius_px) / static_cast<float>(width);
-    float ry = (2.0f * radius_px) / static_cast<float>(height);
+    const float eff_r = radius_px * g_HudScale;
+    float rx = (2.0f * eff_r) / static_cast<float>(width);
+    float ry = (2.0f * eff_r) / static_cast<float>(height);
     float x0 = ndc_x - rx;
     float x1 = ndc_x + rx;
     float y0 = ndc_y - ry;
@@ -454,8 +462,9 @@ void TextRendering_DrawPassengerBadge(
     if (width <= 0 || height <= 0 || badgeprogram_id == 0)
         return;
 
-    float rx = (2.0f * radius_px) / static_cast<float>(width);
-    float ry = (2.0f * radius_px) / static_cast<float>(height);
+    const float eff_r = radius_px * g_HudScale;
+    float rx = (2.0f * eff_r) / static_cast<float>(width);
+    float ry = (2.0f * eff_r) / static_cast<float>(height);
     float x0 = ndc_x - rx;
     float x1 = ndc_x + rx;
     float y0 = ndc_y - ry;
@@ -532,14 +541,14 @@ void TextRendering_DrawPassengerBadge(
         float gw = std::max(1.0f, max_gx - min_gx);
         float gh = std::max(1.0f, max_gy - min_gy);
 
-        // No TextRendering_PrintString: px = ndc * (width/2), e 1 unidade de glifo = 0.5 * textscale * font_scale pixels
-        float target_h_px = radius_px * 1.05f;
-        float target_w_px = radius_px * 1.35f;
-        float scale_h = (2.0f * target_h_px) / (gh * textscale);
-        float scale_w = (2.0f * target_w_px) / (gw * textscale);
+        // No TextRendering_PrintString: px = ndc * (width/2), e 1 unidade de glifo = 0.5 * textscale * g_HudScale * font_scale pixels
+        float target_h_px = eff_r * 1.05f;
+        float target_w_px = eff_r * 1.35f;
+        float scale_h = (2.0f * target_h_px) / (gh * textscale * g_HudScale);
+        float scale_w = (2.0f * target_w_px) / (gw * textscale * g_HudScale);
         float font_scale = std::min(scale_h, scale_w);
 
-        float eff_scale = font_scale * textscale;
+        float eff_scale = font_scale * textscale * g_HudScale;
         float sx = eff_scale / static_cast<float>(width);
         float sy = eff_scale / static_cast<float>(height);
         float center_gx = 0.5f * (min_gx + max_gx);
@@ -622,7 +631,7 @@ void TextRendering_PrintStringOutlinedCentered(
     if (!has_glyph)
         return;
 
-    float eff_scale = scale * textscale;
+    float eff_scale = scale * textscale * g_HudScale;
     float sx = eff_scale / static_cast<float>(width);
     float sy = eff_scale / static_cast<float>(height);
     float center_gx = 0.5f * (min_gx + max_gx);
@@ -630,8 +639,8 @@ void TextRendering_PrintStringOutlinedCentered(
     float draw_x = ndc_x - center_gx * sx;
     float draw_y = ndc_y - center_gy * sy;
 
-    float dx = (2.0f * outline_px) / static_cast<float>(width);
-    float dy = (2.0f * outline_px) / static_cast<float>(height);
+    float dx = (2.0f * outline_px * g_HudScale) / static_cast<float>(width);
+    float dy = (2.0f * outline_px * g_HudScale) / static_cast<float>(height);
     const float offsets[8][2] = {
         { -dx,  0.0f }, {  dx,  0.0f },
         { 0.0f, -dy  }, { 0.0f,  dy  },
@@ -725,7 +734,7 @@ void TextRendering_PrintStringColored(
         glUseProgram(0);
     }
 
-    TextRendering_PrintString(window, str, x, y, scale);
+    PrintStringRaw(window, str, x, y, scale * textscale);
 
     if (textcolor_uniform >= 0)
     {

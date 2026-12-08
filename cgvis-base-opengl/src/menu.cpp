@@ -8,12 +8,14 @@
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 #include <GLFW/glfw3.h>
 #include <stb_image.h>
 
 #include "antialiasing.h"
 #include "audio.h"
+#include "config.h"
 #include "mirrors.h"
 #include "scene.h"
 #include "water.h"
@@ -24,7 +26,10 @@ MenuSystem g_Menu;
 extern bool g_VsyncEnabled;
 extern bool g_IsFullscreen;
 extern bool g_DebugMode;
+extern float g_HudScale;
+extern std::vector<ResolutionOption> g_AvailableResolutions;
 
+void ApplyVideoMode(GLFWwindow* window, int width, int height, bool fullscreen);
 void ToggleFullscreen(GLFWwindow* window);
 void ApplyDebugMode(bool enabled);
 
@@ -35,14 +40,6 @@ namespace
 {
 
 const GLuint kMenuTextureUnit = 29; // Livre (cena 0..8, AA 14, mat 15, splash 30, texto 31)
-
-const char* const kResolutions[] = {
-    "1920 x 1080",
-    "1600 x 900",
-    "1280 x 720",
-    "2560 x 1440"
-};
-const int kNumResolutions = 4;
 
 const char* const kShadowLabels[] = {
     "Desligado",
@@ -56,6 +53,7 @@ enum SettingsRow
     SET_RESOLUTION = 0,
     SET_FULLSCREEN,
     SET_VSYNC,
+    SET_HUD_SCALE,
     SET_AA,
     SET_REFLECTIONS,
     SET_SHADOWS,
@@ -315,9 +313,16 @@ MenuSystem::MenuSystem()
     , m_BlurTexLoc(-1)
     , m_BlurDirLoc(-1)
     , m_ItemCount(0)
+    , m_ResDropdownOpen(false)
+    , m_ResDropdownHover(0)
+    , m_ResDropdownScroll(0)
+    , m_DropdownVisibleCount(0)
 {
     m_BlurFbo[0] = m_BlurFbo[1] = 0;
     m_BlurTex[0] = m_BlurTex[1] = 0;
+    m_DropdownBoxRect = ItemHitRect{ 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, false };
+    for (int i = 0; i < 10; ++i)
+        m_DropdownItemRects[i] = ItemHitRect{ 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, false };
     for (int i = 0; i < kMaxItems; ++i)
     {
         m_HoverAnim[i] = 0.0f;
@@ -393,7 +398,19 @@ void MenuSystem::Init(int fbW, int fbH)
 
     CreateBlurFramebuffers(m_FbW, m_FbH);
 
-    // Sincroniza estado inicial de reflexos com os módulos da engine
+    // Sincroniza estado inicial a partir de g_Config
+    m_ReflectionsEnabled = g_Config.reflections;
+    m_ShadowQuality      = g_Config.shadows;
+    m_ResolutionIndex    = 0;
+    for (int i = 0; i < static_cast<int>(g_AvailableResolutions.size()); ++i)
+    {
+        if (g_AvailableResolutions[i].width == g_Config.resolution_width &&
+            g_AvailableResolutions[i].height == g_Config.resolution_height)
+        {
+            m_ResolutionIndex = i;
+            break;
+        }
+    }
     g_Mirrors.SetEnabled(m_ReflectionsEnabled);
     g_Water.config.enable_planar_reflection = m_ReflectionsEnabled;
 
@@ -498,25 +515,28 @@ void MenuSystem::Destroy()
 
 void MenuSystem::OpenMainMenu()
 {
-    m_Screen        = MenuScreen::MainMenu;
-    m_ReturnScreen  = MenuScreen::MainMenu;
-    m_SelectedIndex = 0;
-    m_OpenAlpha     = 0.0f;
+    m_Screen          = MenuScreen::MainMenu;
+    m_ReturnScreen    = MenuScreen::MainMenu;
+    m_SelectedIndex   = 0;
+    m_OpenAlpha       = 0.0f;
+    m_ResDropdownOpen = false;
 }
 
 void MenuSystem::OpenPauseMenu()
 {
-    m_Screen        = MenuScreen::InGamePause;
-    m_ReturnScreen  = MenuScreen::InGamePause;
-    m_SelectedIndex = 0;
-    m_OpenAlpha     = 0.0f;
+    m_Screen          = MenuScreen::InGamePause;
+    m_ReturnScreen    = MenuScreen::InGamePause;
+    m_SelectedIndex   = 0;
+    m_OpenAlpha       = 0.0f;
+    m_ResDropdownOpen = false;
     for (int i = 0; i < kMaxItems; ++i)
         m_HoverAnim[i] = 0.0f;
 }
 
 void MenuSystem::CloseMenu()
 {
-    m_Screen = MenuScreen::None;
+    m_Screen          = MenuScreen::None;
+    m_ResDropdownOpen = false;
 }
 
 void MenuSystem::Update(double deltaT)
@@ -622,12 +642,12 @@ void MenuSystem::ComputeLayout(int fbW, int fbH)
     else if (m_Screen == MenuScreen::Settings)
     {
         m_ItemCount = SET_COUNT;
-        const float rowW    = 600.0f;
-        const float rowH    = 36.0f;
-        const float gap     = 6.0f;
-        const float startCy = 166.0f;
+        const float rowW    = 620.0f;
+        const float rowH    = 34.0f;
+        const float gap     = 5.0f;
+        const float startCy = 182.0f;
 
-        for (int i = 0; i < 9; ++i)
+        for (int i = 0; i < SET_BACK; ++i)
         {
             const float cy = startCy - i * (rowH + gap);
             float x0, y0, x1, y1, pxW, pxH;
@@ -638,8 +658,42 @@ void MenuSystem::ComputeLayout(int fbW, int fbH)
 
         // Botão Voltar na base
         float bx0, by0, bx1, by1, bpxW, bpxH;
-        LogicalToNdcRect(0.0f, -242.0f, 220.0f, 44.0f, fbW, fbH, uiScale, bx0, by0, bx1, by1, bpxW, bpxH);
+        LogicalToNdcRect(0.0f, -234.0f, 220.0f, 42.0f, fbW, fbH, uiScale, bx0, by0, bx1, by1, bpxW, bpxH);
         m_HitRects[SET_BACK] = ItemHitRect{ bx0, by0, bx1, by1, bx0, bx1, true };
+
+        // Layout do dropdown de resolução
+        m_DropdownBoxRect.valid = false;
+        m_DropdownVisibleCount  = 0;
+        for (int k = 0; k < 10; ++k)
+            m_DropdownItemRects[k].valid = false;
+
+        if (m_ResDropdownOpen && !g_AvailableResolutions.empty())
+        {
+            const int total = static_cast<int>(g_AvailableResolutions.size());
+            m_DropdownVisibleCount = std::min(total, 8);
+            const int maxScroll = std::max(0, total - m_DropdownVisibleCount);
+            m_ResDropdownScroll = std::max(0, std::min(m_ResDropdownScroll, maxScroll));
+
+            const float dropW  = 236.0f;
+            const float itemH  = 32.0f;
+            const float padY   = 6.0f;
+            const float dropH  = m_DropdownVisibleCount * itemH + padY * 2.0f;
+            const float topY   = 161.0f;
+            const float dropCx = 310.0f - dropW * 0.5f;
+            const float dropCy = topY - dropH * 0.5f;
+
+            float dx0, dy0, dx1, dy1, dpxW, dpxH;
+            LogicalToNdcRect(dropCx, dropCy, dropW, dropH, fbW, fbH, uiScale, dx0, dy0, dx1, dy1, dpxW, dpxH);
+            m_DropdownBoxRect = ItemHitRect{ dx0, dy0, dx1, dy1, dx0, dx1, true };
+
+            for (int k = 0; k < m_DropdownVisibleCount; ++k)
+            {
+                const float itemCy = topY - padY - (k + 0.5f) * itemH;
+                float ix0, iy0, ix1, iy1, ipxW, ipxH;
+                LogicalToNdcRect(dropCx, itemCy, dropW - 8.0f, itemH, fbW, fbH, uiScale, ix0, iy0, ix1, iy1, ipxW, ipxH);
+                m_DropdownItemRects[k] = ItemHitRect{ ix0, iy0, ix1, iy1, ix0, ix1, true };
+            }
+        }
     }
     else
     {
@@ -817,7 +871,7 @@ void MenuSystem::Render(GLFWwindow* window)
     {
         // Painel neutro grafite translúcido
         float cx0, cy0, cx1, cy1, cpxW, cpxH;
-        LogicalToNdcRect(0.0f, -6.0f, 680.0f, 566.0f, fbW, fbH, uiScale, cx0, cy0, cx1, cy1, cpxW, cpxH);
+        LogicalToNdcRect(0.0f, 4.0f, 700.0f, 566.0f, fbW, fbH, uiScale, cx0, cy0, cx1, cy1, cpxW, cpxH);
         DrawRoundedRect(
             m_PanelProgram, m_VAO, m_VBO,
             m_PanelRectSizeLoc, m_PanelRadiusLoc, m_PanelFillLoc, m_PanelBorderLoc, m_PanelBorderWidthLoc, m_PanelAlphaLoc,
@@ -828,12 +882,12 @@ void MenuSystem::Render(GLFWwindow* window)
             alpha
         );
 
-        const float titleY = (2.0f * 234.0f * uiScale) / static_cast<float>(fbH);
+        const float titleY = (2.0f * 250.0f * uiScale) / static_cast<float>(fbH);
         DrawCenteredText(window, "CONFIGURACOES", 0.0f, titleY, 1.18f * uiScale, 0.96f, 0.96f, 0.97f, alpha);
 
         // Divisória
         float dx0, dy0, dx1, dy1, dpxW, dpxH;
-        LogicalToNdcRect(0.0f, 204.0f, 600.0f, 1.0f, fbW, fbH, uiScale, dx0, dy0, dx1, dy1, dpxW, dpxH);
+        LogicalToNdcRect(0.0f, 220.0f, 620.0f, 1.0f, fbW, fbH, uiScale, dx0, dy0, dx1, dy1, dpxW, dpxH);
         DrawRoundedRect(
             m_PanelProgram, m_VAO, m_VBO,
             m_PanelRectSizeLoc, m_PanelRadiusLoc, m_PanelFillLoc, m_PanelBorderLoc, m_PanelBorderWidthLoc, m_PanelAlphaLoc,
@@ -851,22 +905,30 @@ void MenuSystem::Render(GLFWwindow* window)
         else if (g_TreeDrawRadius <= kTreeRadiusLow + 1.0f)
             treeLabel = "Baixa";
 
-        const char* rowNames[9] = {
-            "Resolucao *",
+        char resBuf[32];
+        snprintf(resBuf, sizeof(resBuf), "%d x %d", g_Config.resolution_width, g_Config.resolution_height);
+
+        char hudBuf[16];
+        snprintf(hudBuf, sizeof(hudBuf), "%.1fx", g_HudScale);
+
+        const char* rowNames[SET_BACK] = {
+            "Resolucao",
             "Tela Cheia",
             "V-Sync",
+            "Escala da HUD (Hi-DPI)",
             "Anti-Aliasing",
             "Reflexos",
-            "Sombras *",
+            "Sombras",
             "Distancia de Visao",
             "Audio",
             "Modo Debug"
         };
 
-        std::string rowValues[9] = {
-            kResolutions[m_ResolutionIndex],
+        std::string rowValues[SET_BACK] = {
+            resBuf,
             g_IsFullscreen ? "Ativada" : "Desativada",
             g_VsyncEnabled ? "Ativado" : "Desativado",
+            hudBuf,
             g_AntiAliasing.GetModeLabel(),
             m_ReflectionsEnabled ? "Ativados" : "Desativados",
             kShadowLabels[m_ShadowQuality],
@@ -875,12 +937,12 @@ void MenuSystem::Render(GLFWwindow* window)
             g_DebugMode ? "Ativado" : "Desativado"
         };
 
-        for (int i = 0; i < 9; ++i)
+        for (int i = 0; i < SET_BACK; ++i)
         {
             const float h = m_HoverAnim[i];
             const ItemHitRect& r = m_HitRects[i];
-            const float pxW = 600.0f * uiScale;
-            const float pxH = 36.0f * uiScale;
+            const float pxW = 620.0f * uiScale;
+            const float pxH = 34.0f * uiScale;
 
             glEnable(GL_BLEND);
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -900,30 +962,23 @@ void MenuSystem::Render(GLFWwindow* window)
 
             const float padX = (2.0f * 16.0f * uiScale) / static_cast<float>(fbW);
             const float cy   = 0.5f * (r.y0 + r.y1);
-            const bool isPlaceholder = (i == SET_RESOLUTION || i == SET_SHADOWS);
 
-            const float lblB = isPlaceholder ? (0.58f + 0.22f * h) : (0.76f + 0.24f * h);
-            DrawLeftText(window, rowNames[i], r.x0 + padX, cy, 0.85f * uiScale, lblB, lblB, lblB, alpha);
+            const float lblB = 0.76f + 0.24f * h;
+            DrawLeftText(window, rowNames[i], r.x0 + padX, cy, 0.84f * uiScale, lblB, lblB, lblB, alpha);
 
-            const std::string valStr = "<  " + rowValues[i] + "  >";
-            const float valB = isPlaceholder ? (0.58f + 0.26f * h) : (0.80f + 0.20f * h);
-            DrawRightText(window, valStr, r.x1 - padX, cy, 0.85f * uiScale, valB, valB, valB, alpha);
+            const std::string valStr = (i == SET_RESOLUTION)
+                ? (rowValues[i] + (m_ResDropdownOpen ? "  ^" : "  v"))
+                : ("<  " + rowValues[i] + "  >");
+            const float valB = 0.80f + 0.20f * h;
+            DrawRightText(window, valStr, r.x1 - padX, cy, 0.84f * uiScale, valB, valB, valB, alpha);
         }
-
-        // Nota sobre placeholders
-        const float noteY = (2.0f * -194.0f * uiScale) / static_cast<float>(fbH);
-        DrawCenteredText(
-            window,
-            "* Resolucao e Sombras sao placeholders (ainda sem efeito grafico)",
-            0.0f, noteY, 0.66f * uiScale, 0.55f, 0.58f, 0.63f, alpha * 0.9f
-        );
 
         // Botão Voltar
         {
             const float h = m_HoverAnim[SET_BACK];
             const ItemHitRect& r = m_HitRects[SET_BACK];
             const float pxW = 220.0f * uiScale;
-            const float pxH = 44.0f * uiScale;
+            const float pxH = 42.0f * uiScale;
 
             glEnable(GL_BLEND);
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -940,6 +995,61 @@ void MenuSystem::Render(GLFWwindow* window)
 
             const float tb = 0.80f + 0.20f * h;
             DrawCenteredText(window, "Voltar", 0.5f * (r.x0 + r.x1), 0.5f * (r.y0 + r.y1), 0.92f * uiScale, tb, tb, tb, alpha);
+        }
+
+        // Dropdown de resolução desenhado por cima das linhas
+        if (m_ResDropdownOpen && m_DropdownBoxRect.valid && m_DropdownVisibleCount > 0)
+        {
+            const float dropW = 236.0f * uiScale;
+            const float dropH = (m_DropdownVisibleCount * 32.0f + 12.0f) * uiScale;
+
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+            DrawRoundedRect(
+                m_PanelProgram, m_VAO, m_VBO,
+                m_PanelRectSizeLoc, m_PanelRadiusLoc, m_PanelFillLoc, m_PanelBorderLoc, m_PanelBorderWidthLoc, m_PanelAlphaLoc,
+                m_DropdownBoxRect.x0, m_DropdownBoxRect.y0, m_DropdownBoxRect.x1, m_DropdownBoxRect.y1,
+                dropW, dropH,
+                8.0f * uiScale, 1.0f * uiScale,
+                0.055f, 0.060f, 0.075f, 0.96f,
+                1.0f, 1.0f, 1.0f, 0.22f,
+                alpha
+            );
+
+            for (int k = 0; k < m_DropdownVisibleCount; ++k)
+            {
+                const int idx = m_ResDropdownScroll + k;
+                if (idx < 0 || idx >= static_cast<int>(g_AvailableResolutions.size()))
+                    continue;
+
+                const ItemHitRect& ir = m_DropdownItemRects[k];
+                const bool isHover  = (idx == m_ResDropdownHover);
+                const bool isActive = (idx == m_ResolutionIndex);
+
+                if (isHover)
+                {
+                    glEnable(GL_BLEND);
+                    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                    DrawRoundedRect(
+                        m_PanelProgram, m_VAO, m_VBO,
+                        m_PanelRectSizeLoc, m_PanelRadiusLoc, m_PanelFillLoc, m_PanelBorderLoc, m_PanelBorderWidthLoc, m_PanelAlphaLoc,
+                        ir.x0, ir.y0, ir.x1, ir.y1, (236.0f - 8.0f) * uiScale, 32.0f * uiScale,
+                        5.0f * uiScale, 0.0f,
+                        1.0f, 1.0f, 1.0f, 0.14f,
+                        0.0f, 0.0f, 0.0f, 0.0f,
+                        alpha
+                    );
+                }
+
+                char optBuf[36];
+                const ResolutionOption& opt = g_AvailableResolutions[idx];
+                snprintf(optBuf, sizeof(optBuf), isActive ? "* %d x %d" : "  %d x %d", opt.width, opt.height);
+
+                const float padX = (2.0f * 14.0f * uiScale) / static_cast<float>(fbW);
+                const float tb = (isHover || isActive) ? 1.0f : 0.74f;
+                DrawLeftText(window, optBuf, ir.x0 + padX, 0.5f * (ir.y0 + ir.y1), 0.80f * uiScale, tb, tb, tb, alpha);
+            }
         }
     }
 
@@ -978,10 +1088,19 @@ void MenuSystem::ActivateItem(GLFWwindow* window, int index, int dir)
     }
     else if (m_Screen == MenuScreen::Settings)
     {
+        bool changed = false;
         switch (index)
         {
             case SET_RESOLUTION:
-                m_ResolutionIndex = (m_ResolutionIndex + dir + kNumResolutions) % kNumResolutions;
+                if (!g_AvailableResolutions.empty())
+                {
+                    m_ResDropdownOpen = !m_ResDropdownOpen;
+                    if (m_ResDropdownOpen)
+                    {
+                        m_ResDropdownHover  = m_ResolutionIndex;
+                        m_ResDropdownScroll = std::max(0, m_ResolutionIndex - 3);
+                    }
+                }
                 break;
 
             case SET_FULLSCREEN:
@@ -990,8 +1109,23 @@ void MenuSystem::ActivateItem(GLFWwindow* window, int index, int dir)
 
             case SET_VSYNC:
                 g_VsyncEnabled = !g_VsyncEnabled;
+                g_Config.vsync = g_VsyncEnabled;
                 glfwSwapInterval(g_VsyncEnabled ? 1 : 0);
+                changed = true;
                 break;
+
+            case SET_HUD_SCALE:
+            {
+                const float scales[3] = { 1.0f, 1.5f, 2.0f };
+                int cur = 0;
+                if (g_HudScale >= 1.75f)      cur = 2;
+                else if (g_HudScale >= 1.25f) cur = 1;
+                const int next = (cur + dir + 3) % 3;
+                g_HudScale         = scales[next];
+                g_Config.hud_scale = g_HudScale;
+                changed = true;
+                break;
+            }
 
             case SET_AA:
             {
@@ -1009,17 +1143,23 @@ void MenuSystem::ActivateItem(GLFWwindow* window, int index, int dir)
                 }
                 int next = (cur + dir + 5) % 5;
                 g_AntiAliasing.SetMode(modes[next]);
+                g_Config.aa_mode = next;
+                changed = true;
                 break;
             }
 
             case SET_REFLECTIONS:
                 m_ReflectionsEnabled = !m_ReflectionsEnabled;
+                g_Config.reflections = m_ReflectionsEnabled;
                 g_Mirrors.SetEnabled(m_ReflectionsEnabled);
                 g_Water.config.enable_planar_reflection = m_ReflectionsEnabled;
+                changed = true;
                 break;
 
             case SET_SHADOWS:
-                m_ShadowQuality = (m_ShadowQuality + dir + kNumShadows) % kNumShadows;
+                m_ShadowQuality  = (m_ShadowQuality + dir + kNumShadows) % kNumShadows;
+                g_Config.shadows = m_ShadowQuality;
+                changed = true;
                 break;
 
             case SET_TREES:
@@ -1029,16 +1169,22 @@ void MenuSystem::ActivateItem(GLFWwindow* window, int index, int dir)
                 if (g_TreeDrawRadius <= 0.0f)                   cur = 2;
                 else if (g_TreeDrawRadius <= kTreeRadiusLow + 1.0f) cur = 0;
                 int next = (cur + dir + 3) % 3;
-                g_TreeDrawRadius = radii[next];
+                g_TreeDrawRadius       = radii[next];
+                g_Config.view_distance = next;
+                changed = true;
                 break;
             }
 
             case SET_AUDIO:
                 g_Audio.SetMuted(!g_Audio.IsMuted());
+                g_Config.audio_muted = g_Audio.IsMuted();
+                changed = true;
                 break;
 
             case SET_DEBUG:
                 ApplyDebugMode(!g_DebugMode);
+                g_Config.debug_mode = g_DebugMode;
+                changed = true;
                 break;
 
             case SET_BACK:
@@ -1049,6 +1195,8 @@ void MenuSystem::ActivateItem(GLFWwindow* window, int index, int dir)
             default:
                 break;
         }
+        if (changed)
+            Config_Save(g_Config);
     }
 }
 
@@ -1057,12 +1205,56 @@ void MenuSystem::OnKey(GLFWwindow* window, int key, int action)
     if (!IsOpen() || action != GLFW_PRESS)
         return;
 
+    if (m_Screen == MenuScreen::Settings && m_ResDropdownOpen)
+    {
+        const int total = static_cast<int>(g_AvailableResolutions.size());
+        if (key == GLFW_KEY_ESCAPE)
+        {
+            m_ResDropdownOpen = false;
+        }
+        else if (key == GLFW_KEY_UP || key == GLFW_KEY_W)
+        {
+            if (total > 0)
+            {
+                m_ResDropdownHover = (m_ResDropdownHover - 1 + total) % total;
+                if (m_ResDropdownHover < m_ResDropdownScroll)
+                    m_ResDropdownScroll = m_ResDropdownHover;
+                else if (m_ResDropdownHover >= m_ResDropdownScroll + 8)
+                    m_ResDropdownScroll = m_ResDropdownHover - 7;
+            }
+        }
+        else if (key == GLFW_KEY_DOWN || key == GLFW_KEY_S)
+        {
+            if (total > 0)
+            {
+                m_ResDropdownHover = (m_ResDropdownHover + 1) % total;
+                if (m_ResDropdownHover < m_ResDropdownScroll)
+                    m_ResDropdownScroll = m_ResDropdownHover;
+                else if (m_ResDropdownHover >= m_ResDropdownScroll + 8)
+                    m_ResDropdownScroll = m_ResDropdownHover - 7;
+            }
+        }
+        else if (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER || key == GLFW_KEY_SPACE)
+        {
+            if (m_ResDropdownHover >= 0 && m_ResDropdownHover < total)
+            {
+                m_ResolutionIndex = m_ResDropdownHover;
+                const ResolutionOption& opt = g_AvailableResolutions[m_ResolutionIndex];
+                ApplyVideoMode(window, opt.width, opt.height, g_IsFullscreen);
+                Config_Save(g_Config);
+            }
+            m_ResDropdownOpen = false;
+        }
+        return;
+    }
+
     if (key == GLFW_KEY_ESCAPE)
     {
         if (m_Screen == MenuScreen::Settings)
         {
-            m_Screen        = m_ReturnScreen;
-            m_SelectedIndex = 1;
+            m_ResDropdownOpen = false;
+            m_Screen          = m_ReturnScreen;
+            m_SelectedIndex   = 1;
         }
         else if (m_Screen == MenuScreen::InGamePause)
         {
@@ -1084,12 +1276,12 @@ void MenuSystem::OnKey(GLFWwindow* window, int key, int action)
     }
     else if ((key == GLFW_KEY_LEFT || key == GLFW_KEY_A) && m_Screen == MenuScreen::Settings)
     {
-        if (m_SelectedIndex != SET_BACK)
+        if (m_SelectedIndex != SET_BACK && m_SelectedIndex != SET_RESOLUTION)
             ActivateItem(window, m_SelectedIndex, -1);
     }
     else if ((key == GLFW_KEY_RIGHT || key == GLFW_KEY_D) && m_Screen == MenuScreen::Settings)
     {
-        if (m_SelectedIndex != SET_BACK)
+        if (m_SelectedIndex != SET_BACK && m_SelectedIndex != SET_RESOLUTION)
             ActivateItem(window, m_SelectedIndex, 1);
     }
     else if (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER || key == GLFW_KEY_SPACE)
@@ -1110,6 +1302,22 @@ void MenuSystem::OnCursorPos(GLFWwindow* window, double xpos, double ypos)
 
     const float ndcX = 2.0f * static_cast<float>(xpos / winW) - 1.0f;
     const float ndcY = 1.0f - 2.0f * static_cast<float>(ypos / winH);
+
+    if (m_Screen == MenuScreen::Settings && m_ResDropdownOpen)
+    {
+        for (int k = 0; k < m_DropdownVisibleCount; ++k)
+        {
+            const ItemHitRect& ir = m_DropdownItemRects[k];
+            if (!ir.valid)
+                continue;
+            if (ndcX >= ir.x0 && ndcX <= ir.x1 && ndcY >= ir.y0 && ndcY <= ir.y1)
+            {
+                m_ResDropdownHover = m_ResDropdownScroll + k;
+                break;
+            }
+        }
+        return;
+    }
 
     for (int i = 0; i < m_ItemCount; ++i)
     {
@@ -1137,6 +1345,31 @@ void MenuSystem::OnMouseButton(GLFWwindow* window, int button, int action, doubl
     const float ndcX = 2.0f * static_cast<float>(xpos / winW) - 1.0f;
     const float ndcY = 1.0f - 2.0f * static_cast<float>(ypos / winH);
 
+    if (m_Screen == MenuScreen::Settings && m_ResDropdownOpen)
+    {
+        for (int k = 0; k < m_DropdownVisibleCount; ++k)
+        {
+            const ItemHitRect& ir = m_DropdownItemRects[k];
+            if (!ir.valid)
+                continue;
+            if (ndcX >= ir.x0 && ndcX <= ir.x1 && ndcY >= ir.y0 && ndcY <= ir.y1)
+            {
+                const int idx = m_ResDropdownScroll + k;
+                if (idx >= 0 && idx < static_cast<int>(g_AvailableResolutions.size()))
+                {
+                    m_ResolutionIndex = idx;
+                    const ResolutionOption& opt = g_AvailableResolutions[m_ResolutionIndex];
+                    ApplyVideoMode(window, opt.width, opt.height, g_IsFullscreen);
+                    Config_Save(g_Config);
+                }
+                m_ResDropdownOpen = false;
+                return;
+            }
+        }
+        m_ResDropdownOpen = false;
+        return;
+    }
+
     for (int i = 0; i < m_ItemCount; ++i)
     {
         const ItemHitRect& r = m_HitRects[i];
@@ -1146,7 +1379,7 @@ void MenuSystem::OnMouseButton(GLFWwindow* window, int button, int action, doubl
         {
             m_SelectedIndex = i;
             int dir = 1;
-            if (m_Screen == MenuScreen::Settings && i != SET_BACK)
+            if (m_Screen == MenuScreen::Settings && i != SET_BACK && i != SET_RESOLUTION)
             {
                 // Metade esquerda da área de valor decrementa, metade direita incrementa
                 const float mid = 0.5f * (r.valX0 + r.valX1);
@@ -1157,4 +1390,18 @@ void MenuSystem::OnMouseButton(GLFWwindow* window, int button, int action, doubl
             break;
         }
     }
+}
+
+void MenuSystem::OnScroll(double yoffset)
+{
+    if (!IsOpen() || m_Screen != MenuScreen::Settings || !m_ResDropdownOpen)
+        return;
+
+    const int total = static_cast<int>(g_AvailableResolutions.size());
+    if (total <= m_DropdownVisibleCount)
+        return;
+
+    const int maxScroll = total - m_DropdownVisibleCount;
+    const int step = (yoffset > 0.0) ? -1 : 1;
+    m_ResDropdownScroll = std::max(0, std::min(maxScroll, m_ResDropdownScroll + step));
 }

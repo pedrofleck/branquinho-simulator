@@ -8,9 +8,10 @@
 //   - Menu Inicial sobre a imagem placeholder de fundo (data/splash/splash_loading.png)
 //   - Menu em Jogo (Pause) sobreposto à cena congelada com blur Gaussiano de fundo
 //   - Tela de Configurações unificada:
-//       * Resolucao (placeholder)
+//       * Resolucao (funcional - detectada do monitor)
 //       * Tela Cheia (funcional)
 //       * V-Sync (funcional)
+//       * Escala da HUD (Hi-DPI): 1.0x (padrao) / 1.5x / 2.0x (funcional)
 //       * Anti-Aliasing: Desligado / FXAA (padrao) / MSAA 2x / 4x / 8x (funcional)
 //       * Reflexos: Ativados / Desativados (agua planar + retrovisores, funcional)
 //       * Sombras: Desligado (padrao) / Baixo / Alto (placeholder)
@@ -69,6 +70,7 @@ public:
     void OnKey(GLFWwindow* window, int key, int action);
     void OnMouseButton(GLFWwindow* window, int button, int action, double xpos, double ypos);
     void OnCursorPos(GLFWwindow* window, double xpos, double ypos);
+    void OnScroll(double yoffset);
 
 private:
     struct ItemHitRect
@@ -133,6 +135,13 @@ private:
 
     ItemHitRect m_HitRects[kMaxItems];
     int         m_ItemCount;
+
+    bool        m_ResDropdownOpen;
+    int         m_ResDropdownHover;
+    int         m_ResDropdownScroll;
+    ItemHitRect m_DropdownBoxRect;
+    ItemHitRect m_DropdownItemRects[10];
+    int         m_DropdownVisibleCount;
 };
 
 extern MenuSystem g_Menu;

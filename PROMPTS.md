@@ -401,3 +401,17 @@ PROMPT: Vamos implementar um menu em jogo e inicial! O fundo do inicial, por hor
 
 PROMPT: O menu tá "muito IA", deixe-o um pouco mais simples e bonito
 A distância de árvores não é só de árvores, né? Inclui postes e prédios, se não incluir, inclua. E não tá aparecendo a opção "todas" também. O modo debug, por hora, tem que estar ativado por padrão. Demorou, também, para aprecer o menu inicial, faça a tela de carregamento ficar até o menu estar completamente carregado
+
+
+---
+
+# Resolucao funcional, escala Hi-DPI da HUD e persistencia em settings.cfg
+
+PROMPT: Como podemos implementar resolução? E quero também ativar um modo Hi-DPI para dobrar o tamanho dos elementos da HUD em 1.5x ou 2.0x (sendo 1.0x o padrão). E quero que ele detecte a resolução do desktop para ser o padrão inicial e que as configurações sejam salvas localmente (Documentos/Branquinho) num .cfg
+
+
+---
+
+# Dropdown de resolucao por aspect ratio, limpeza das configuracoes e splash inicial de 5s
+
+PROMPT: Faça a resolução ser um dropdown menu e seguir somente o aspecto da tela (16x10, 4x3, 16x9, etc.). Tire o texto dizendo que sombras são placeholder e o aviso que as configurações foram salvas. Aumente o tempo que a tela com o logo do Inf e UFRGS aparece em 2 segundos mas já carregando o jogo de fundo na outra thread

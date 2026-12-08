@@ -24,6 +24,7 @@ set(SOURCES
   src/particles.cpp     # Sistema de partículas de fumaça dos pneus e escapamento (Option A + C)
   src/mirrors.cpp       # Retrovisores externos com câmera traseira fixa renderizada em FBO (opção B)
   src/menu.cpp          # Menu inicial, menu em jogo (pause) com blur e tela de configurações
+  src/config.cpp        # Persistência de configurações em Documentos/Branquinho/settings.cfg
 
   # Infraestrutura da disciplina e utilitários
   src/correcao.cpp      # Callback mandatório para testes automatizados da disciplina (não alterar)
@@ -125,7 +126,7 @@ if(WIN32)
 
   message(STATUS "LIBGLFW = ${LIBGLFW}")
 
-  target_link_libraries(${EXECUTABLE_NAME} ${LIBGLFW} ${CMAKE_THREAD_LIBS_INIT} gdi32 opengl32)
+  target_link_libraries(${EXECUTABLE_NAME} ${LIBGLFW} ${CMAKE_THREAD_LIBS_INIT} gdi32 opengl32 shell32)
 
 elseif(UNIX)
 

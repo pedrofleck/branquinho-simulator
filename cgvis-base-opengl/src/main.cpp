@@ -23,6 +23,7 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
@@ -44,12 +45,20 @@
 #include "particles.h"
 #include "mirrors.h"
 #include "menu.h"
+#include "config.h"
+
+extern float g_HudScale;
 
 // Variáveis de controle de execução
 bool g_VsyncEnabled = true;  // Sincronização vertical (V-Sync) ativa por padrão
 bool g_SplashActive = true;  // Bloqueia comandos de gameplay enquanto a splash screen está ativa
 bool g_ShowPoleIDs  = false; // Exibe rótulos "#ID" acima dos postes e props próximos (alternável com F9)
 bool g_DebugMode    = true;  // Habilita teclas F de debug, editores, IDs e métricas de FPS/AA
+
+// Resoluções disponíveis detectadas do monitor primário
+std::vector<ResolutionOption> g_AvailableResolutions;
+int g_DesktopWidth  = 1280;
+int g_DesktopHeight = 720;
 
 // Configuração inicial do ônibus na cena (coordenadas do mapa e orientação em graus)
 constexpr float BUS_INITIAL_X       = -683.8f;
@@ -84,6 +93,7 @@ void CursorPosCallback(GLFWwindow* window, double xpos, double ypos);
 void ScrollCallback(GLFWwindow* window, double xoffset, double yoffset);
 void Correcao_KeyCallback(int key, int action, int mod);
 void ToggleFullscreen(GLFWwindow* window);
+void ApplyVideoMode(GLFWwindow* window, int width, int height, bool fullscreen);
 void ApplyDebugMode(bool enabled);
 void ClearGameplayInputs();
 void SetWorkingDirectoryToExecutable();
@@ -117,31 +127,82 @@ int main(int argc, char* argv[])
 
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
 
-    // Obtém o monitor primário e seu modo de vídeo atual para iniciar em tela cheia
+    // Obtém o monitor primário e seu modo de vídeo atual (desktop)
     GLFWmonitor* monitor = glfwGetPrimaryMonitor();
     const GLFWvidmode* mode = glfwGetVideoMode(monitor);
+    g_DesktopWidth  = mode->width;
+    g_DesktopHeight = mode->height;
 
-    // Centraliza a posição padrão da janela para quando sair da tela cheia pela 1ª vez
-    g_WindowedX = (mode->width - g_WindowedWidth) / 2;
-    g_WindowedY = (mode->height - g_WindowedHeight) / 2;
+    // Lista resoluções suportadas pelo monitor com o mesmo aspect ratio do desktop (>= 800x600 e <= desktop)
+    {
+        const double desktopAspect = static_cast<double>(g_DesktopWidth) / static_cast<double>(g_DesktopHeight);
+        int vmCount = 0;
+        const GLFWvidmode* modes = glfwGetVideoModes(monitor, &vmCount);
+        for (int i = 0; i < vmCount; ++i)
+        {
+            const int w = modes[i].width;
+            const int h = modes[i].height;
+            if (w < 800 || h < 600 || w > g_DesktopWidth || h > g_DesktopHeight)
+                continue;
+            const double aspect = static_cast<double>(w) / static_cast<double>(h);
+            if (std::fabs(aspect - desktopAspect) > 0.03)
+                continue;
+            bool dup = false;
+            for (const ResolutionOption& r : g_AvailableResolutions)
+            {
+                if (r.width == w && r.height == h) { dup = true; break; }
+            }
+            if (!dup)
+                g_AvailableResolutions.push_back(ResolutionOption{ w, h });
+        }
+        bool hasDesktop = false;
+        for (const ResolutionOption& r : g_AvailableResolutions)
+        {
+            if (r.width == g_DesktopWidth && r.height == g_DesktopHeight) { hasDesktop = true; break; }
+        }
+        if (!hasDesktop)
+            g_AvailableResolutions.push_back(ResolutionOption{ g_DesktopWidth, g_DesktopHeight });
+        std::sort(g_AvailableResolutions.begin(), g_AvailableResolutions.end(),
+            [](const ResolutionOption& a, const ResolutionOption& b) {
+                return (a.width != b.width) ? (a.width > b.width) : (a.height > b.height);
+            });
+    }
 
-    // Mantém o mesmo formato de cor/refresh do desktop (borderless fullscreen)
+    // Carrega configurações salvas em <Documentos>/Branquinho/settings.cfg (padrão = resolução do desktop)
+    Config_Load(g_Config, g_DesktopWidth, g_DesktopHeight);
+    g_IsFullscreen = g_Config.fullscreen;
+    g_VsyncEnabled = g_Config.vsync;
+    g_DebugMode    = g_Config.debug_mode;
+    g_HudScale     = g_Config.hud_scale;
+    if (g_Config.view_distance == 0)      g_TreeDrawRadius = kTreeRadiusLow;
+    else if (g_Config.view_distance == 2) g_TreeDrawRadius = kTreeRadiusAll;
+    else                                  g_TreeDrawRadius = kTreeRadiusMed;
+
+    g_WindowedWidth  = std::min(g_Config.resolution_width, g_DesktopWidth);
+    g_WindowedHeight = std::min(g_Config.resolution_height, g_DesktopHeight);
+    g_WindowedX      = std::max(0, (g_DesktopWidth - g_WindowedWidth) / 2);
+    g_WindowedY      = std::max(30, (g_DesktopHeight - g_WindowedHeight) / 2);
+
+    // Mantém o mesmo formato de cor/refresh do desktop
     glfwWindowHint(GLFW_RED_BITS, mode->redBits);
     glfwWindowHint(GLFW_GREEN_BITS, mode->greenBits);
     glfwWindowHint(GLFW_BLUE_BITS, mode->blueBits);
     glfwWindowHint(GLFW_REFRESH_RATE, mode->refreshRate);
 
-    GLFWwindow* window = glfwCreateWindow(
-        mode->width, mode->height,
-        "INF01047 - Branquinho Simulator",
-        monitor, NULL
-    );
+    GLFWwindow* window = g_IsFullscreen
+        ? glfwCreateWindow(g_Config.resolution_width, g_Config.resolution_height,
+                           "INF01047 - Branquinho Simulator", monitor, NULL)
+        : glfwCreateWindow(g_WindowedWidth, g_WindowedHeight,
+                           "INF01047 - Branquinho Simulator", NULL, NULL);
     if (!window)
     {
         glfwTerminate();
         fprintf(stderr, "ERROR: glfwCreateWindow() failed.\n");
         std::exit(EXIT_FAILURE);
     }
+
+    if (!g_IsFullscreen)
+        glfwSetWindowPos(window, g_WindowedX, g_WindowedY);
 
     // Registramos os tratadores de eventos de entrada
     glfwSetKeyCallback(window, KeyCallback);
@@ -186,7 +247,7 @@ int main(int argc, char* argv[])
     SceneAsyncLoader loader;
     loader.Start(static_cast<int>(maxTexSize));
 
-    const double kSplash1Duration      = 3.0;
+    const double kSplash1Duration      = 5.0;
     const double kFadeDuration         = 0.35;
     const double kCompleteHoldDuration = 0.25;
     const float  kMaxBarSpeed          = 1.6f;
@@ -274,13 +335,22 @@ int main(int argc, char* argv[])
     // Inicializamos o subsistema de rasterização de fontes para o HUD e o sistema de áudio
     TextRendering_Init();
     g_Audio.Init("../../../data/branquinho_v2/sound/");
+    g_Audio.SetMuted(g_Config.audio_muted);
     g_Audio.SetPaused(true);
     splash.PresentLoading(window, 0.92f, 1.0f);
 
     int curFbW = 800, curFbH = 600;
     glfwGetFramebufferSize(window, &curFbW, &curFbH);
     g_AntiAliasing.Init(curFbW, curFbH);
+    {
+        const AAMode modes[5] = {
+            AAMode::Off, AAMode::FXAA, AAMode::MSAA2x, AAMode::MSAA4x, AAMode::MSAA8x
+        };
+        if (g_Config.aa_mode >= 0 && g_Config.aa_mode <= 4)
+            g_AntiAliasing.SetMode(modes[g_Config.aa_mode]);
+    }
     g_Water.Init(curFbW, curFbH);
+    g_Water.config.enable_planar_reflection = g_Config.reflections;
     g_Smoke.Init();
     {
         glm::vec3 body_min(-1.27f, 0.39f, -8.37f), body_max(1.25f, 3.21f, 3.67f);
@@ -291,6 +361,7 @@ int main(int argc, char* argv[])
             body_max = body_it->second.bbox_max;
         }
         g_Mirrors.Init(*branquinhomodel, body_min, body_max);
+        g_Mirrors.SetEnabled(g_Config.reflections);
     }
     splash.PresentLoading(window, 0.96f, 1.0f);
 
@@ -633,6 +704,21 @@ int main(int argc, char* argv[])
         glfwPollEvents();
     }
 
+    // Sincroniza configurações que podem ter sido alteradas via atalhos e salva em disco
+    g_Config.fullscreen  = g_IsFullscreen;
+    g_Config.vsync       = g_VsyncEnabled;
+    g_Config.debug_mode  = g_DebugMode;
+    g_Config.audio_muted = g_Audio.IsMuted();
+    g_Config.hud_scale   = g_HudScale;
+    g_Config.aa_mode     = static_cast<int>(g_AntiAliasing.GetMode() == AAMode::Off ? 0 :
+                           g_AntiAliasing.GetMode() == AAMode::FXAA ? 1 :
+                           g_AntiAliasing.GetMode() == AAMode::MSAA2x ? 2 :
+                           g_AntiAliasing.GetMode() == AAMode::MSAA4x ? 3 : 4);
+    if (g_TreeDrawRadius <= 0.0f)                   g_Config.view_distance = 2;
+    else if (g_TreeDrawRadius <= kTreeRadiusLow + 1.0f) g_Config.view_distance = 0;
+    else                                            g_Config.view_distance = 1;
+    Config_Save(g_Config);
+
     // Finalizamos e liberamos recursos de menu, áudio, retrovisores, fumaça, água, AA e da GLFW
     g_Menu.Destroy();
     g_Audio.Shutdown();
@@ -707,8 +793,14 @@ void CursorPosCallback(GLFWwindow* window, double xpos, double ypos)
 
 void ScrollCallback(GLFWwindow* window, double xoffset, double yoffset)
 {
-    if (g_SplashActive || g_Menu.IsOpen())
+    if (g_SplashActive)
         return;
+
+    if (g_Menu.IsOpen())
+    {
+        g_Menu.OnScroll(yoffset);
+        return;
+    }
 
     if (g_Props.IsEditorActive() && g_Camera.mode == Camera::Free)
         g_Props.OnScroll(window, yoffset);
@@ -744,28 +836,40 @@ void ApplyDebugMode(bool enabled)
     printf("Modo Debug: %s\n", g_DebugMode ? "ATIVADO" : "DESATIVADO");
 }
 
-void ToggleFullscreen(GLFWwindow* window)
+void ApplyVideoMode(GLFWwindow* window, int width, int height, bool fullscreen)
 {
-    g_IsFullscreen = !g_IsFullscreen;
+    width  = std::max(800, std::min(width, g_DesktopWidth));
+    height = std::max(600, std::min(height, g_DesktopHeight));
 
-    if (g_IsFullscreen)
+    g_Config.resolution_width  = width;
+    g_Config.resolution_height = height;
+    g_Config.fullscreen        = fullscreen;
+    g_IsFullscreen             = fullscreen;
+
+    GLFWmonitor* monitor = glfwGetPrimaryMonitor();
+    const GLFWvidmode* mode = glfwGetVideoMode(monitor);
+
+    if (fullscreen)
     {
-        // Salva posição e tamanho atuais da janela antes de ir para tela cheia
-        glfwGetWindowPos(window, &g_WindowedX, &g_WindowedY);
-        glfwGetWindowSize(window, &g_WindowedWidth, &g_WindowedHeight);
-
-        GLFWmonitor* monitor = glfwGetPrimaryMonitor();
-        const GLFWvidmode* mode = glfwGetVideoMode(monitor);
-        glfwSetWindowMonitor(window, monitor, 0, 0, mode->width, mode->height, mode->refreshRate);
+        glfwSetWindowMonitor(window, monitor, 0, 0, width, height, mode->refreshRate);
     }
     else
     {
-        // Volta para janela com a posição e o tamanho salvos
-        glfwSetWindowMonitor(window, nullptr, g_WindowedX, g_WindowedY, g_WindowedWidth, g_WindowedHeight, 0);
+        g_WindowedWidth  = width;
+        g_WindowedHeight = height;
+        g_WindowedX      = std::max(0, (g_DesktopWidth - width) / 2);
+        g_WindowedY      = std::max(30, (g_DesktopHeight - height) / 2);
+        glfwSetWindowMonitor(window, nullptr, g_WindowedX, g_WindowedY, width, height, 0);
     }
 
     // Reaplica V-Sync, pois alguns drivers resetam ao trocar de modo
     glfwSwapInterval(g_VsyncEnabled ? 1 : 0);
+}
+
+void ToggleFullscreen(GLFWwindow* window)
+{
+    ApplyVideoMode(window, g_Config.resolution_width, g_Config.resolution_height, !g_IsFullscreen);
+    Config_Save(g_Config);
 }
 
 void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
