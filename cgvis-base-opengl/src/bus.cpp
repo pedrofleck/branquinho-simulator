@@ -838,6 +838,8 @@ void Bus::DrawParts(ObjModel& model, bool translucent)
             object_id = BLINKER_LIGHT;
         else if (shape_name == "emissive_blinkerR" && IsRightBlinkerLit())
             object_id = BLINKER_LIGHT;
+        else if (headlight_state >= 1 && shape_name == "Letreiros\\M_Matrix_Z")
+            object_id = BUS_SIGN_LIGHT;
         else if (stop_requested && shape_name == "17.230\\VW_PARADASOLICITADAPAINEL")
             object_id = STOP_REQUEST_LIGHT;
         glUniform1i(g_object_id_uniform, object_id);

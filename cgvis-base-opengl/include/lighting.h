@@ -202,7 +202,17 @@ public:
     // Renderiza rótulos "#ID" flutuantes acima dos postes próximos a focus_pos.
     void DrawLightPoleIDs(GLFWwindow* window, const glm::mat4& view, const glm::mat4& projection, const glm::vec3& focus_pos, float max_dist = 130.0f) const;
 
+    // Renderiza efeitos ópticos na câmera (flare, starburst, reflexo de lente e ofuscamento)
+    // quando a câmera passa na frente de faróis, lanternas, piscas ou postes acesos.
+    void DrawCameraLightGlare(GLFWwindow* window, const glm::mat4& view, const glm::mat4& projection, const glm::vec3& cam_pos);
+
 private:
+    bool   glare_gl_initialized;
+    GLuint glare_program_id;
+    GLuint glare_vao;
+    GLuint glare_vbo;
+
+    void InitGlareResources();
     void SyncSunAngleFromTime();
     void AdvanceTimeHours(double delta_hours);
 };

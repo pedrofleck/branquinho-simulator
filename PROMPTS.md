@@ -325,3 +325,21 @@ PROMPT: Faça com que a luz de freio (vermelha) e os piscas/pisca-alerta (âmbar
 # Preservação da textura das lentes, ajuste cromático e redução de intensidade
 
 PROMPT: Faça com que todas as luzes do ônibus preservem de forma transparente a textura original das lentes por baixo da emissão luminosa, ajustando os tons de laranja e vermelho para cores mais puras e saturadas em espaço linear. Reduza a intensidade de iluminação no cenário para o pisca (pouco), lanterna traseira acesa (pouco), luz de freio (médio) e luz de ré (muito). Vincule o acionamento das lanternas traseiras (sem freio) exclusivamente à tecla `L`, acendendo-as apenas junto com os faróis principais.
+
+---
+
+# Emissividade fraca no letreiro do ônibus enquanto ligado
+
+PROMPT: Adicione uma emissividade fraca sobre a textura do letreiro frontal do ônibus (`Letreiros\M_Matrix_Z` e `Letreiros\M_Matrix_L`), mantendo-o sempre aceso de forma sutil enquanto o veículo estiver ligado.
+
+---
+
+# Reforço do letreiro e efeito óptico de luz na câmera (flare e ofuscamento)
+
+PROMPT: Aumente um pouco a emissividade do letreiro do ônibus e implemente um efeito óptico de câmera (corona, starburst, reflexo de lente e ofuscamento sutil) sempre que a câmera passar em frente a luzes ativas (faróis, luz alta, freio, ré, piscas e postes acesos).
+
+---
+
+# Refinamento do letreiro, remoção de emissão do prefixo LCV 42 e ajuste do lens flare
+
+PROMPT: Aumente um pouco mais a emissividade do letreiro (`Letreiros\M_Matrix_Z`) e remova a emissão do adesivo de prefixo `LCV 42` (`Letreiros\M_Matrix_L`) para que permaneça escuro à noite. Reduza os raios de abertura e a intensidade geral do efeito de lens flare e ofuscamento na câmera, e alinhe a origem da iluminação e do flare das luzes de freio, ré e piscas exatamente ao centro geométrico de suas lentes 3D.

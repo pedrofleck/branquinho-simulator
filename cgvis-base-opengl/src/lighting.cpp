@@ -53,6 +53,10 @@ Lighting::Lighting()
     , bus_high_beams_active(false)
     , bus_rear_lights_active(false)
     , bus_blinker_light_count(0)
+    , glare_gl_initialized(false)
+    , glare_program_id(0)
+    , glare_vao(0)
+    , glare_vbo(0)
     , sun_angle(1.0f)
     , time_mode(TIME_MODE_NORMAL)
     , time_of_day_hours(6.75) // Começa às 06:45 da manhã
@@ -628,8 +632,8 @@ void Lighting::UpdateBusRearLights(
         }
 
         const glm::vec4 local_pos[2] = {
-            glm::vec4(-1.08f, 1.42f, 3.72f, 1.0f),
-            glm::vec4( 1.08f, 1.42f, 3.72f, 1.0f)
+            (reverse_on && !brake_on) ? glm::vec4(-1.00f, 1.10f, 3.53f, 1.0f) : glm::vec4(-1.09f, 1.43f, 3.55f, 1.0f),
+            (reverse_on && !brake_on) ? glm::vec4( 1.00f, 1.10f, 3.53f, 1.0f) : glm::vec4( 1.09f, 1.43f, 3.55f, 1.0f)
         };
         for (int i = 0; i < 2; ++i)
         {
@@ -669,13 +673,13 @@ void Lighting::UpdateBusRearLights(
 
     if (left_blinker_lit)
     {
-        add_blinker_light(glm::vec4(-1.26f, 1.15f, -8.25f, 1.0f), glm::vec4(-0.65f, -0.20f, -0.73f, 0.0f));
-        add_blinker_light(glm::vec4(-1.18f, 1.25f,  3.60f, 1.0f), glm::vec4(-0.65f, -0.20f,  0.73f, 0.0f));
+        add_blinker_light(glm::vec4(-1.11f, 1.16f, -8.22f, 1.0f), glm::vec4(-0.65f, -0.20f, -0.73f, 0.0f));
+        add_blinker_light(glm::vec4(-1.08f, 1.24f,  3.48f, 1.0f), glm::vec4(-0.65f, -0.20f,  0.73f, 0.0f));
     }
     if (right_blinker_lit)
     {
-        add_blinker_light(glm::vec4( 1.26f, 1.15f, -8.25f, 1.0f), glm::vec4( 0.65f, -0.20f, -0.73f, 0.0f));
-        add_blinker_light(glm::vec4( 1.18f, 1.25f,  3.60f, 1.0f), glm::vec4( 0.65f, -0.20f,  0.73f, 0.0f));
+        add_blinker_light(glm::vec4( 1.11f, 1.16f, -8.22f, 1.0f), glm::vec4( 0.65f, -0.20f, -0.73f, 0.0f));
+        add_blinker_light(glm::vec4( 1.08f, 1.24f,  3.48f, 1.0f), glm::vec4( 0.65f, -0.20f,  0.73f, 0.0f));
     }
 }
 
@@ -921,4 +925,339 @@ void Lighting::DrawLightPoleIDs(
         float x = ndc_x - 0.5f * static_cast<float>(label.size()) * char_w * scale;
         TextRendering_PrintString(window, label, x, ndc_y, scale);
     }
+}
+
+void Lighting::InitGlareResources()
+{
+    if (glare_gl_initialized)
+        return;
+    glare_gl_initialized = true;
+
+    const char* vs_src = R"glsl(
+        #version 330 core
+        layout (location = 0) in vec2 aPos;
+        layout (location = 1) in vec2 aUv;
+        out vec2 v_uv;
+        void main()
+        {
+            v_uv = aUv;
+            gl_Position = vec4(aPos, 0.0, 1.0);
+        }
+    )glsl";
+
+    const char* fs_src = R"glsl(
+        #version 330 core
+        in vec2 v_uv;
+        uniform vec3  u_color;
+        uniform float u_strength;
+        uniform float u_starburst;
+        uniform float u_streak;
+        uniform int   u_mode;
+        out vec4 FragColor;
+        void main()
+        {
+            if (u_mode == 0)
+            {
+                float r = length(v_uv);
+                if (r > 1.0)
+                    discard;
+                float edge = 1.0 - smoothstep(0.80, 1.0, r);
+                float core = exp(-r * 7.5) * 0.65 + exp(-r * 3.2) * 0.22;
+                float ang  = atan(v_uv.y, v_uv.x);
+                float rays = pow(abs(cos(ang * 3.0)), 22.0) * exp(-r * 4.2) * 0.14 * u_starburst;
+                float streak = exp(-abs(v_uv.y) * 34.0) * exp(-abs(v_uv.x) * 3.2) * 0.22 * u_streak;
+                float total = (core + rays + streak) * edge * u_strength;
+                vec3 col = mix(u_color, vec3(1.0), exp(-r * 9.0) * 0.50);
+                FragColor = vec4(col * total, 1.0);
+            }
+            else if (u_mode == 1)
+            {
+                float r = length(v_uv);
+                if (r > 1.0)
+                    discard;
+                float disc = exp(-r * 2.8) * 0.06;
+                float ring = smoothstep(0.68, 0.88, r) * (1.0 - smoothstep(0.88, 1.0, r)) * 0.08;
+                FragColor = vec4(u_color * ((disc + ring) * u_strength), 1.0);
+            }
+            else
+            {
+                float r = length(v_uv);
+                float vig = 1.0 - 0.35 * clamp(r * 0.707, 0.0, 1.0);
+                FragColor = vec4(u_color * (u_strength * vig), 1.0);
+            }
+        }
+    )glsl";
+
+    auto compile = [](GLenum type, const char* src) -> GLuint {
+        GLuint s = glCreateShader(type);
+        glShaderSource(s, 1, &src, NULL);
+        glCompileShader(s);
+        return s;
+    };
+    GLuint vs = compile(GL_VERTEX_SHADER, vs_src);
+    GLuint fs = compile(GL_FRAGMENT_SHADER, fs_src);
+    glare_program_id = glCreateProgram();
+    glAttachShader(glare_program_id, vs);
+    glAttachShader(glare_program_id, fs);
+    glLinkProgram(glare_program_id);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+
+    glGenVertexArrays(1, &glare_vao);
+    glGenBuffers(1, &glare_vbo);
+    glBindVertexArray(glare_vao);
+    glBindBuffer(GL_ARRAY_BUFFER, glare_vbo);
+    glBufferData(GL_ARRAY_BUFFER, 24 * sizeof(float), NULL, GL_DYNAMIC_DRAW);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), reinterpret_cast<void*>(0));
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), reinterpret_cast<void*>(2 * sizeof(float)));
+    glEnableVertexAttribArray(1);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindVertexArray(0);
+}
+
+void Lighting::DrawCameraLightGlare(
+    GLFWwindow*      window,
+    const glm::mat4& view,
+    const glm::mat4& projection,
+    const glm::vec3& cam_pos
+)
+{
+    if (!window)
+        return;
+
+    int win_w = 0, win_h = 0;
+    glfwGetWindowSize(window, &win_w, &win_h);
+    if (win_w <= 0 || win_h <= 0)
+        return;
+
+    struct GlareSource
+    {
+        glm::vec3 pos;
+        glm::vec3 dir;
+        glm::vec3 color;
+        float     strength;
+        float     beam_cos_min;
+        float     starburst;
+        float     streak;
+        bool      causes_veil;
+    };
+
+    std::vector<GlareSource> sources;
+    sources.reserve(16);
+
+    if (bus_headlights_active)
+    {
+        for (int h = 0; h < 2; ++h)
+        {
+            const PointLight& pl = bus_headlights[h];
+            const bool is_drl = (pl.intensity < 0.5f);
+            sources.push_back({
+                pl.position, pl.direction, pl.color,
+                is_drl ? 0.20f : 0.50f,
+                0.25f, 0.65f, 0.55f, true
+            });
+        }
+    }
+
+    if (bus_high_beams_active)
+    {
+        for (int h = 0; h < 2; ++h)
+        {
+            const PointLight& pl = bus_high_beams[h];
+            sources.push_back({
+                pl.position, pl.direction, pl.color,
+                0.78f, 0.20f, 0.85f, 0.80f, true
+            });
+        }
+    }
+
+    if (bus_rear_lights_active)
+    {
+        for (int r = 0; r < 2; ++r)
+        {
+            const PointLight& pl = bus_rear_lights[r];
+            if (pl.intensity < 0.15f)
+                continue;
+            const bool is_rev = (pl.color.g > 0.5f);
+            sources.push_back({
+                pl.position, pl.direction, pl.color,
+                is_rev ? 0.15f : 0.26f,
+                0.05f, 0.35f, 0.25f, false
+            });
+        }
+    }
+
+    for (int b = 0; b < bus_blinker_light_count; ++b)
+    {
+        const PointLight& pl = bus_blinker_lights[b];
+        sources.push_back({
+            pl.position, pl.direction, pl.color,
+            0.20f, -0.10f, 0.30f, 0.20f, false
+        });
+    }
+
+    const float lamp_factor = GetStreetLampFactor();
+    if (lamp_factor > 0.05f)
+    {
+        struct LampDist { size_t idx; float d2; };
+        std::vector<LampDist> near_lamps;
+        const float kMaxLampDist2 = 55.0f * 55.0f;
+        for (size_t i = 0; i < point_lights.size(); ++i)
+        {
+            const glm::vec3 d = point_lights[i].position - cam_pos;
+            const float d2 = d.x * d.x + d.y * d.y + d.z * d.z;
+            if (d2 <= kMaxLampDist2)
+                near_lamps.push_back({ i, d2 });
+        }
+        size_t take = std::min<size_t>(6, near_lamps.size());
+        if (take > 0)
+        {
+            std::partial_sort(near_lamps.begin(), near_lamps.begin() + take, near_lamps.end(),
+                              [](const LampDist& a, const LampDist& b) { return a.d2 < b.d2; });
+            for (size_t k = 0; k < take; ++k)
+            {
+                const PointLight& pl = point_lights[near_lamps[k].idx];
+                sources.push_back({
+                    pl.position, pl.direction, glm::vec3(1.0f, 0.84f, 0.52f),
+                    0.22f * lamp_factor, -0.15f, 0.35f, 0.15f, false
+                });
+            }
+        }
+    }
+
+    if (sources.empty())
+        return;
+
+    InitGlareResources();
+    if (glare_program_id == 0)
+        return;
+
+    auto smoothstep_f = [](float e0, float e1, float x) -> float {
+        float t = std::max(0.0f, std::min(1.0f, (x - e0) / (e1 - e0)));
+        return t * t * (3.0f - 2.0f * t);
+    };
+
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE);
+
+    glUseProgram(glare_program_id);
+    GLint loc_col   = glGetUniformLocation(glare_program_id, "u_color");
+    GLint loc_str   = glGetUniformLocation(glare_program_id, "u_strength");
+    GLint loc_star  = glGetUniformLocation(glare_program_id, "u_starburst");
+    GLint loc_strk  = glGetUniformLocation(glare_program_id, "u_streak");
+    GLint loc_mode  = glGetUniformLocation(glare_program_id, "u_mode");
+
+    auto draw_quad = [&](float ndc_x, float ndc_y, float rad_x_px, float rad_y_px)
+    {
+        const float rx = (2.0f * rad_x_px) / static_cast<float>(win_w);
+        const float ry = (2.0f * rad_y_px) / static_cast<float>(win_h);
+        const float x0 = ndc_x - rx, x1 = ndc_x + rx;
+        const float y0 = ndc_y - ry, y1 = ndc_y + ry;
+        const float quad[24] = {
+            x0, y1, -1.0f,  1.0f,
+            x0, y0, -1.0f, -1.0f,
+            x1, y0,  1.0f, -1.0f,
+            x0, y1, -1.0f,  1.0f,
+            x1, y0,  1.0f, -1.0f,
+            x1, y1,  1.0f,  1.0f
+        };
+        glBindBuffer(GL_ARRAY_BUFFER, glare_vbo);
+        glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(quad), quad);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        glBindVertexArray(glare_vao);
+        glDrawArrays(GL_TRIANGLES, 0, 6);
+        glBindVertexArray(0);
+    };
+
+    glm::vec3 total_veil(0.0f);
+
+    for (size_t i = 0; i < sources.size(); ++i)
+    {
+        const GlareSource& src = sources[i];
+        const glm::vec3 to_cam = cam_pos - src.pos;
+        const float dist = std::sqrt(to_cam.x * to_cam.x + to_cam.y * to_cam.y + to_cam.z * to_cam.z);
+        if (dist < 0.25f)
+            continue;
+
+        const float dlen = std::sqrt(src.dir.x * src.dir.x + src.dir.y * src.dir.y + src.dir.z * src.dir.z);
+        if (dlen < 1e-5f)
+            continue;
+
+        const float beam_align = (to_cam.x * src.dir.x + to_cam.y * src.dir.y + to_cam.z * src.dir.z) / (dist * dlen);
+        const float in_beam = smoothstep_f(src.beam_cos_min, 0.95f, beam_align);
+        if (in_beam <= 0.005f)
+            continue;
+
+        const glm::vec4 clip = projection * view * glm::vec4(src.pos, 1.0f);
+        if (clip.w <= 0.15f)
+            continue;
+
+        const float ndc_x = clip.x / clip.w;
+        const float ndc_y = clip.y / clip.w;
+        const float max_ndc = std::max(std::fabs(ndc_x), std::fabs(ndc_y));
+        if (max_ndc > 1.35f)
+            continue;
+
+        const float edge_fade = 1.0f - smoothstep_f(0.95f, 1.35f, max_ndc);
+        const float dist_att  = 1.0f / (1.0f + 0.022f * dist + 0.0014f * dist * dist);
+        const float s = src.strength * in_beam * edge_fade * dist_att;
+        if (s <= 0.01f)
+            continue;
+
+        const float base_rad = std::max(24.0f, std::min(220.0f, (110.0f + 70.0f * src.strength) / (0.45f + 0.10f * dist)));
+
+        if (loc_col >= 0)  glUniform3fv(loc_col, 1, glm::value_ptr(src.color));
+        if (loc_str >= 0)  glUniform1f(loc_str, std::min(0.85f, s));
+        if (loc_star >= 0) glUniform1f(loc_star, src.starburst);
+        if (loc_strk >= 0) glUniform1f(loc_strk, src.streak);
+        if (loc_mode >= 0) glUniform1i(loc_mode, 0);
+        draw_quad(ndc_x, ndc_y, base_rad * 1.20f, base_rad);
+
+        if (src.causes_veil && s > 0.15f)
+        {
+            if (loc_mode >= 0) glUniform1i(loc_mode, 1);
+            if (loc_str >= 0)  glUniform1f(loc_str, std::min(0.40f, s * 0.30f));
+            draw_quad(-0.45f * ndc_x, -0.45f * ndc_y, 44.0f, 44.0f);
+            if (loc_str >= 0)  glUniform1f(loc_str, std::min(0.32f, s * 0.22f));
+            draw_quad(0.35f * ndc_x, 0.35f * ndc_y, 28.0f, 28.0f);
+
+            total_veil += src.color * (s * 0.09f);
+        }
+    }
+
+    const float veil_mag = std::max(total_veil.r, std::max(total_veil.g, total_veil.b));
+    if (veil_mag > 0.004f)
+    {
+        const float clamped_mag = std::min(0.16f, veil_mag);
+        const glm::vec3 veil_col = total_veil * (clamped_mag / veil_mag);
+        if (loc_col >= 0)  glUniform3fv(loc_col, 1, glm::value_ptr(veil_col));
+        if (loc_str >= 0)  glUniform1f(loc_str, 1.0f);
+        if (loc_mode >= 0) glUniform1i(loc_mode, 2);
+
+        const float full_quad[24] = {
+            -1.0f,  1.0f, -1.0f,  1.0f,
+            -1.0f, -1.0f, -1.0f, -1.0f,
+             1.0f, -1.0f,  1.0f, -1.0f,
+            -1.0f,  1.0f, -1.0f,  1.0f,
+             1.0f, -1.0f,  1.0f, -1.0f,
+             1.0f,  1.0f,  1.0f,  1.0f
+        };
+        glBindBuffer(GL_ARRAY_BUFFER, glare_vbo);
+        glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(full_quad), full_quad);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        glBindVertexArray(glare_vao);
+        glDrawArrays(GL_TRIANGLES, 0, 6);
+        glBindVertexArray(0);
+    }
+
+    glUseProgram(0);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDisable(GL_BLEND);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_CULL_FACE);
 }

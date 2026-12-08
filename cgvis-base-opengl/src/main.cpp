@@ -488,6 +488,9 @@ int main(int argc, char* argv[])
         // Finaliza a passada de cena (aplica FXAA ou faz blit do MSAA para o framebuffer 0)
         g_AntiAliasing.EndScenePass();
 
+        // Efeito óptico na câmera ao passar em frente às luzes (flare, starburst, ofuscamento)
+        g_Lighting.DrawCameraLightGlare(window, view, projection, glm::vec3(cam_pos.x, cam_pos.y, cam_pos.z));
+
         // Ícones redondos semitransparentes de lotação/espera nas paradas e no ônibus
         g_Props.DrawStopPassengerBadges(window, view, projection, active_focus_pos, is_free_cam ? 140.0f : 80.0f);
         g_Bus.DrawPassengerBadge(window, view, projection, g_Camera.mode == Camera::Bumper);

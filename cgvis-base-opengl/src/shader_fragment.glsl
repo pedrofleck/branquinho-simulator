@@ -84,6 +84,7 @@ uniform mat4 projection;  // Matriz Projection: coordenadas da câmera -> NDC
 #define BLINKER_LIGHT            16
 #define REVERSE_LIGHT            17
 #define HEADLIGHT_LENS_WITH_REAR 18
+#define BUS_SIGN_LIGHT           19
 uniform int object_id;
 
 uniform vec4 bbox_min;  // Menor coordenada XYZ da caixa delimitadora do objeto
@@ -516,7 +517,8 @@ void main()
     }
     else if ( object_id == HEADLIGHT_LENS || object_id == HEADLIGHT_LENS_WITH_REAR ||
               object_id == TAIL_LIGHT_DIM || object_id == BRAKE_LIGHT_BRIGHT ||
-              object_id == BLINKER_LIGHT  || object_id == REVERSE_LIGHT )
+              object_id == BLINKER_LIGHT  || object_id == REVERSE_LIGHT ||
+              object_id == BUS_SIGN_LIGHT )
     {
         vec3 base_tex = material_Kd;
         if (use_material_texture == 1)
@@ -574,6 +576,11 @@ void main()
         {
             Kd0      = mix(base_tex, orange_pure * lens_detail, 0.70);
             emissive = orange_pure * (1.55 * lens_detail);
+        }
+        else if (object_id == BUS_SIGN_LIGHT)
+        {
+            Kd0      = base_tex;
+            emissive = base_tex * 1.45;
         }
         else // REVERSE_LIGHT
         {
