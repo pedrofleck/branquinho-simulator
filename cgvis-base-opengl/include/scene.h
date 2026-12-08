@@ -87,6 +87,10 @@ extern std::map<std::string, SceneObject> g_VirtualScene;
 // Materiais de todos os .obj carregados (indexados por SceneSubMesh::material_index)
 extern std::vector<SceneMaterial> g_SceneMaterials;
 
+// Deslocamento aplicado aos vértices do ônibus por MoveBusOriginToRearAxle (somar às
+// coordenadas originais do .obj para obter as coordenadas do modelo carregado)
+extern glm::vec3 g_BusOriginShift;
+
 // Unidade de textura reservada para a textura difusa do material sendo desenhado.
 // Fica abaixo de 16 (mínimo garantido de GL_MAX_TEXTURE_IMAGE_UNITS) e acima das unidades 0-8 do terreno.
 const GLuint kMaterialTextureUnit = 15;

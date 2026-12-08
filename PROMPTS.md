@@ -373,3 +373,9 @@ PROMPT: Novos sons foram adicionados, implemente eles:
 - Quando a marcha ré está engatada, toque reverse.wav em loop
 - Quando o freio de mão é engatado, toca freiodemao_on.wav uma vez. Quando o freio de mão é solto, toca freiodemao_off.wav uma vez.
 - De tempos em tempos (tipo de 1~4 minutos), quando o ônibus tiver parado, toque balao.wav uma vez.
+
+---
+
+# Pivô das portas no eixo modelado de cada folha
+
+PROMPT: O pivô das portas está no lugar errado. Atualmente está na ponta da AABB de cada folha (eu acho). Na verdade elas devem pivotar em torno do eixo que está modelado nelas. Olhando os objetos das portas no Blender, as coordenadas deles são: Porta1 (1.0658, 4.68303, 2.6355), Porta2 (1.0658, 3.86691, 2.6355), Porta3 (1.00288, 0.239205, 2.63025), Porta4 (1.00288, -0.576911, 2.63025). Não sei se essas coordenadas se mantêm as mesmas depois de exportar o .obj.

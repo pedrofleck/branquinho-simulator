@@ -720,34 +720,53 @@ void Bus::UpdateDoors(const double deltaT)
     rear_door_open  = approach(rear_door_open,  rear_door_target);
 }
 
+// Eixos de giro das folhas: origem de cada objeto de porta no Blender (Z up), onde está
+// modelada a coluna. O .obj foi exportado com Y up e frente em -Z, então um ponto
+// (bx, by, bz) do Blender vira (bx, bz, -by) no .obj; depois MoveBusOriginToRearAxle
+// soma g_BusOriginShift a todos os vértices.
+struct DoorLeafPivot
+{
+    const char* shape_name;
+    bool        is_front_door;
+    float       blender_x, blender_y, blender_z;
+};
+
+static const DoorLeafPivot kDoorLeafPivots[] = {
+    { "Externo\\externo_Porta1", true,  1.06580f,  4.683030f, 2.63550f },
+    { "Externo\\externo_Porta2", true,  1.06580f,  3.866910f, 2.63550f },
+    { "Externo\\externo_Porta3", false, 1.00288f,  0.239205f, 2.63025f },
+    { "Externo\\externo_Porta4", false, 1.00288f, -0.576911f, 2.63025f },
+};
+
 // Transformação local de uma folha de porta (coordenadas do modelo, Y up, frente em -Z).
-// Cada folha gira em torno de um eixo vertical na sua borda externa (coluna da porta);
-// a borda livre (onde as duas folhas se encontram) sai para fora do ônibus (+X, lado direito).
+// Cada folha gira em torno do eixo vertical da sua coluna (kDoorLeafPivots); a parte
+// livre da folha (onde as duas folhas se encontram) sai para fora do ônibus (+X, lado direito).
 // Retorna false se a shape não for uma folha de porta.
 static bool DoorLeafMatrix(const std::string& shape_name, const SceneObject& leaf,
                            float front_open, float rear_open,
                            float front_max_angle, float rear_max_angle,
                            glm::mat4& out_local)
 {
-    bool  hinge_at_front_edge; // true: coluna na borda de menor Z (frente da folha)
-    float open_amount, max_angle;
-    if      (shape_name == "Externo\\externo_Porta1") { hinge_at_front_edge = true;  open_amount = front_open; max_angle = front_max_angle; }
-    else if (shape_name == "Externo\\externo_Porta2") { hinge_at_front_edge = false; open_amount = front_open; max_angle = front_max_angle; }
-    else if (shape_name == "Externo\\externo_Porta3") { hinge_at_front_edge = true;  open_amount = rear_open;  max_angle = rear_max_angle; }
-    else if (shape_name == "Externo\\externo_Porta4") { hinge_at_front_edge = false; open_amount = rear_open;  max_angle = rear_max_angle; }
-    else return false;
+    const DoorLeafPivot* pivot = nullptr;
+    for (const DoorLeafPivot& p : kDoorLeafPivots)
+        if (shape_name == p.shape_name) { pivot = &p; break; }
+    if (!pivot)
+        return false;
+
+    const float open_amount = pivot->is_front_door ? front_open : rear_open;
+    const float max_angle   = pivot->is_front_door ? front_max_angle : rear_max_angle;
 
     // Suavização (smoothstep): a folha acelera e desacelera como num acionamento pneumático
     const float t = open_amount * open_amount * (3.0f - 2.0f * open_amount);
 
-    // Eixo da coluna: no meio da espessura da folha, um pouco para dentro da borda externa
-    const float kHingeInset = 0.03f;
-    const float hinge_x = 0.5f * (leaf.bbox_min.x + leaf.bbox_max.x);
-    const float hinge_z = hinge_at_front_edge ? (leaf.bbox_min.z + kHingeInset) : (leaf.bbox_max.z - kHingeInset);
+    // Eixo da coluna em coordenadas do modelo carregado (Blender -> .obj -> origem no eixo traseiro)
+    const float hinge_x =  pivot->blender_x + g_BusOriginShift.x;
+    const float hinge_z = -pivot->blender_y + g_BusOriginShift.z;
 
-    // Matrix_Rotate_Y leva (0,0,1) em (sin a, 0, cos a). Folha com coluna na frente:
-    // vetor coluna->borda livre = +Z, que deve ir para +X (fora) => a = +ang. Coluna atrás: a = -ang.
-    const float angle = (hinge_at_front_edge ? 1.0f : -1.0f) * max_angle * t;
+    // Matrix_Rotate_Y leva (0,0,1) em (sin a, 0, cos a). Se a folha se estende da coluna
+    // para +Z, essa direção deve ir para +X (fora) => a = +ang; se para -Z, a = -ang.
+    const float leaf_center_z = 0.5f * (leaf.bbox_min.z + leaf.bbox_max.z);
+    const float angle = (leaf_center_z > hinge_z ? 1.0f : -1.0f) * max_angle * t;
 
     out_local = Matrix_Translate(hinge_x, 0.0f, hinge_z)
               * Matrix_Rotate_Y(angle)

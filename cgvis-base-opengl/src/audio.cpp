@@ -73,8 +73,8 @@ namespace
     // ------------------------------------------------------------------------
     // Câmbio automático virtual (só para o som: a física do ônibus usa potência constante)
     // ------------------------------------------------------------------------
-    const int   kNumGears = 5;
-    const float kGearTopSpeed[kNumGears] = { 6.0f, 10.5f, 16.0f, 23.0f, 32.0f }; // m/s em kMaxRpm
+    const int   kNumGears = 6;
+    const float kGearTopSpeed[kNumGears] = { 8.0f, 12.5f, 18.0f, 25.0f, 34.0f, 40.0f }; // m/s em kMaxRpm
     // Os limiares comparam o giro das RODAS na marcha atual; acelerando, o motor gira um pouco
     // acima disso (deslizamento do conversor: +12% nas marchas 1-2, +4% nas demais).
     // Ao subir de marcha, o giro cai para 57%-72% do anterior (razão entre kGearTopSpeed vizinhas).
@@ -84,11 +84,11 @@ namespace
     const float kUpshiftRpmThrottle = 1300.0f;  // sobe de marcha acelerando (motor em ~1350-1450 rpm)
     const float kUpshiftRpmCoast    = 1250.0f;  // sobe de marcha sem acelerar
     const float kDownshiftRpm       = 640.0f;   // reduz a marcha
-    const float kKickdownRpm        = 1000.0f;  // acelerando abaixo deste giro, tenta reduzir...
+    const float kKickdownRpm        = 1100.0f;  // acelerando abaixo deste giro, tenta reduzir...
     const float kKickdownMaxRpm     = 1200.0f;  // ...se na marcha de baixo o giro ficar abaixo disto
     const float kStallRpm           = 1100.0f;  // conversor de torque: RPM acelerando parado
-    const float kMinShiftInterval   = 0.8f;     // s entre trocas de marcha
-    const float kShiftDipTime       = 0.3f;     // s com carga reduzida durante a troca
+    const float kMinShiftInterval   = 1.5f;     // s entre trocas de marcha
+    const float kShiftDipTime       = 0.8f;     // s com carga reduzida durante a troca
 
     // ------------------------------------------------------------------------
     // Partida / desligamento (tempos medidos no envelope dos arquivos)
@@ -136,7 +136,7 @@ namespace
         { "freiosolta.wav",     false, 0.80f, 0.005f, 0.05f },
         { "reverse.wav",        true,  0.40f, 0.005f, 0.03f },
         { "freiodemao_on.wav",  false, 0.75f, 0.005f, 0.05f },
-        { "freiodemao_off.wav", false, 0.75f, 0.005f, 0.05f },
+        { "freiodemao_off.wav", false, 0.50f, 0.005f, 0.05f },
         { "balao.wav",          false, 0.85f, 0.005f, 0.05f },
     };
 

@@ -125,6 +125,7 @@ GLint  g_has_water_system_uniform    = -1;
 GLint  g_sidewalk_style_uniform      = -1;
 static int g_SidewalkStyle           = 0;
 std::vector<SceneMaterial> g_SceneMaterials;
+glm::vec3 g_BusOriginShift = glm::vec3(0.0f);
 float  g_TreeDrawRadius         = kTreeRadiusMed;
 GLuint g_NumLoadedTextures   = 0;
 bool   g_HasSatelliteTexture = false;
@@ -333,6 +334,7 @@ static void MoveBusOriginToRearAxle(ObjModel* model)
         model->attrib.vertices[i + 0] -= axle.x;
         model->attrib.vertices[i + 2] -= axle.z;
     }
+    g_BusOriginShift = glm::vec3(-axle.x, 0.0f, -axle.z);
     printf("Origem do onibus movida para o eixo traseiro (deslocamento x = %.3f, z = %.3f).\n", -axle.x, -axle.z);
 }
 
