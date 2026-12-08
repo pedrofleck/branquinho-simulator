@@ -79,6 +79,11 @@ uniform mat4 projection;  // Matriz Projection: coordenadas da câmera -> NDC
 #define CURB           11
 #define PROP           12
 #define STOP_REQUEST_LIGHT 13
+#define TAIL_LIGHT_DIM     14
+#define BRAKE_LIGHT_BRIGHT 15
+#define BLINKER_LIGHT            16
+#define REVERSE_LIGHT            17
+#define HEADLIGHT_LENS_WITH_REAR 18
 uniform int object_id;
 
 uniform vec4 bbox_min;  // Menor coordenada XYZ da caixa delimitadora do objeto
@@ -179,6 +184,18 @@ vec3 CalcPointLight(PointLight light, vec4 n, vec4 p, vec4 v, vec3 Kd0, vec3 Ks,
         spot_intensity = clamp((cos_theta - LAMP_OUTER_COS) / epsilon, 0.0, 1.0);
         attenuation    = 1.0 / (LAMP_ATT_CONSTANT + LAMP_ATT_LINEAR * dist + LAMP_ATT_QUADRATIC * (dist * dist));
         final_light_color = (LAMP_COLOR * light.color) * (LAMP_INTENSITY * light.intensity);
+    }
+    else if (light.outer_cutoff_cos < 0.0)
+    {
+        // Luzes automotivas de sinalização/entorno (freio, lanterna, ré, pisca): cone amplo e cor pura
+        if (cos_theta <= light.outer_cutoff_cos)
+            return vec3(0.0);
+
+        float eps      = max(0.0001, light.inner_cutoff_cos - light.outer_cutoff_cos);
+        spot_intensity = clamp((cos_theta - light.outer_cutoff_cos) / eps, 0.0, 1.0);
+        spot_intensity = spot_intensity * (0.5 + 0.5 * spot_intensity);
+        attenuation    = 1.0 / (light.constant + light.linear * dist + light.quadratic * (dist * dist));
+        final_light_color = light.color * (HEADLIGHT_INTENSITY * light.intensity);
     }
     else
     {
@@ -497,20 +514,71 @@ void main()
         q        = 64.0;
         emissive = BULB_GLOW_COLOR * (BULB_GLOW_INTENSITY * street_lamp_factor);
     }
-    else if ( object_id == HEADLIGHT_LENS )
+    else if ( object_id == HEADLIGHT_LENS || object_id == HEADLIGHT_LENS_WITH_REAR ||
+              object_id == TAIL_LIGHT_DIM || object_id == BRAKE_LIGHT_BRIGHT ||
+              object_id == BLINKER_LIGHT  || object_id == REVERSE_LIGHT )
     {
-        if (position_model.z < -7.75 && position_model.y < 1.50 && abs(position_model.x) < 1.20)
+        vec3 base_tex = material_Kd;
+        if (use_material_texture == 1)
         {
-            Kd0      = HEADLIGHT_COLOR;
-            Ks       = vec3(0.9, 0.9, 0.9);
-            q        = 96.0;
-            emissive = HEADLIGHT_COLOR * (BULB_GLOW_INTENSITY * 1.2);
+            vec4 tex = texture(MaterialDiffuseTex, texcoords);
+            if (material_alpha_mode == 1 && tex.a < 0.5)
+                discard;
+            base_tex *= tex.rgb;
         }
-        else
+        Ks           = material_Ks;
+        q            = material_q;
+        is_clearcoat = (material_clearcoat == 1);
+
+        float tex_lum     = clamp(dot(base_tex, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);
+        float lens_detail = mix(0.25, 1.15, sqrt(tex_lum));
+        vec3  red_pure    = vec3(1.0, 0.006, 0.002);
+        vec3  orange_pure = vec3(1.0, 0.11,  0.001);
+        vec3  white_rev   = vec3(0.98, 0.98, 1.0);
+
+        if (object_id == HEADLIGHT_LENS || object_id == HEADLIGHT_LENS_WITH_REAR)
         {
-            Kd0 = vec3(0.95, 0.95, 0.95);
-            Ks  = vec3(0.50, 0.50, 0.50);
-            q   = 64.0;
+            if (position_model.z < -7.75 && position_model.y < 1.50 && abs(position_model.x) < 1.20)
+            {
+                Kd0      = mix(base_tex, HEADLIGHT_COLOR * lens_detail, 0.55);
+                emissive = HEADLIGHT_COLOR * (BULB_GLOW_INTENSITY * 0.95 * lens_detail);
+            }
+            else if (object_id == HEADLIGHT_LENS_WITH_REAR && position_model.z > 3.0 && position_model.y > 2.5)
+            {
+                Kd0      = mix(base_tex, red_pure * lens_detail, 0.55);
+                emissive = red_pure * (0.65 * lens_detail);
+            }
+            else
+            {
+                Kd0 = base_tex;
+            }
+        }
+        else if (object_id == TAIL_LIGHT_DIM)
+        {
+            if (position_model.y < 1.70)
+            {
+                Kd0      = mix(base_tex, red_pure * lens_detail, 0.55);
+                emissive = red_pure * (0.55 * lens_detail);
+            }
+            else
+            {
+                Kd0 = base_tex;
+            }
+        }
+        else if (object_id == BRAKE_LIGHT_BRIGHT)
+        {
+            Kd0      = mix(base_tex, red_pure * lens_detail, 0.70);
+            emissive = red_pure * (1.85 * lens_detail);
+        }
+        else if (object_id == BLINKER_LIGHT)
+        {
+            Kd0      = mix(base_tex, orange_pure * lens_detail, 0.70);
+            emissive = orange_pure * (1.55 * lens_detail);
+        }
+        else // REVERSE_LIGHT
+        {
+            Kd0      = mix(base_tex, white_rev * lens_detail, 0.60);
+            emissive = white_rev * (1.45 * lens_detail);
         }
     }
     else if ( object_id == STOP_REQUEST_LIGHT )

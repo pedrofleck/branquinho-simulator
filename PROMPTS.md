@@ -307,3 +307,21 @@ PROMPT: Adicione um aviso centralizado na tela (`PARADA PERDIDA!`) em texto bran
 # Partida manual, faróis vinculados ao motor, IDs via F9, iluminação dos postes e refino dos marcadores
 
 PROMPT: Altere o ônibus para iniciar com o motor desligado (exigindo partida manual pela tecla `E`) e vincule a luz menor do meio ao estado ligado do veículo sem permitir desligá-la enquanto o motor estiver ativo, fazendo a tecla `L` alternar apenas o farol principal. Oculte os números identificadores (`#ID`) dos postes e props na inicialização, exibindo-os somente após pressionar `F9`. Faça os postes de iluminação acenderem automaticamente ao anoitecer e permanecerem acesos durante a noite e em meia-luz até o amanhecer. Corrija falsos positivos na detecção de parada perdida e no direcionamento da flecha ao realizar retornos próximos a uma parada. Reduza em 1 segundo o tempo médio de embarque/desembarque e aumente em 2 segundos o tempo mínimo e médio para acionamento do botão vermelho após sair da parada. Ajuste o cilindro luminoso da parada para ficar menos brilhante, mais transparente e corretamente ancorado no nível do solo; reduza o tamanho da flecha 3D verde e substitua-a durante o serviço na parada por ícones 3D indicadores de subida (azul), descida (vermelho) ou ambos simultaneamente, retornando à flecha verde assim que embarque e desembarque terminarem.
+
+---
+
+# Luzes traseiras, piscas (1/2/3) e freio de mão com trava (Espaço)
+
+PROMPT: Implemente as luzes traseiras do ônibus com lanterna vermelha mais fraca quando a iluminação está ligada, luz de freio vermelha mais forte ao frear e luz de ré branca ativada ao iniciar o movimento em marcha à ré. Adicione o sistema de setas/piscas dianteiro e traseiro acionado pela tecla `1` (lado esquerdo) e `3` (lado direito), com desligamento automático ao concluir a curva ou ao pressionar novamente a respectiva tecla, além do pisca-alerta na tecla `2` (desligado apenas ao pressionar `2` novamente). Altere o freio de mão na tecla `Espaço` para funcionar como trava alternável que permanece engatada até pressionar `Espaço` novamente ou acelerar o veículo, impedindo qualquer movimento ou descida de ré em rampas enquanto estiver ativado.
+
+---
+
+# Iluminação do entorno pelas luzes de freio e piscas
+
+PROMPT: Faça com que a luz de freio (vermelha) e os piscas/pisca-alerta (âmbar) iluminem os objetos do cenário ao redor do ônibus de forma semelhante aos faróis, porém com cone amplo e intensidade inferior à dos faróis frontais.
+
+---
+
+# Preservação da textura das lentes, ajuste cromático e redução de intensidade
+
+PROMPT: Faça com que todas as luzes do ônibus preservem de forma transparente a textura original das lentes por baixo da emissão luminosa, ajustando os tons de laranja e vermelho para cores mais puras e saturadas em espaço linear. Reduza a intensidade de iluminação no cenário para o pisca (pouco), lanterna traseira acesa (pouco), luz de freio (médio) e luz de ré (muito). Vincule o acionamento das lanternas traseiras (sem freio) exclusivamente à tecla `L`, acendendo-as apenas junto com os faróis principais.

@@ -92,8 +92,9 @@ Bus::Bus(){
     brake_hold         = false;
     brake_hold_time    = 0.0f;
     gear_change_delay  = 0.25f;  // breve pausa parado antes de engatar a marcha oposta
+    handbrake_engaged      = true;
     handbrake_force        = 0.0f;
-    handbrake_max          = 7.0f;   // > engine_max_accel: segura o ônibus mesmo acelerando
+    handbrake_max          = 12.0f;  // trava firme em qualquer rampa
     handbrake_rise_rate    = 20.0f;  // atinge o máximo em ~0.35 s
     handbrake_release_rate = 20.0f;
     gravity            = 9.81f;
@@ -134,6 +135,12 @@ Bus::Bus(){
     high_beam_latched     = false;
     high_beam_ignore_hold = false;
     high_beam_press_time  = 0.0;
+    brake_lights_active   = false;
+    reverse_light_active  = false;
+    blinker_mode          = BLINKER_OFF;
+    blinker_timer         = 0.0;
+    blinker_turned        = false;
+    blinker_yaw_accum     = 0.0f;
     is_at_bus_stop        = false;
     passenger_count       = 0;
     stop_requested        = false;
@@ -157,9 +164,47 @@ void Bus::OnKey(int key, int action){
     } else if (key == GLFW_KEY_D){
         keyD = isPressed;
     } else if (key == GLFW_KEY_SPACE){
-        if (isPressed != keySpace)
-            printf("Freio de mao (Espaco): %s\n", isPressed ? "PUXADO" : "SOLTO");
+        if (action == GLFW_PRESS)
+        {
+            handbrake_engaged = !handbrake_engaged;
+            printf("Freio de mao (Espaco): %s\n", handbrake_engaged ? "PUXADO" : "SOLTO");
+        }
         keySpace = isPressed;
+    }
+
+    // Teclas 1 (pisca esquerda), 2 (pisca-alerta) e 3 (pisca direita)
+    if (action == GLFW_PRESS)
+    {
+        if (key == GLFW_KEY_1)
+        {
+            if (blinker_mode != BLINKER_HAZARD)
+            {
+                blinker_mode      = (blinker_mode == BLINKER_LEFT) ? BLINKER_OFF : BLINKER_LEFT;
+                blinker_timer     = 0.0;
+                blinker_turned    = false;
+                blinker_yaw_accum = 0.0f;
+                printf("Pisca esquerda (1): %s\n", blinker_mode == BLINKER_LEFT ? "LIGADO" : "DESLIGADO");
+            }
+        }
+        else if (key == GLFW_KEY_3)
+        {
+            if (blinker_mode != BLINKER_HAZARD)
+            {
+                blinker_mode      = (blinker_mode == BLINKER_RIGHT) ? BLINKER_OFF : BLINKER_RIGHT;
+                blinker_timer     = 0.0;
+                blinker_turned    = false;
+                blinker_yaw_accum = 0.0f;
+                printf("Pisca direita (3): %s\n", blinker_mode == BLINKER_RIGHT ? "LIGADO" : "DESLIGADO");
+            }
+        }
+        else if (key == GLFW_KEY_2)
+        {
+            blinker_mode      = (blinker_mode == BLINKER_HAZARD) ? BLINKER_OFF : BLINKER_HAZARD;
+            blinker_timer     = 0.0;
+            blinker_turned    = false;
+            blinker_yaw_accum = 0.0f;
+            printf("Pisca-alerta (2): %s\n", blinker_mode == BLINKER_HAZARD ? "LIGADO" : "DESLIGADO");
+        }
     }
 
     // Tecla L alterna apenas o farol principal (a luz menor do meio fica ligada com o motor)
@@ -410,18 +455,26 @@ void Bus::UpdatePos(double deltaT){
     // Motor desligado (tecla E): o pedal do acelerador não tem efeito
     throttle_active = throttle_pedal && engine_on;
 
+    // Freio de mão solta automaticamente quando o motorista acelera
+    if (handbrake_engaged && throttle_active)
+    {
+        handbrake_engaged = false;
+        handbrake_force   = 0.0f;
+        printf("Freio de mao: SOLTO automaticamente ao acelerar\n");
+    }
+
     // --- Força do freio: sobe devagar até o limite, cai rápido ao soltar ---
     if (brake_pedal) brake_force = std::min(brake_max, brake_force + brake_rise_rate * dt);
     else             brake_force = std::max(0.0f,      brake_force - brake_release_rate * dt);
 
-    // --- Freio de mão: mesma lógica, independente do câmbio ---
-    if (keySpace) handbrake_force = std::min(handbrake_max, handbrake_force + handbrake_rise_rate * dt);
-    else          handbrake_force = std::max(0.0f,          handbrake_force - handbrake_release_rate * dt);
+    // --- Freio de mão: trava enquanto engatado ---
+    if (handbrake_engaged) handbrake_force = std::min(handbrake_max, handbrake_force + handbrake_rise_rate * dt);
+    else                   handbrake_force = std::max(0.0f,          handbrake_force - handbrake_release_rate * dt);
 
     // --- Dinâmica longitudinal (acelerações em m/s², + = para frente do ônibus) ---
-    if (brake_hold)
+    if (brake_hold || (handbrake_engaged && std::fabs(speed) < 0.05f))
     {
-        // Parado com o freio pressionado: não anda nem para frente nem para trás
+        // Parado com o freio pressionado ou freio de mão puxado: não se move nem desce em rampa
         speed = 0.0f;
     }
     else
@@ -438,8 +491,8 @@ void Bus::UpdatePos(double deltaT){
 
         if (speed == 0.0f)
         {
-            // Parado: o atrito segura o ônibus até seu limite (atrito estático)
-            if (std::abs(a_applied) > a_friction)
+            // Parado: o atrito (e o freio de mão) segura o ônibus
+            if (!handbrake_engaged && std::abs(a_applied) > a_friction)
                 speed = (a_applied > 0.0f ? 1.0f : -1.0f) * (std::abs(a_applied) - a_friction) * dt;
         }
         else
@@ -530,6 +583,42 @@ void Bus::UpdatePos(double deltaT){
     BusStopStatus prev_stop = stop_status;
     stop_status = Collisions::CheckBusAtStop(position, yaw, speed, scale, forward_local, wheels);
     is_at_bus_stop = stop_status.in_zone;
+
+    // Atualiza estado das luzes de freio, ré e piscas (com auto-cancelamento ao finalizar curva)
+    brake_lights_active  = brake_pedal || brake_hold;
+    reverse_light_active = (gear < 0 && speed < -0.02f);
+
+    if (blinker_mode != BLINKER_OFF)
+    {
+        blinker_timer += deltaT;
+        const float yaw_delta = std::atan2(std::sin(yaw - prev_yaw), std::cos(yaw - prev_yaw));
+        if (blinker_mode == BLINKER_LEFT)
+        {
+            if (yaw_delta > 0.0f)
+                blinker_yaw_accum += yaw_delta;
+            if ((steering_angle > 0.18f && std::fabs(speed) > 0.3f) || blinker_yaw_accum > 0.25f)
+                blinker_turned = true;
+            if (blinker_turned && steering_angle < 0.06f && !keyA)
+            {
+                blinker_mode      = BLINKER_OFF;
+                blinker_turned    = false;
+                blinker_yaw_accum = 0.0f;
+            }
+        }
+        else if (blinker_mode == BLINKER_RIGHT)
+        {
+            if (yaw_delta < 0.0f)
+                blinker_yaw_accum += -yaw_delta;
+            if ((steering_angle < -0.18f && std::fabs(speed) > 0.3f) || blinker_yaw_accum > 0.25f)
+                blinker_turned = true;
+            if (blinker_turned && steering_angle > -0.06f && !keyD)
+            {
+                blinker_mode      = BLINKER_OFF;
+                blinker_turned    = false;
+                blinker_yaw_accum = 0.0f;
+            }
+        }
+    }
     if (stop_status.in_zone != prev_stop.in_zone ||
         stop_status.stop_id != prev_stop.stop_id ||
         (stop_status.in_zone && stop_status.stopped != prev_stop.stopped))
@@ -583,6 +672,21 @@ void Bus::SetPassengerCount(int count)
 void Bus::SetStopRequested(bool req)
 {
     stop_requested = req;
+}
+
+bool Bus::IsBlinkerFlashOn() const
+{
+    return std::fmod(blinker_timer, 0.75) < 0.375;
+}
+
+bool Bus::IsLeftBlinkerLit() const
+{
+    return (blinker_mode == BLINKER_LEFT || blinker_mode == BLINKER_HAZARD) && IsBlinkerFlashOn();
+}
+
+bool Bus::IsRightBlinkerLit() const
+{
+    return (blinker_mode == BLINKER_RIGHT || blinker_mode == BLINKER_HAZARD) && IsBlinkerFlashOn();
 }
 
 bool Bus::GetLastBadgeScreenPos(float& out_ndc_x, float& out_ndc_y, float& out_radius_px) const
@@ -716,12 +820,24 @@ void Bus::DrawParts(ObjModel& model, bool translucent)
         //    pisca ao apertar P ou fica aceso continuamente ao segurar P
         bool high_beam_lit = IsHighBeamActive() && (shape_name == "emissive_highbeam");
 
-        // Faróis acesos usam o shading de lente emissiva no objeto inteiro;
-        // luz vermelha de parada solicitada no painel usa STOP_REQUEST_LIGHT;
+        // Faróis e lanternas usam shaders emissivos dedicados;
         // todo o resto usa a tabela de materiais (bus_materials.cpp)
         int object_id = BUS;
         if (middle_small_lit || main_large_lit || high_beam_lit)
-            object_id = HEADLIGHT_LENS;
+            object_id = (middle_small_lit && headlight_state == 2) ? HEADLIGHT_LENS_WITH_REAR : HEADLIGHT_LENS;
+        else if (shape_name == "emissive_brake")
+        {
+            if (brake_lights_active)
+                object_id = BRAKE_LIGHT_BRIGHT;
+            else if (headlight_state == 2)
+                object_id = TAIL_LIGHT_DIM;
+        }
+        else if (shape_name == "emissive_reverse" && reverse_light_active)
+            object_id = REVERSE_LIGHT;
+        else if (shape_name == "emissive_blinkerL" && IsLeftBlinkerLit())
+            object_id = BLINKER_LIGHT;
+        else if (shape_name == "emissive_blinkerR" && IsRightBlinkerLit())
+            object_id = BLINKER_LIGHT;
         else if (stop_requested && shape_name == "17.230\\VW_PARADASOLICITADAPAINEL")
             object_id = STOP_REQUEST_LIGHT;
         glUniform1i(g_object_id_uniform, object_id);

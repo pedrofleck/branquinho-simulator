@@ -57,8 +57,8 @@ public:
     bool  brake_hold;           // parado com o freio pressionado: não se move
     float brake_hold_time;      // tempo (s) parado com o freio pressionado
     float gear_change_delay;    // tempo (s) parado segurando o freio até engatar a marcha oposta
-    // Freio de mão (Espaço, segurar): soma-se ao atrito do freio de pé. É mais forte que o motor,
-    //   então mantém o ônibus parado mesmo acelerando ou em rampa, sem interferir no câmbio.
+    // Freio de mão (Espaço, alternar): trava o veículo parado até apertar Espaço novamente ou acelerar.
+    bool  handbrake_engaged;
     float handbrake_force;      // desaceleração atual do freio de mão (m/s²)
     float handbrake_max;        // limite da desaceleração do freio de mão (m/s²)
     float handbrake_rise_rate;  // aumento com a tecla pressionada (m/s³)
@@ -108,15 +108,34 @@ public:
     //     2 = Farol principal maior (_tex_low_beam__emissive_)
     //   Luz alta separada (_tex_high_beam__emissive_, tecla P):
     //     Pisca ao dar um toque rápido em P; se segurar P, trava acesa até apertar P novamente.
-    int    headlight_state;
-    bool   main_headlight_on;
-    bool   high_beam_held;
-    bool   high_beam_latched;
-    bool   high_beam_ignore_hold;
-    double high_beam_press_time;
+    enum BlinkerMode
+    {
+        BLINKER_OFF    = 0,
+        BLINKER_LEFT   = 1,
+        BLINKER_RIGHT  = 2,
+        BLINKER_HAZARD = 3
+    };
+
+    int         headlight_state;
+    bool        main_headlight_on;
+    bool        high_beam_held;
+    bool        high_beam_latched;
+    bool        high_beam_ignore_hold;
+    double      high_beam_press_time;
+    bool        brake_lights_active;
+    bool        reverse_light_active;
+    BlinkerMode blinker_mode;
+    double      blinker_timer;
+    bool        blinker_turned;
+    float       blinker_yaw_accum;
 
     // Retorna true se o farol separado de luz alta estiver ativo (piscando ou travado aceso)
     bool IsHighBeamActive() const { return high_beam_held || high_beam_latched; }
+    bool IsBrakeLightActive() const { return brake_lights_active; }
+    bool IsReverseLightActive() const { return reverse_light_active; }
+    bool IsBlinkerFlashOn() const;
+    bool IsLeftBlinkerLit() const;
+    bool IsRightBlinkerLit() const;
 
     // Retorna altura do terreno na roda
     float GetTerrainHeightAtWheel(const SceneObject& wheel);

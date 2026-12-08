@@ -83,6 +83,12 @@ public:
     PointLight bus_high_beams[2];
     bool       bus_high_beams_active;
 
+    // Luzes traseiras (lanterna, freio, ré) e piscas/alerta iluminando o entorno
+    PointLight bus_rear_lights[2];
+    bool       bus_rear_lights_active;
+    PointLight bus_blinker_lights[4];
+    int        bus_blinker_light_count;
+
     // Ângulo de elevação do Sol no plano vertical em radianos:
     //   - sun_angle = 0.0          -> Alvorada / Nascer do Sol (horizonte leste)
     //   - sun_angle = PI/2 (~1.57) -> Meio-dia (Sol a pino no zênite)
@@ -180,6 +186,15 @@ public:
     // conforme o estágio da tecla L (0=off, 1=luz menor do meio, 2=farol principal maior)
     // e o estado do farol separado de Luz Alta (tecla P).
     void UpdateBusHeadlights(const glm::mat4& bus_model_matrix, float bus_yaw, int headlight_state, bool high_beam_active);
+    void UpdateBusRearLights(
+        const glm::mat4& bus_model_matrix,
+        float            bus_yaw,
+        bool             tail_on,
+        bool             brake_on,
+        bool             reverse_on,
+        bool             left_blinker_lit,
+        bool             right_blinker_lit
+    );
 
     // Renderiza os postes de luz dentro de max_dist (<= 0 desativa culling) de cull_pos.
     void DrawLightPoles(const glm::vec3& cull_pos = glm::vec3(0.0f), float max_dist = 450.0f) const;

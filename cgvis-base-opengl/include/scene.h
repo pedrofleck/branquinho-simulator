@@ -29,6 +29,11 @@
 #define CURB            11 // Meio-fio 3D geométrico
 #define PROP            12 // Props genéricos do cenário (paradas, bancos, placas, etc.)
 #define STOP_REQUEST_LIGHT 13 // Luz vermelha de parada solicitada no painel do ônibus
+#define TAIL_LIGHT_DIM     14 // Lanterna traseira vermelha (acesa fraca com a luz ligada)
+#define BRAKE_LIGHT_BRIGHT 15 // Luz de freio vermelha (forte ao frear + 3ª luz central)
+#define BLINKER_LIGHT          16 // Pisca/seta âmbar (dianteiro, lateral e traseiro)
+#define REVERSE_LIGHT          17 // Luz de ré branca
+#define HEADLIGHT_LENS_WITH_REAR 18 // Farol dianteiro + luzes traseiras superiores (tecla L)
 
 // Estrutura que representa um modelo geométrico carregado a partir de um arquivo .obj
 struct ObjModel

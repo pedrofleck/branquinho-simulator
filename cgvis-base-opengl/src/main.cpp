@@ -335,8 +335,17 @@ int main(int argc, char* argv[])
         // Oculta/captura o cursor nas câmeras Orbit e Bumper e o libera na câmera Livre
         g_Camera.ApplyCursorMode(window);
 
-        // Atualiza a posição e direção dos faróis frontais conforme o estágio (L) e luz alta separada (P)
+        // Atualiza a posição e direção dos faróis frontais e luzes traseiras do ônibus
         g_Lighting.UpdateBusHeadlights(g_Bus.GetModelMatrix(), g_Bus.yaw, g_Bus.headlight_state, g_Bus.IsHighBeamActive());
+        g_Lighting.UpdateBusRearLights(
+            g_Bus.GetModelMatrix(),
+            g_Bus.yaw,
+            g_Bus.headlight_state == 2,
+            g_Bus.IsBrakeLightActive(),
+            g_Bus.IsReverseLightActive(),
+            g_Bus.IsLeftBlinkerLit(),
+            g_Bus.IsRightBlinkerLit()
+        );
 
         // Parâmetros compartilhados de câmera, foco, iluminação e som
         bool is_free_cam       = (g_Camera.mode == Camera::Free);
@@ -639,8 +648,11 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
     }
     else
     {
-        // Encaminha teclas de movimentação (W, A, S, D), freio de mão (Espaço) e faróis (L, P) para o controle do ônibus
-        g_Bus.OnKey(key, action);
+        // Encaminha teclas de movimentação (W, A, S, D), freio de mão (Espaço), piscas (1, 2, 3) e faróis (L, P)
+        const bool editor_num_key = (g_TerrainEditor.IsActive() || g_Props.IsEditorActive()) &&
+                                    (key == GLFW_KEY_1 || key == GLFW_KEY_2 || key == GLFW_KEY_3);
+        if (!editor_num_key)
+            g_Bus.OnKey(key, action);
     }
 
     if (g_Props.IsEditorActive())
@@ -829,6 +841,15 @@ void TextRendering_ShowEngineInfo(GLFWwindow* window)
                             time_str.c_str(), g_Lighting.GetTimeModeLabel());
     TextRendering_PrintString(window, time_buf, 1.0f - (time_len + 1) * charwidth, 1.0f - 5.0f * lineheight, 1.0f);
 
+    float next_hud_row = 6.0f;
+    if (g_Bus.handbrake_engaged)
+    {
+        const char* hb = "Freio de mao: ON (Espaco)";
+        int hb_len = (int)strlen(hb);
+        TextRendering_PrintString(window, hb, 1.0f - (hb_len + 1) * charwidth, 1.0f - next_hud_row * lineheight, 1.0f);
+        next_hud_row += 1.0f;
+    }
+
     if (g_Bus.is_at_bus_stop)
     {
         char stop_buf[80];
@@ -848,7 +869,7 @@ void TextRendering_ShowEngineInfo(GLFWwindow* window)
         {
             stop_len = snprintf(stop_buf, sizeof(stop_buf), "Na parada: #%d", g_Bus.stop_status.stop_id);
         }
-        TextRendering_PrintString(window, stop_buf, 1.0f - (stop_len + 1) * charwidth, 1.0f - 6.0f * lineheight, 1.0f);
+        TextRendering_PrintString(window, stop_buf, 1.0f - (stop_len + 1) * charwidth, 1.0f - next_hud_row * lineheight, 1.0f);
     }
 }
 

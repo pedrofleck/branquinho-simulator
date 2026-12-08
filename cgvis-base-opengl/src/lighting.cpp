@@ -51,6 +51,8 @@ Lighting::Lighting()
     : selected_pole_index(-1)
     , bus_headlights_active(false)
     , bus_high_beams_active(false)
+    , bus_rear_lights_active(false)
+    , bus_blinker_light_count(0)
     , sun_angle(1.0f)
     , time_mode(TIME_MODE_NORMAL)
     , time_of_day_hours(6.75) // Começa às 06:45 da manhã
@@ -373,6 +375,15 @@ void Lighting::ApplyUniforms(GLuint gpu_program_id, bool fog_enabled, glm::vec3 
             UploadPointLight(total_sent++, bus_high_beams[h]);
     }
 
+    if (bus_rear_lights_active)
+    {
+        for (int r = 0; r < 2 && total_sent < kMaxPointLights; ++r)
+            UploadPointLight(total_sent++, bus_rear_lights[r]);
+    }
+
+    for (int b = 0; b < bus_blinker_light_count && total_sent < kMaxPointLights; ++b)
+        UploadPointLight(total_sent++, bus_blinker_lights[b]);
+
     // 2. Seleciona os postes mais próximos de focus_pos dentro de 200 m (XZ) com fade suave 150..200 m
     int slots_left = kMaxPointLights - total_sent;
     if (lamp_factor > 0.001f && slots_left > 0)
@@ -563,6 +574,108 @@ void Lighting::UpdateBusHeadlights(const glm::mat4& bus_model_matrix, float bus_
             bus_high_beams[h].inner_cutoff_cos = 0.885f; // ~27.7 graus (cone amplo e cheio)
             bus_high_beams[h].outer_cutoff_cos = 0.700f; // ~45.5 graus
         }
+    }
+}
+
+void Lighting::UpdateBusRearLights(
+    const glm::mat4& bus_model_matrix,
+    float            bus_yaw,
+    bool             tail_on,
+    bool             brake_on,
+    bool             reverse_on,
+    bool             left_blinker_lit,
+    bool             right_blinker_lit
+)
+{
+    bus_rear_lights_active = (tail_on || brake_on || reverse_on);
+    if (bus_rear_lights_active)
+    {
+        glm::vec4 rear_dir = Matrix_Rotate_Y(bus_yaw) * glm::vec4(0.0f, -0.22f, 1.0f, 0.0f);
+        rear_dir = rear_dir / norm(rear_dir);
+
+        glm::vec3 col(0.0f);
+        float intensity = 0.0f;
+        float linear_att = 0.14f;
+        float quad_att   = 0.045f;
+
+        if (brake_on && reverse_on)
+        {
+            col        = glm::vec3(1.0f, 0.18f, 0.12f);
+            intensity  = 0.22f;
+            linear_att = 0.20f;
+            quad_att   = 0.070f;
+        }
+        else if (brake_on)
+        {
+            col        = glm::vec3(1.0f, 0.008f, 0.003f);
+            intensity  = 0.20f;
+            linear_att = 0.20f;
+            quad_att   = 0.070f;
+        }
+        else if (reverse_on)
+        {
+            col        = glm::vec3(1.0f, 0.97f, 0.92f);
+            intensity  = 0.10f;
+            linear_att = 0.25f;
+            quad_att   = 0.095f;
+        }
+        else
+        {
+            col        = glm::vec3(1.0f, 0.008f, 0.003f);
+            intensity  = 0.065f;
+            linear_att = 0.26f;
+            quad_att   = 0.100f;
+        }
+
+        const glm::vec4 local_pos[2] = {
+            glm::vec4(-1.08f, 1.42f, 3.72f, 1.0f),
+            glm::vec4( 1.08f, 1.42f, 3.72f, 1.0f)
+        };
+        for (int i = 0; i < 2; ++i)
+        {
+            glm::vec4 wpos = bus_model_matrix * local_pos[i];
+            bus_rear_lights[i].position         = glm::vec3(wpos.x, wpos.y, wpos.z);
+            bus_rear_lights[i].direction        = glm::vec3(rear_dir.x, rear_dir.y, rear_dir.z);
+            bus_rear_lights[i].color            = col;
+            bus_rear_lights[i].intensity        = intensity;
+            bus_rear_lights[i].constant         = 1.0f;
+            bus_rear_lights[i].linear           = linear_att;
+            bus_rear_lights[i].quadratic        = quad_att;
+            bus_rear_lights[i].inner_cutoff_cos = 0.20f;
+            bus_rear_lights[i].outer_cutoff_cos = -0.35f;
+        }
+    }
+
+    bus_blinker_light_count = 0;
+    auto add_blinker_light = [&](const glm::vec4& local_pos, const glm::vec4& local_dir)
+    {
+        if (bus_blinker_light_count >= 4)
+            return;
+        glm::vec4 wpos = bus_model_matrix * local_pos;
+        glm::vec4 wdir = Matrix_Rotate_Y(bus_yaw) * local_dir;
+        wdir = wdir / norm(wdir);
+
+        PointLight& pl = bus_blinker_lights[bus_blinker_light_count++];
+        pl.position         = glm::vec3(wpos.x, wpos.y, wpos.z);
+        pl.direction        = glm::vec3(wdir.x, wdir.y, wdir.z);
+        pl.color            = glm::vec3(1.0f, 0.14f, 0.002f);
+        pl.intensity        = 0.24f;
+        pl.constant         = 1.0f;
+        pl.linear           = 0.20f;
+        pl.quadratic        = 0.075f;
+        pl.inner_cutoff_cos = 0.15f;
+        pl.outer_cutoff_cos = -0.45f;
+    };
+
+    if (left_blinker_lit)
+    {
+        add_blinker_light(glm::vec4(-1.26f, 1.15f, -8.25f, 1.0f), glm::vec4(-0.65f, -0.20f, -0.73f, 0.0f));
+        add_blinker_light(glm::vec4(-1.18f, 1.25f,  3.60f, 1.0f), glm::vec4(-0.65f, -0.20f,  0.73f, 0.0f));
+    }
+    if (right_blinker_lit)
+    {
+        add_blinker_light(glm::vec4( 1.26f, 1.15f, -8.25f, 1.0f), glm::vec4( 0.65f, -0.20f, -0.73f, 0.0f));
+        add_blinker_light(glm::vec4( 1.18f, 1.25f,  3.60f, 1.0f), glm::vec4( 0.65f, -0.20f,  0.73f, 0.0f));
     }
 }
 
