@@ -73,6 +73,19 @@ public:
     int           passenger_count; // quantidade atual de passageiros dentro do ônibus
     bool          stop_requested;  // true quando o botão vermelho de parada solicitada estiver aceso
 
+    // Portas (lado direito, duas folhas cada, abrindo para fora em torno das colunas):
+    //   dianteira = externo_Porta1 + externo_Porta2 (embarque)
+    //   traseira  = externo_Porta3 + externo_Porta4 (desembarque)
+    // *_door_open vai de 0 (fechada) a 1 (aberta) a uma taxa de 1/door_travel_time por segundo,
+    // seguindo os alvos definidos pelo sistema de passageiros (SetDoorTargets).
+    float front_door_open;
+    float rear_door_open;
+    bool  front_door_target;
+    bool  rear_door_target;
+    float door_travel_time;          // tempo (s) para abrir ou fechar completamente
+    float front_door_max_angle;      // ângulo (rad) de cada folha totalmente aberta
+    float rear_door_max_angle;
+
     // Suspensão
     //   A carroceria é um sistema massa-mola-amortecedor em 3 graus de liberdade
     //   (altura "heave", pitch e roll), puxado em direção a alvos calculados a
@@ -170,6 +183,13 @@ public:
     int  GetPassengerCount() const { return passenger_count; }
     void SetStopRequested(bool req);
     bool IsStopRequested() const { return stop_requested; }
+
+    // Portas: alvos (aberta/fechada), animação baseada em deltaT e consulta de estado
+    void SetDoorTargets(bool front_open, bool rear_open);
+    void UpdateDoors(const double deltaT);
+    bool IsFrontDoorFullyOpen() const { return front_door_target && front_door_open >= 1.0f; }
+    bool IsRearDoorFullyOpen() const { return rear_door_target && rear_door_open >= 1.0f; }
+
     bool GetLastBadgeScreenPos(float& out_ndc_x, float& out_ndc_y, float& out_radius_px) const;
 
     // Renderiza o ícone redondo flutuante com a lotação atual do ônibus

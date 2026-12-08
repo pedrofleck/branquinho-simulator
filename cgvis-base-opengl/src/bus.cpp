@@ -150,6 +150,13 @@ Bus::Bus(){
     is_at_bus_stop        = false;
     passenger_count       = 0;
     stop_requested        = false;
+    front_door_open       = 0.0f;
+    rear_door_open        = 0.0f;
+    front_door_target     = false;
+    rear_door_target      = false;
+    door_travel_time      = 1.4f;
+    front_door_max_angle  = 1.50f; // ~86°
+    rear_door_max_angle   = 1.50f;
     last_badge_valid      = false;
     last_badge_mid_x      = 0.0f;
     last_badge_y          = 0.88f;
@@ -693,6 +700,58 @@ void Bus::SetStopRequested(bool req)
     stop_requested = req;
 }
 
+void Bus::SetDoorTargets(bool front_open, bool rear_open)
+{
+    front_door_target = front_open;
+    rear_door_target  = rear_open;
+}
+
+void Bus::UpdateDoors(const double deltaT)
+{
+    // Abertura linear no tempo (deltaT); a suavização do movimento é feita em DrawParts
+    const float step = static_cast<float>(deltaT) / std::max(0.05f, door_travel_time);
+    auto approach = [step](float current, bool target) {
+        return target ? std::min(1.0f, current + step) : std::max(0.0f, current - step);
+    };
+    front_door_open = approach(front_door_open, front_door_target);
+    rear_door_open  = approach(rear_door_open,  rear_door_target);
+}
+
+// Transformação local de uma folha de porta (coordenadas do modelo, Y up, frente em -Z).
+// Cada folha gira em torno de um eixo vertical na sua borda externa (coluna da porta);
+// a borda livre (onde as duas folhas se encontram) sai para fora do ônibus (+X, lado direito).
+// Retorna false se a shape não for uma folha de porta.
+static bool DoorLeafMatrix(const std::string& shape_name, const SceneObject& leaf,
+                           float front_open, float rear_open,
+                           float front_max_angle, float rear_max_angle,
+                           glm::mat4& out_local)
+{
+    bool  hinge_at_front_edge; // true: coluna na borda de menor Z (frente da folha)
+    float open_amount, max_angle;
+    if      (shape_name == "Externo\\externo_Porta1") { hinge_at_front_edge = true;  open_amount = front_open; max_angle = front_max_angle; }
+    else if (shape_name == "Externo\\externo_Porta2") { hinge_at_front_edge = false; open_amount = front_open; max_angle = front_max_angle; }
+    else if (shape_name == "Externo\\externo_Porta3") { hinge_at_front_edge = true;  open_amount = rear_open;  max_angle = rear_max_angle; }
+    else if (shape_name == "Externo\\externo_Porta4") { hinge_at_front_edge = false; open_amount = rear_open;  max_angle = rear_max_angle; }
+    else return false;
+
+    // Suavização (smoothstep): a folha acelera e desacelera como num acionamento pneumático
+    const float t = open_amount * open_amount * (3.0f - 2.0f * open_amount);
+
+    // Eixo da coluna: no meio da espessura da folha, um pouco para dentro da borda externa
+    const float kHingeInset = 0.03f;
+    const float hinge_x = 0.5f * (leaf.bbox_min.x + leaf.bbox_max.x);
+    const float hinge_z = hinge_at_front_edge ? (leaf.bbox_min.z + kHingeInset) : (leaf.bbox_max.z - kHingeInset);
+
+    // Matrix_Rotate_Y leva (0,0,1) em (sin a, 0, cos a). Folha com coluna na frente:
+    // vetor coluna->borda livre = +Z, que deve ir para +X (fora) => a = +ang. Coluna atrás: a = -ang.
+    const float angle = (hinge_at_front_edge ? 1.0f : -1.0f) * max_angle * t;
+
+    out_local = Matrix_Translate(hinge_x, 0.0f, hinge_z)
+              * Matrix_Rotate_Y(angle)
+              * Matrix_Translate(-hinge_x, 0.0f, -hinge_z);
+    return true;
+}
+
 bool Bus::IsBlinkerFlashOn() const
 {
     return std::fmod(blinker_timer, 0.75) < 0.375;
@@ -825,7 +884,17 @@ void Bus::DrawParts(ObjModel& model, bool translucent)
                           * Matrix_Translate(-wheel_c.x, -wheel_c.y, -wheel_c.z);
         }
         else new_model_mat = model_mat;
-        
+
+        // Portas: folhas giram em torno das colunas conforme a abertura atual
+        {
+            auto door_it = g_VirtualScene.find(shape_name);
+            glm::mat4 door_local;
+            if (door_it != g_VirtualScene.end()
+                && DoorLeafMatrix(shape_name, door_it->second, front_door_open, rear_door_open,
+                                  front_door_max_angle, rear_door_max_angle, door_local))
+                new_model_mat = model_mat * door_local;
+        }
+
         glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(new_model_mat));
 
         // 1. Luz menor do meio (emissive_electric em ±0.94, 1.08):

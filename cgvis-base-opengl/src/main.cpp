@@ -346,6 +346,7 @@ int main(int argc, char* argv[])
         if (!g_TerrainEditor.IsActive())
             g_Lighting.UpdateTime(deltaT);
         g_Passengers.Update(deltaT, g_Lighting.GetTimeOfDayHours(), g_Bus, g_Props);
+        g_Bus.UpdateDoors(deltaT); // segue os alvos de porta definidos pelo embarque/desembarque
 
         // Oculta/captura o cursor nas câmeras Orbit e Bumper e o libera na câmera Livre
         g_Camera.ApplyCursorMode(window);

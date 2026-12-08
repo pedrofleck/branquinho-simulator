@@ -355,3 +355,9 @@ PROMPT: Implemente um sistema de partículas de fumaça para as rodas e escapame
 # Retrovisores externos com câmera traseira fixa renderizada em FBO (opção B)
 
 PROMPT: Implemente os retrovisores externos do ônibus com reflexo usando uma câmera virtual fixa ao veículo em cada espelho (`reflexion0.bmp` esquerdo e `reflexion1.bmp` direito), renderizando a cena em um FBO de baixa resolução exibido no vidro com UV espelhado horizontalmente, FOV maior no espelho direito para simular espelho convexo, culling reduzido e atualização alternada por quadro, respeitando as restrições da disciplina (`matrices.h` e OpenGL 3.3). Garanta funcionamento em qualquer câmera quando o espelho estiver visível e atualize `CHECKLIST.md`, `AGENTS.md` e `PROMPTS.md`.
+
+---
+
+# Portas do ônibus abrindo no embarque (dianteira) e desembarque (traseira)
+
+PROMPT: Implemente a porta da frente do branquinho abrindo quando tiverem passageiros embarcando e a traseira quando tiverem passageiros desembarcando.
