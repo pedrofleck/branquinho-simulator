@@ -68,6 +68,7 @@ public:
     BusStopStatus stop_status;  // estado atual de parada em zona_parada
     bool          is_at_bus_stop; // true quando as 4 rodas estiverem sobre um prop zona_parada
     int           passenger_count; // quantidade atual de passageiros dentro do ônibus
+    bool          stop_requested;  // true quando o botão vermelho de parada solicitada estiver aceso
 
     // Suspensão
     //   A carroceria é um sistema massa-mola-amortecedor em 3 graus de liberdade
@@ -142,6 +143,9 @@ public:
 
     void SetPassengerCount(int count);
     int  GetPassengerCount() const { return passenger_count; }
+    void SetStopRequested(bool req);
+    bool IsStopRequested() const { return stop_requested; }
+    bool GetLastBadgeScreenPos(float& out_ndc_x, float& out_ndc_y, float& out_radius_px) const;
 
     // Renderiza o ícone redondo flutuante com a lotação atual do ônibus
     void DrawPassengerBadge(
@@ -154,6 +158,11 @@ public:
 private:
     // Desenha os materiais opacos (translucent = false) ou só os translúcidos (true)
     void DrawParts(ObjModel& model, bool translucent);
+
+    mutable bool  last_badge_valid;
+    mutable float last_badge_mid_x;
+    mutable float last_badge_y;
+    mutable float last_badge_radius_px;
 };
 
 // Instância global do ônibus

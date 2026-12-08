@@ -78,6 +78,7 @@ uniform mat4 projection;  // Matriz Projection: coordenadas da câmera -> NDC
 #define TREE_CANOPY    8
 #define CURB           11
 #define PROP           12
+#define STOP_REQUEST_LIGHT 13
 uniform int object_id;
 
 uniform vec4 bbox_min;  // Menor coordenada XYZ da caixa delimitadora do objeto
@@ -510,6 +511,13 @@ void main()
             Ks  = vec3(0.50, 0.50, 0.50);
             q   = 64.0;
         }
+    }
+    else if ( object_id == STOP_REQUEST_LIGHT )
+    {
+        Kd0      = vec3(1.0, 0.08, 0.05);
+        Ks       = vec3(0.40, 0.40, 0.40);
+        q        = 64.0;
+        emissive = vec3(1.0, 0.10, 0.06) * 3.5;
     }
     else if ( object_id == PROP )
     {

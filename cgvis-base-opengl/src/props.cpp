@@ -1703,6 +1703,27 @@ int PropManager::GetStopPassengers(int prop_id) const
     return 0;
 }
 
+bool PropManager::GetStopZoneGeometry(int zone_prop_id, glm::vec3& out_center, float& out_half_x, float& out_half_z) const
+{
+    for (size_t i = 0; i < instances.size(); ++i)
+    {
+        const PropInstance& inst = instances[i];
+        if (inst.id == zone_prop_id && inst.type == "zona_parada")
+        {
+            out_center = inst.ground_pos;
+            out_half_x = 1.89f * inst.scale;
+            out_half_z = 9.03f * inst.scale;
+            if (inst.catalog_index >= 0 && inst.catalog_index < static_cast<int>(catalog.size()))
+            {
+                out_half_x = 0.5f * catalog[inst.catalog_index].footprint_w * inst.scale;
+                out_half_z = 0.5f * catalog[inst.catalog_index].footprint_d * inst.scale;
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
 void PropManager::DrawStopPassengerBadges(
     GLFWwindow*      window,
     const glm::mat4& view,

@@ -378,6 +378,65 @@ void TextRendering_PrintMatrixVectorProductDivW(GLFWwindow* window, glm::mat4 M,
     TextRendering_PrintString(window, buffer, x, y - 3*lineheight, scale);
 }
 
+void TextRendering_DrawCircleIndicator(
+    GLFWwindow* window,
+    float       ndc_x,
+    float       ndc_y,
+    float       radius_px,
+    float       r,
+    float       g,
+    float       b,
+    float       alpha
+)
+{
+    int width = 0, height = 0;
+    glfwGetWindowSize(window, &width, &height);
+    if (width <= 0 || height <= 0 || badgeprogram_id == 0)
+        return;
+
+    float rx = (2.0f * radius_px) / static_cast<float>(width);
+    float ry = (2.0f * radius_px) / static_cast<float>(height);
+    float x0 = ndc_x - rx;
+    float x1 = ndc_x + rx;
+    float y0 = ndc_y - ry;
+    float y1 = ndc_y + ry;
+
+    struct { float x, y, u, v; } quad[6] = {
+        { x0, y1, -1.0f,  1.0f },
+        { x0, y0, -1.0f, -1.0f },
+        { x1, y0,  1.0f, -1.0f },
+        { x0, y1, -1.0f,  1.0f },
+        { x1, y0,  1.0f, -1.0f },
+        { x1, y1,  1.0f,  1.0f }
+    };
+
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+    glDepthFunc(GL_ALWAYS);
+    glDepthMask(GL_FALSE);
+
+    glBindBuffer(GL_ARRAY_BUFFER, badgeVBO);
+    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(quad), quad);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+
+    glUseProgram(badgeprogram_id);
+    if (badge_fill_uniform >= 0)
+        glUniform4f(badge_fill_uniform, r, g, b, alpha);
+    if (badge_border_uniform >= 0)
+        glUniform4f(badge_border_uniform, 1.0f, 1.0f, 1.0f, std::min(1.0f, alpha + 0.25f));
+    glBindVertexArray(badgeVAO);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+    glBindVertexArray(0);
+    glUseProgram(0);
+
+    glDepthMask(GL_TRUE);
+    glDepthFunc(GL_LESS);
+    glDisable(GL_BLEND);
+    glEnable(GL_CULL_FACE);
+}
+
 void TextRendering_DrawPassengerBadge(
     GLFWwindow* window,
     float       ndc_x,
@@ -509,4 +568,98 @@ void TextRendering_DrawPassengerBadge(
     glDepthFunc(GL_LESS);
     glDisable(GL_BLEND);
     glEnable(GL_CULL_FACE);
+}
+
+void TextRendering_PrintStringOutlinedCentered(
+    GLFWwindow*        window,
+    const std::string& str,
+    float              ndc_x,
+    float              ndc_y,
+    float              scale,
+    float              outline_px,
+    float              alpha
+)
+{
+    int width = 0, height = 0;
+    glfwGetWindowSize(window, &width, &height);
+    if (width <= 0 || height <= 0 || str.empty())
+        return;
+
+    float pen_x = 0.0f;
+    float min_gx = 1e9f, max_gx = -1e9f;
+    float min_gy = 1e9f, max_gy = -1e9f;
+    bool  has_glyph = false;
+
+    for (size_t i = 0; i < str.size(); ++i)
+    {
+        texture_glyph_t* glyph = 0;
+        for (size_t j = 0; j < dejavufont.glyphs_count; ++j)
+        {
+            if (dejavufont.glyphs[j].codepoint == (uint32_t)str[i])
+            {
+                glyph = &dejavufont.glyphs[j];
+                break;
+            }
+        }
+        if (!glyph)
+            continue;
+
+        pen_x += glyph->kerning[0].kerning;
+        float gx0 = pen_x + glyph->offset_x;
+        float gy0 = (float)glyph->offset_y;
+        float gx1 = gx0 + glyph->width;
+        float gy1 = gy0 - glyph->height;
+
+        min_gx = std::min(min_gx, gx0);
+        max_gx = std::max(max_gx, gx1);
+        min_gy = std::min(min_gy, gy1);
+        max_gy = std::max(max_gy, gy0);
+        has_glyph = true;
+
+        pen_x += glyph->advance_x;
+    }
+
+    if (!has_glyph)
+        return;
+
+    float eff_scale = scale * textscale;
+    float sx = eff_scale / static_cast<float>(width);
+    float sy = eff_scale / static_cast<float>(height);
+    float center_gx = 0.5f * (min_gx + max_gx);
+    float center_gy = 0.5f * (min_gy + max_gy);
+    float draw_x = ndc_x - center_gx * sx;
+    float draw_y = ndc_y - center_gy * sy;
+
+    float dx = (2.0f * outline_px) / static_cast<float>(width);
+    float dy = (2.0f * outline_px) / static_cast<float>(height);
+    const float offsets[8][2] = {
+        { -dx,  0.0f }, {  dx,  0.0f },
+        { 0.0f, -dy  }, { 0.0f,  dy  },
+        { -0.707f * dx, -0.707f * dy }, {  0.707f * dx, -0.707f * dy },
+        { -0.707f * dx,  0.707f * dy }, {  0.707f * dx,  0.707f * dy }
+    };
+
+    if (textcolor_uniform >= 0)
+    {
+        glUseProgram(textprogram_id);
+        glUniform4f(textcolor_uniform, 0.0f, 0.0f, 0.0f, alpha);
+        glUseProgram(0);
+    }
+    for (int i = 0; i < 8; ++i)
+        TextRendering_PrintString(window, str, draw_x + offsets[i][0], draw_y + offsets[i][1], scale);
+
+    if (textcolor_uniform >= 0)
+    {
+        glUseProgram(textprogram_id);
+        glUniform4f(textcolor_uniform, 1.0f, 1.0f, 1.0f, alpha);
+        glUseProgram(0);
+    }
+    TextRendering_PrintString(window, str, draw_x, draw_y, scale);
+
+    if (textcolor_uniform >= 0)
+    {
+        glUseProgram(textprogram_id);
+        glUniform4f(textcolor_uniform, 0.0f, 0.0f, 0.0f, 1.0f);
+        glUseProgram(0);
+    }
 }

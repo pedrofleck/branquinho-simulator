@@ -42,6 +42,17 @@ void TextRendering_DrawPassengerBadge(
     float       alpha
 );
 
+void TextRendering_DrawCircleIndicator(
+    GLFWwindow* window,
+    float       ndc_x,
+    float       ndc_y,
+    float       radius_px,
+    float       r,
+    float       g,
+    float       b,
+    float       alpha
+);
+
 Bus g_Bus;
 
 Bus::Bus(){
@@ -124,6 +135,11 @@ Bus::Bus(){
     high_beam_press_time  = 0.0;
     is_at_bus_stop        = false;
     passenger_count       = 0;
+    stop_requested        = false;
+    last_badge_valid      = false;
+    last_badge_mid_x      = 0.0f;
+    last_badge_y          = 0.88f;
+    last_badge_radius_px  = 21.0f;
 }
 
 void Bus::OnKey(int key, int action){
@@ -557,6 +573,19 @@ void Bus::SetPassengerCount(int count)
     passenger_count = std::max(0, count);
 }
 
+void Bus::SetStopRequested(bool req)
+{
+    stop_requested = req;
+}
+
+bool Bus::GetLastBadgeScreenPos(float& out_ndc_x, float& out_ndc_y, float& out_radius_px) const
+{
+    out_ndc_x     = last_badge_mid_x;
+    out_ndc_y     = last_badge_y;
+    out_radius_px = last_badge_radius_px;
+    return last_badge_valid;
+}
+
 void Bus::DrawPassengerBadge(
     GLFWwindow*      window,
     const glm::mat4& view,
@@ -564,13 +593,33 @@ void Bus::DrawPassengerBadge(
     bool             is_bumper_cam
 ) const
 {
-    if (is_bumper_cam)
+    int win_w = 0, win_h = 0;
+    glfwGetWindowSize(window, &win_w, &win_h);
+
+    auto draw_pair = [&](float mid_ndc_x, float base_ndc_y, float base_radius_px)
     {
+        float half_sep_ndc = (win_w > 0) ? ((base_radius_px * 2.15f) / static_cast<float>(win_w)) : 0.0f;
         TextRendering_DrawPassengerBadge(
-            window, 0.0f, 0.88f, 21.0f,
+            window, mid_ndc_x - half_sep_ndc, base_ndc_y, base_radius_px,
             passenger_count,
             0.12f, 0.48f, 0.88f, 0.62f
         );
+
+        float btn_radius = base_radius_px * 0.72f;
+        if (stop_requested)
+            TextRendering_DrawCircleIndicator(window, mid_ndc_x + half_sep_ndc, base_ndc_y, btn_radius, 0.95f, 0.12f, 0.10f, 0.95f);
+        else
+            TextRendering_DrawCircleIndicator(window, mid_ndc_x + half_sep_ndc, base_ndc_y, btn_radius, 0.30f, 0.06f, 0.06f, 0.35f);
+
+        last_badge_valid     = true;
+        last_badge_mid_x     = mid_ndc_x;
+        last_badge_y         = base_ndc_y;
+        last_badge_radius_px = base_radius_px;
+    };
+
+    if (is_bumper_cam)
+    {
+        draw_pair(0.0f, 0.88f, 21.0f);
         return;
     }
 
@@ -579,19 +628,21 @@ void Bus::DrawPassengerBadge(
 
     glm::vec4 clip = projection * view * world_p;
     if (clip.w <= 0.5f)
+    {
+        last_badge_valid = false;
         return;
+    }
 
     float ndc_x = clip.x / clip.w;
     float ndc_y = clip.y / clip.w;
     if (std::fabs(ndc_x) > 0.96f || std::fabs(ndc_y) > 0.96f)
+    {
+        last_badge_valid = false;
         return;
+    }
 
     float radius_px = std::max(15.0f, std::min(24.0f, 300.0f / clip.w));
-    TextRendering_DrawPassengerBadge(
-        window, ndc_x, ndc_y, radius_px,
-        passenger_count,
-        0.12f, 0.48f, 0.88f, 0.62f
-    );
+    draw_pair(ndc_x, ndc_y, radius_px);
 }
 
 void Bus::Draw(ObjModel& model)
@@ -659,8 +710,13 @@ void Bus::DrawParts(ObjModel& model, bool translucent)
         bool high_beam_lit = IsHighBeamActive() && (shape_name == "emissive_highbeam");
 
         // Faróis acesos usam o shading de lente emissiva no objeto inteiro;
+        // luz vermelha de parada solicitada no painel usa STOP_REQUEST_LIGHT;
         // todo o resto usa a tabela de materiais (bus_materials.cpp)
-        const int object_id = (middle_small_lit || main_large_lit || high_beam_lit) ? HEADLIGHT_LENS : BUS;
+        int object_id = BUS;
+        if (middle_small_lit || main_large_lit || high_beam_lit)
+            object_id = HEADLIGHT_LENS;
+        else if (stop_requested && shape_name == "17.230\\VW_PARADASOLICITADAPAINEL")
+            object_id = STOP_REQUEST_LIGHT;
         glUniform1i(g_object_id_uniform, object_id);
 
         auto it = g_VirtualScene.find(shape_name);

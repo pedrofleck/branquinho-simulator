@@ -28,6 +28,7 @@
 #define TREE_CANOPY     8
 #define CURB            11 // Meio-fio 3D geométrico
 #define PROP            12 // Props genéricos do cenário (paradas, bancos, placas, etc.)
+#define STOP_REQUEST_LIGHT 13 // Luz vermelha de parada solicitada no painel do ônibus
 
 // Estrutura que representa um modelo geométrico carregado a partir de um arquivo .obj
 struct ObjModel

@@ -35,6 +35,7 @@
 #include "bus.h"
 #include "lighting.h"
 #include "props.h"
+#include "passengers.h"
 #include "terrain_editor.h"
 #include "antialiasing.h"
 #include "splash.h"
@@ -47,9 +48,9 @@ bool g_SplashActive = true; // Bloqueia comandos de gameplay enquanto a splash s
 bool g_ShowPoleIDs  = true; // Exibe rótulos "#ID" acima dos postes próximos (alternável com F9)
 
 // Configuração inicial do ônibus na cena (coordenadas do mapa e orientação em graus)
-constexpr float BUS_INITIAL_X       = -42.0f;
-constexpr float BUS_INITIAL_Z       = -45.0f;
-constexpr float BUS_INITIAL_YAW_DEG = 180.0f;
+constexpr float BUS_INITIAL_X       = -683.8f;
+constexpr float BUS_INITIAL_Z       = 392.0f;
+constexpr float BUS_INITIAL_YAW_DEG = 0.0f;
 
 // Variáveis globais de estado da janela e do modo de exibição
 bool g_IsFullscreen   = true;
@@ -273,6 +274,7 @@ int main(int argc, char* argv[])
 
     // Carrega catálogo e instâncias dos props 3D do cenário (paradas de ônibus, bancos, etc.)
     g_Props.Init("../../../data/terrain/props_catalog.txt", "../../../data/terrain/props.txt");
+    g_Passengers.Init(g_Props, g_Lighting.GetTimeOfDayHours());
 
     // Inicializamos o subsistema de rasterização de fontes para o HUD
     TextRendering_Init();
@@ -327,6 +329,7 @@ int main(int argc, char* argv[])
         g_TerrainEditor.Update(window, deltaT, g_Camera);
         g_Water.Update(deltaT);
         g_Lighting.UpdateTime(deltaT);
+        g_Passengers.Update(deltaT, g_Lighting.GetTimeOfDayHours(), g_Bus, g_Props);
 
         // Oculta/captura o cursor nas câmeras Orbit e Bumper e o libera na câmera Livre
         g_Camera.ApplyCursorMode(window);
@@ -465,6 +468,9 @@ int main(int argc, char* argv[])
         // Vidros do ônibus por último: são translúcidos e precisam do resto da cena (incluindo água) já desenhado atrás deles
         g_Bus.DrawGlass(*branquinhomodel);
 
+        // Marcador 3D luminoso estilo GTA PS2 no centro da próxima parada da rota
+        g_Passengers.DrawStopGroundMarker(view, projection, g_Bus);
+
         // Overlay 3D do editor de terreno (anel do pincel e faixa de rua)
         if (g_TerrainEditor.IsActive())
             g_TerrainEditor.DrawOverlay(view, projection);
@@ -473,8 +479,10 @@ int main(int argc, char* argv[])
         g_AntiAliasing.EndScenePass();
 
         // Ícones redondos semitransparentes de lotação/espera nas paradas e no ônibus
-        g_Props.DrawStopPassengerBadges(window, view, projection, active_focus_pos, is_free_cam ? 350.0f : 220.0f);
+        g_Props.DrawStopPassengerBadges(window, view, projection, active_focus_pos, is_free_cam ? 140.0f : 80.0f);
         g_Bus.DrawPassengerBadge(window, view, projection, g_Camera.mode == Camera::Bumper);
+        g_Passengers.DrawNavArrowOverlay(window, view, g_Bus, g_Camera.mode == Camera::Bumper);
+        g_Passengers.DrawMissedStopWarning(window, g_Bus);
 
         // Exibe rótulos "#ID" flutuantes acima dos postes próximos quando ativo (F9)
         if (g_ShowPoleIDs)
@@ -641,7 +649,10 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
 
     // Tecla F3 recarrega props.txt, lightpoles.txt e trees.txt do disco em tempo real
     if (key == GLFW_KEY_F3 && action == GLFW_PRESS)
+    {
         g_Props.ReloadAllEditable();
+        g_Passengers.SyncStopsWithProps(g_Props, g_Lighting.GetTimeOfDayHours());
+    }
 
     // Tecla F4 alterna o Editor 3D de Props no simulador
     if (key == GLFW_KEY_F4 && action == GLFW_PRESS)
@@ -723,6 +734,15 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
     // Tecla O alterna entre Projeção Perspectiva e Projeção Ortográfica (tecla P reservada para Luz Alta)
     if (key == GLFW_KEY_O && action == GLFW_PRESS)
         g_Camera.use_perspective = !g_Camera.use_perspective;
+
+    // Tecla / alterna exibição da flecha 3D verde de navegação para a próxima parada
+    const char* key_name = glfwGetKeyName(key, scancode);
+    if (action == GLFW_PRESS &&
+        (key == GLFW_KEY_SLASH || key == GLFW_KEY_KP_DIVIDE ||
+         (key_name != nullptr && key_name[0] == '/' && key_name[1] == '\0')))
+    {
+        g_Passengers.ToggleNavArrow();
+    }
 
     // Tecla R recarrega os arquivos de shader em tempo de execução (Hot-Reload)
     if (key == GLFW_KEY_R && action == GLFW_PRESS)
@@ -810,8 +830,23 @@ void TextRendering_ShowEngineInfo(GLFWwindow* window)
 
     if (g_Bus.is_at_bus_stop)
     {
-        char stop_buf[48];
-        int  stop_len = snprintf(stop_buf, sizeof(stop_buf), "Na parada: #%d", g_Bus.stop_status.stop_id);
+        char stop_buf[80];
+        const int parada_id = g_Passengers.GetActiveStopParadaId();
+        int stop_len = 0;
+        if (parada_id >= 0)
+        {
+            if (g_Passengers.IsDoorDelayActive())
+                stop_len = snprintf(stop_buf, sizeof(stop_buf), "Parada #%d | Aguardando...", parada_id);
+            else if (g_Passengers.IsServicingStop())
+                stop_len = snprintf(stop_buf, sizeof(stop_buf), "Parada #%d | Sub:%d Desc:%d",
+                                    parada_id, g_Passengers.GetActiveStopWaitingCount(), g_Passengers.GetActiveStopAlightingCount());
+            else
+                stop_len = snprintf(stop_buf, sizeof(stop_buf), "Na parada: #%d", parada_id);
+        }
+        else
+        {
+            stop_len = snprintf(stop_buf, sizeof(stop_buf), "Na parada: #%d", g_Bus.stop_status.stop_id);
+        }
         TextRendering_PrintString(window, stop_buf, 1.0f - (stop_len + 1) * charwidth, 1.0f - 6.0f * lineheight, 1.0f);
     }
 }
