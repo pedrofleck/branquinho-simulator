@@ -5,7 +5,7 @@
 // config.h - Persistência de configurações do simulador
 //
 // Salva e carrega as preferências do usuário em:
-//   Windows: <Documentos>\Branquinho\settings.cfg
+//   Windows: %LOCALAPPDATA%\Branquinho\settings.cfg
 //   Linux:   ~/Documents/Branquinho/settings.cfg
 // ============================================================================
 

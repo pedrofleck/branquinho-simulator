@@ -1,5 +1,5 @@
 // ============================================================================
-// config.cpp - Leitura e gravação de settings.cfg em Documentos/Branquinho
+// config.cpp - Leitura e gravação de settings.cfg em %LOCALAPPDATA%\Branquinho
 // ============================================================================
 
 #include "config.h"
@@ -60,13 +60,17 @@ float SnapHudScale(float v)
 #if defined(_WIN32)
 std::wstring GetConfigDirW()
 {
-    wchar_t docPath[MAX_PATH] = { 0 };
-    if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_MYDOCUMENTS, NULL, SHGFP_TYPE_CURRENT, docPath)))
-        return std::wstring(docPath) + L"\\Branquinho";
+    wchar_t localAppData[MAX_PATH] = { 0 };
+    if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_LOCAL_APPDATA, NULL, SHGFP_TYPE_CURRENT, localAppData)))
+        return std::wstring(localAppData) + L"\\Branquinho";
+
+    wchar_t envLocal[MAX_PATH] = { 0 };
+    if (GetEnvironmentVariableW(L"LOCALAPPDATA", envLocal, MAX_PATH) > 0)
+        return std::wstring(envLocal) + L"\\Branquinho";
 
     wchar_t userProfile[MAX_PATH] = { 0 };
     if (GetEnvironmentVariableW(L"USERPROFILE", userProfile, MAX_PATH) > 0)
-        return std::wstring(userProfile) + L"\\Documents\\Branquinho";
+        return std::wstring(userProfile) + L"\\AppData\\Local\\Branquinho";
 
     return L"Branquinho";
 }
