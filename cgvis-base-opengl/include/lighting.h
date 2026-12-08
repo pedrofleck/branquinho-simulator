@@ -100,6 +100,7 @@ public:
     TimeMode time_mode;
     double   time_of_day_hours; // [0.0, 24.0)
     int      day_count;         // Inicia no dia 1 e incrementa ao passar da meia-noite
+    int      day_of_year;       // Dia do ano [1..365] para cálculo astronômico do Sol no Campus do Vale
     double   elapsed_sim_hours; // Total acumulado de horas simuladas
 
     // Coeficiente de densidade da névoa exponencial (Beer-Lambert):
@@ -207,6 +208,13 @@ public:
     // quando a câmera passa na frente de faróis, lanternas, piscas ou postes acesos.
     void DrawCameraLightGlare(GLFWwindow* window, const glm::mat4& view, const glm::mat4& projection, const glm::vec3& cam_pos);
 
+    // Sol real no céu + God Rays volumétricos + Lens Flare solar ocluídos pelo depth buffer
+    void Resize(int fb_width, int fb_height);
+    void Destroy();
+    void DrawSunSkyDisc(const glm::mat4& view, const glm::mat4& projection);
+    void CaptureSunDepth(GLuint src_fbo, int fb_width, int fb_height, const glm::mat4& view, const glm::mat4& projection);
+    void DrawSunPostEffects(GLFWwindow* window, const glm::mat4& view, const glm::mat4& projection);
+
 private:
     static const int kMaxPointLightsCache = 24;
     static const int kMaxCachedPrograms   = 8;
@@ -250,8 +258,29 @@ private:
     GLint  glare_loc_strk;
     GLint  glare_loc_mode;
 
+    // Recursos do Sol no céu, God Rays e Lens Flare solar
+    bool   sun_gl_initialized;
+    GLuint sun_disc_program_id;
+    GLuint sun_occ_program_id;
+    GLuint sun_post_program_id;
+    GLuint sun_vao;
+    GLuint sun_vbo;
+    GLuint sun_depth_fbo;
+    GLuint sun_depth_tex;
+    GLuint sun_occ_fbo;
+    GLuint sun_occ_tex;
+    int    sun_fb_w;
+    int    sun_fb_h;
+    int    sun_occ_w;
+    int    sun_occ_h;
+    bool   sun_depth_captured;
+
     const ProgramUniformCache& GetOrBuildUniformCache(GLuint program_id) const;
     void InitGlareResources();
+    void InitSunResources();
+    void RebuildSunFramebuffers(int fb_width, int fb_height);
+    void DestroySunFramebuffers();
+    bool ProjectSunToScreen(const glm::mat4& view, const glm::mat4& projection, float& out_ndc_x, float& out_ndc_y) const;
     void SyncSunAngleFromTime();
     void AdvanceTimeHours(double delta_hours);
 };

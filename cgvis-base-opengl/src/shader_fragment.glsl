@@ -107,12 +107,13 @@ uniform sampler2D      TreeFoliageTex;     // Unit 8: Textura placeholder de fol
 uniform sampler2D      MaterialDiffuseTex; // Unit 15: textura difusa do material do .obj sendo desenhado (sRGB + alfa)
 uniform int            use_material_texture; // 1 quando o material atual tem textura ligada em MaterialDiffuseTex
 
-// Parâmetros do material do ônibus sendo desenhado (tabela em bus_materials.cpp)
-uniform vec3  material_Kd;        // Refletância difusa (linear); com textura, multiplica a imagem
-uniform vec3  material_Ks;        // F0 do Fresnel de Schlick
-uniform float material_q;         // Expoente de brilho de Blinn-Phong
-uniform int   material_clearcoat; // 1 = soma o reflexo do céu (verniz)
-uniform int   material_alpha_mode; // Uso do alfa da textura: 0 = ignora, 1 = recorte, 2 = translúcido (vidro)
+// Parâmetros do material (Disney Principled BRDF, tabela em bus_materials.cpp / props.cpp)
+uniform vec3  material_Kd;              // Albedo base (linear); com textura, multiplica a imagem
+uniform float material_metallic;        // Metalicidade [0..1]
+uniform float material_roughness;       // Rugosidade perceptual [0.04..1.0]
+uniform float material_clearcoat;       // Intensidade do verniz [0..1]
+uniform float material_clearcoat_gloss; // Brilho do verniz [0..1]
+uniform int   material_alpha_mode;      // Uso do alfa da textura: 0 = ignora, 1 = recorte, 2 = translúcido (vidro)
 uniform vec3  prop_tint;           // Multiplicador/destaque do editor para props
 uniform float prop_alpha;          // Opacidade do prop (0.55 para preview fantasma)
 uniform vec3  mirror_uv_min;       // Bbox mínima do retrovisor no espaço do modelo
@@ -166,11 +167,85 @@ float Pow5(float x)
     return x2 * x2 * x;
 }
 
+float G1_GGX(float NdotX, float k)
+{
+    return NdotX / max(NdotX * (1.0 - k) + k, 0.0001);
+}
+
+// ----------------------------------------------------------------------------
+// Avalia o modelo Disney Principled BRDF (Burley Diffuse + GTR2/GGX + Smith + Schlick + Clearcoat GTR1)
+// Multiplicado por M_PI * NdotL para preservar a calibração de exposição da cena.
+// ----------------------------------------------------------------------------
+vec3 EvalDisneyBRDF(
+    vec3  N,
+    vec3  V,
+    vec3  L,
+    vec3  baseColor,
+    float metallic,
+    float roughness,
+    float clearcoat,
+    float clearcoatGloss
+)
+{
+    float NdotL = max(dot(N, L), 0.0);
+    if (NdotL <= 0.0)
+        return vec3(0.0);
+
+    float NdotV = max(dot(N, V), 0.0001);
+    vec3  H     = normalize(L + V);
+    float NdotH = max(dot(N, H), 0.0);
+    float LdotH = max(dot(L, H), 0.0);
+
+    // 1. Difuso de Burley (retro-reflexão em ângulos rasantes; zero em metais)
+    float FD90    = 0.5 + 2.0 * roughness * LdotH * LdotH;
+    float FdL     = 1.0 + (FD90 - 1.0) * Pow5(1.0 - NdotL);
+    float FdV     = 1.0 + (FD90 - 1.0) * Pow5(1.0 - NdotV);
+    vec3  diffuse = (baseColor / M_PI) * FdL * FdV * (1.0 - metallic);
+
+    // 2. Especular Microfaceta GTR2 (GGX) + Smith-GGX + Fresnel de Schlick
+    float a       = max(0.045, roughness * roughness);
+    float a2      = a * a;
+    float d_denom = NdotH * NdotH * (a2 - 1.0) + 1.0;
+    float D       = a2 / max(M_PI * d_denom * d_denom, 0.00001);
+
+    float r_k = roughness + 1.0;
+    float k   = (r_k * r_k) * 0.125;
+    float G   = G1_GGX(NdotL, k) * G1_GGX(NdotV, k);
+
+    vec3 F0   = mix(vec3(0.04), baseColor, metallic);
+    vec3 F    = F0 + (vec3(1.0) - F0) * Pow5(1.0 - LdotH);
+    vec3 spec = (D * G * F) / max(4.0 * NdotL * NdotV, 0.0001);
+
+    // 3. Lóbulo de verniz isotrópico (Clearcoat GTR1)
+    vec3 coat = vec3(0.0);
+    if (clearcoat > 0.001)
+    {
+        float ac  = mix(0.1, 0.001, clamp(clearcoatGloss, 0.0, 1.0));
+        float ac2 = ac * ac;
+        float Dc  = (1.0 - ac2) / (M_PI * max(-log(ac2), 0.0001) * max(1.0 + (ac2 - 1.0) * NdotH * NdotH, 0.0001));
+        float Gc  = G1_GGX(NdotL, 0.125) * G1_GGX(NdotV, 0.125);
+        float Fc  = 0.04 + 0.96 * Pow5(1.0 - LdotH);
+        coat      = vec3(0.25 * clearcoat * Dc * Gc * Fc);
+    }
+
+    return max(diffuse + spec + coat, vec3(0.0)) * (NdotL * M_PI);
+}
+
 // ----------------------------------------------------------------------------
 // Calcula a contribuição de uma fonte de luz pontual direcionada (poste ou farol)
-// utilizando os parâmetros do painel de ajuste em tempo real + estado do C++.
+// utilizando Disney BRDF e os parâmetros de ajuste em tempo real.
 // ----------------------------------------------------------------------------
-vec3 CalcPointLight(PointLight light, vec4 n, vec4 p, vec4 v, vec3 Kd0, vec3 Ks, float q)
+vec3 CalcPointLight(
+    PointLight light,
+    vec4       n,
+    vec4       p,
+    vec4       v,
+    vec3       Kd0,
+    float      metallic,
+    float      roughness,
+    float      clearcoat,
+    float      clearcoatGloss
+)
 {
     vec3  light_vec = light.position - p.xyz;
     float dist2     = dot(light_vec, light_vec);
@@ -238,15 +313,8 @@ vec3 CalcPointLight(PointLight light, vec4 n, vec4 p, vec4 v, vec3 Kd0, vec3 Ks,
         final_light_color = (HEADLIGHT_COLOR * light.color) * (HEADLIGHT_INTENSITY * light.intensity);
     }
 
-    vec4  l     = vec4(l_xyz, 0.0);
-    vec4  h     = normalize(l + v);
-    float NdotH = max(0.0, dot(n, h));
-    float LdotH = max(0.0, dot(l, h));
-
-    vec3  fresnel  = Ks + (vec3(1.0) - Ks) * Pow5(1.0 - LdotH);
-    vec3  specular = fresnel * pow(NdotH, q) * NdotL;
-
-    return (Kd0 * NdotL + specular) * final_light_color * attenuation * spot_intensity;
+    vec3 brdf = EvalDisneyBRDF(n.xyz, v.xyz, l_xyz, Kd0, metallic, roughness, clearcoat, clearcoatGloss);
+    return brdf * final_light_color * attenuation * spot_intensity;
 }
 
 void main()
@@ -258,20 +326,20 @@ void main()
     vec4 n = normalize(normal);
     vec4 l = normalize(sun_direction);
     vec4 v = normalize(camera_position - p);
-    vec4 h = normalize(l + v);
 
     // ========================================================================
-    // 2. Mapeamento de Textura e Propriedades Ópticas do Material
+    // 2. Mapeamento de Textura e Propriedades Ópticas (Disney BRDF)
     // ========================================================================
     float U = 0.0;
     float V = 0.0;
 
-    vec3  Kd0      = vec3(0.8, 0.8, 0.8);
-    vec3  Ks       = vec3(0.2, 0.2, 0.2);
-    float q        = 32.0;
-    vec3  emissive = vec3(0.0, 0.0, 0.0);
-    bool is_clearcoat = false;
-    float alpha    = 1.0; // Opacidade final (< 1 só nos materiais translúcidos do ônibus)
+    vec3  Kd0             = vec3(0.8, 0.8, 0.8);
+    float metallic        = 0.0;
+    float roughness       = 0.65;
+    float clearcoat       = 0.0;
+    float clearcoat_gloss = 0.5;
+    vec3  emissive        = vec3(0.0, 0.0, 0.0);
+    float alpha           = 1.0; // Opacidade final (< 1 só nos materiais translúcidos do ônibus)
 
     if ( object_id == SPHERE )
     {
@@ -302,10 +370,11 @@ void main()
     else if ( object_id == BUS )
     {
         // Um draw por material: os parâmetros vêm da tabela em bus_materials.cpp
-        Kd0          = material_Kd;
-        Ks           = material_Ks;
-        q            = material_q;
-        is_clearcoat = (material_clearcoat == 1);
+        Kd0             = material_Kd;
+        metallic        = material_metallic;
+        roughness       = material_roughness;
+        clearcoat       = material_clearcoat;
+        clearcoat_gloss = material_clearcoat_gloss;
 
         // Com textura, a cor é Kd * imagem. O alfa da imagem recorta a peça
         // (alfa_mode 1) ou define a opacidade do vidro (alfa_mode 2).
@@ -331,8 +400,8 @@ void main()
             vec3 sat_color    = texture(TextureImage2, vec2(U, V)).rgb;
             float detail_gain = mix(1.0, (detail_color.r + detail_color.g + detail_color.b) / 1.5, 0.15);
             Kd0 = sat_color * detail_gain;
-            Ks  = vec3(0.05, 0.05, 0.05);
-            q   = 16.0;
+            metallic  = 0.0;
+            roughness = 0.86;
         }
         else if (has_terrain_splatmaps == 1)
         {
@@ -519,17 +588,19 @@ void main()
                 Kd0 = mat_color;
             }
 
-            // Propriedades fotométricas padrão de terreno (água com textura estática simples por enquanto)
+            // Propriedades físicas Disney PBR para o terreno
             float w_asph  = w_asph_main + w_asph_sec;
             float w_paved = w_sidewalk + w_building;
-            Ks = w_asph * vec3(0.10, 0.10, 0.10) + (1.0 - w_asph) * vec3(0.04, 0.04, 0.04);
-            q  = w_asph * 24.0 + w_paved * 14.0 + (1.0 - w_asph - w_paved) * 8.0;
+            float w_wat   = (has_water_system == 1) ? 0.0 : w_water;
+            float w_org   = max(0.0, 1.0 - w_asph - w_paved - w_wat);
+            metallic  = 0.0;
+            roughness = clamp(w_asph * 0.58 + w_paved * 0.80 + w_org * 0.92 + w_wat * 0.12, 0.12, 0.96);
         }
         else
         {
             Kd0 = texture(TextureImage1, vec2(U, V) * 80.0).rgb;
-            Ks  = vec3(0.05, 0.05, 0.05);
-            q   = 16.0;
+            metallic  = 0.0;
+            roughness = 0.86;
         }
     }
     else if ( object_id == TREE_TRUNK )
@@ -537,8 +608,8 @@ void main()
         U = texcoords.x * 2.0;
         V = texcoords.y * 3.0;
         Kd0 = texture(TreeBarkTex, vec2(U, V)).rgb;
-        Ks  = vec3(0.03, 0.03, 0.03);
-        q   = 8.0;
+        metallic  = 0.0;
+        roughness = 0.90;
     }
     else if ( object_id == TREE_CANOPY )
     {
@@ -552,8 +623,8 @@ void main()
         float shade_grad = mix(0.72, 1.14, clamp(n.y * 0.5 + 0.5, 0.0, 1.0));
 
         Kd0 = mix(fol_tex, local_sat * 1.15, 0.32) * shade_grad;
-        Ks  = vec3(0.04, 0.05, 0.03);
-        q   = 10.0;
+        metallic  = 0.0;
+        roughness = 0.86;
     }
     else if ( object_id == CURB )
     {
@@ -580,22 +651,24 @@ void main()
         curb_paint *= (1.0 - 0.30 * joint);
         curb_paint *= (1.0 - 0.24 * bottom_grime);
 
-        Kd0 = curb_paint;
-        Ks  = vec3(0.20, 0.20, 0.21); // Reflete faróis do ônibus, postes e Sol
-        q   = 36.0;
+        Kd0       = curb_paint;
+        metallic  = 0.0;
+        roughness = 0.68;
     }
     else if ( object_id == LIGHTPOLE )
     {
-        Kd0 = vec3(0.22, 0.23, 0.25);
-        Ks  = vec3(0.60, 0.60, 0.65);
-        q   = 64.0;
+        Kd0       = vec3(0.28, 0.30, 0.33);
+        metallic  = 0.82;
+        roughness = 0.36;
     }
     else if ( object_id == LIGHTBULB )
     {
-        Kd0      = mix(vec3(0.45, 0.45, 0.45), BULB_GLOW_COLOR, street_lamp_factor);
-        Ks       = vec3(0.8, 0.8, 0.8);
-        q        = 64.0;
-        emissive = BULB_GLOW_COLOR * (BULB_GLOW_INTENSITY * street_lamp_factor);
+        Kd0             = mix(vec3(0.45, 0.45, 0.45), BULB_GLOW_COLOR, street_lamp_factor);
+        metallic        = 0.10;
+        roughness       = 0.15;
+        clearcoat       = 0.80;
+        clearcoat_gloss = 0.90;
+        emissive        = BULB_GLOW_COLOR * (BULB_GLOW_INTENSITY * street_lamp_factor);
     }
     else if ( object_id == HEADLIGHT_LENS || object_id == HEADLIGHT_LENS_WITH_REAR ||
               object_id == TAIL_LIGHT_DIM || object_id == BRAKE_LIGHT_BRIGHT ||
@@ -610,9 +683,10 @@ void main()
                 discard;
             base_tex *= tex.rgb;
         }
-        Ks           = material_Ks;
-        q            = material_q;
-        is_clearcoat = (material_clearcoat == 1);
+        metallic        = material_metallic;
+        roughness       = material_roughness;
+        clearcoat       = material_clearcoat;
+        clearcoat_gloss = material_clearcoat_gloss;
 
         float tex_lum     = clamp(dot(base_tex, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);
         float lens_detail = mix(0.25, 1.15, sqrt(tex_lum));
@@ -672,10 +746,12 @@ void main()
     }
     else if ( object_id == STOP_REQUEST_LIGHT )
     {
-        Kd0      = vec3(1.0, 0.08, 0.05);
-        Ks       = vec3(0.40, 0.40, 0.40);
-        q        = 64.0;
-        emissive = vec3(1.0, 0.10, 0.06) * 3.5;
+        Kd0             = vec3(1.0, 0.08, 0.05);
+        metallic        = 0.0;
+        roughness       = 0.22;
+        clearcoat       = 0.60;
+        clearcoat_gloss = 0.85;
+        emissive        = vec3(1.0, 0.10, 0.06) * 3.5;
     }
     else if ( object_id == MIRROR )
     {
@@ -686,10 +762,11 @@ void main()
         vec3 refl = texture(MaterialDiffuseTex, vec2(1.0 - uv.x, uv.y)).rgb;
         vec2 e = min(uv, 1.0 - uv);
         float vignette = smoothstep(0.0, 0.06, min(e.x, e.y));
-        Kd0 = vec3(0.0);
-        Ks  = vec3(0.04);
-        q   = 512.0;
-        is_clearcoat = false;
+        Kd0             = vec3(0.0);
+        metallic        = 0.0;
+        roughness       = 0.06;
+        clearcoat       = 0.0;
+        clearcoat_gloss = 0.5;
         emissive = pow(refl, vec3(2.2)) * 0.85 * mix(0.55, 1.0, vignette);
     }
     else if ( object_id == PROP )
@@ -697,9 +774,11 @@ void main()
         if (!gl_FrontFacing)
             n = -n;
 
-        Kd0 = material_Kd;
-        Ks  = material_Ks;
-        q   = material_q;
+        Kd0             = material_Kd;
+        metallic        = material_metallic;
+        roughness       = material_roughness;
+        clearcoat       = material_clearcoat;
+        clearcoat_gloss = material_clearcoat_gloss;
 
         if (use_material_texture == 1)
         {
@@ -709,39 +788,45 @@ void main()
     }
 
     // ========================================================================
-    // 3. Equação de Iluminação (Difusa + Especular com Aproximação de Fresnel)
+    // 3. Equação de Iluminação Disney Principled BRDF + Ambiente Analítico
     // ========================================================================
-    float NdotL = max(0.0, dot(n, l));
-    float NdotH = max(0.0, dot(n, h));
-    float LdotH = max(0.0, dot(l, h));
-
-    vec3 fresnel = Ks + (vec3(1.0) - Ks) * Pow5(1.0 - LdotH);
-    vec3 specular_term = fresnel * pow(NdotH, q) * NdotL;
-
-    vec3 lit_color = Kd0 * ambient_color + (Kd0 * NdotL + specular_term) * sun_color;
+    vec3 lit_color = Kd0 * (1.0 - metallic) * ambient_color;
+    lit_color     += EvalDisneyBRDF(n.xyz, v.xyz, l.xyz, Kd0, metallic, roughness, clearcoat, clearcoat_gloss) * sun_color;
 
     for (int i = 0; i < num_point_lights; ++i)
     {
-        lit_color += CalcPointLight(point_lights[i], n, p, v, Kd0, Ks, q);
+        lit_color += CalcPointLight(point_lights[i], n, p, v, Kd0, metallic, roughness, clearcoat, clearcoat_gloss);
     }
 
     lit_color += emissive;
 
-    if (is_clearcoat)
+    if (metallic > 0.01 || clearcoat > 0.01 || roughness < 0.55)
     {
-        vec4  r      = reflect(-v, n);
+        vec3  r      = reflect(-v.xyz, n.xyz);
         vec3  hor    = pow(fog_color, vec3(2.2));      // fog_color está em sRGB; converte para linear
-        vec3  zenith = hor * vec3(0.55, 0.75, 1.30);         // azul do céu (ajuste ao gosto)
-        vec3  ground = ambient_color * 0.15;         // chão escuro refletido
+        vec3  zenith = hor * vec3(0.55, 0.75, 1.30); // azul do céu
+        vec3  ground = ambient_color * 0.18;         // chão escuro refletido
         vec3  env    = (r.y >= 0.0) ? mix(hor, zenith, r.y)
                                     : mix(hor, ground, clamp(-r.y * 4.0, 0.0, 1.0));
-        float NdotV  = max(0.0, dot(n, v));
-        vec3  F      = Ks + (vec3(1.0) - Ks) * Pow5(1.0 - NdotV);
-        lit_color   += F * env * 0.8;
+        float NdotV  = max(0.0, dot(n.xyz, v.xyz));
 
-        // Vidro: a parcela refletida (Fresnel) não deixa passar a luz de trás,
-        // então em ângulos rasantes o vidro fica mais opaco e espelhado
-        alpha = alpha + (1.0 - alpha) * F.g;
+        // Reflexo ambiente para metais e superfícies lisas (metais têm difusa zero)
+        if (metallic > 0.01 || roughness < 0.55)
+        {
+            vec3 F0_env   = mix(vec3(0.04), Kd0, metallic);
+            vec3 F_env    = F0_env + (vec3(1.0) - F0_env) * Pow5(1.0 - NdotV);
+            float env_str = (1.0 - roughness * 0.85) * (metallic * 0.85 + 0.18);
+            lit_color    += F_env * env * env_str;
+        }
+
+        // Reflexo do verniz / vidro
+        if (clearcoat > 0.01)
+        {
+            float F_coat = 0.04 + 0.96 * Pow5(1.0 - NdotV);
+            lit_color   += clearcoat * F_coat * env * (0.65 * clearcoat_gloss + 0.20);
+            if (material_alpha_mode == 2)
+                alpha = alpha + (1.0 - alpha) * F_coat * clearcoat;
+        }
     }
 
     // ========================================================================

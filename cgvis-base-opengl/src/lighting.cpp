@@ -63,20 +63,46 @@ Lighting::Lighting()
     , glare_loc_star(-1)
     , glare_loc_strk(-1)
     , glare_loc_mode(-1)
+    , sun_gl_initialized(false)
+    , sun_disc_program_id(0)
+    , sun_occ_program_id(0)
+    , sun_post_program_id(0)
+    , sun_vao(0)
+    , sun_vbo(0)
+    , sun_depth_fbo(0)
+    , sun_depth_tex(0)
+    , sun_occ_fbo(0)
+    , sun_occ_tex(0)
+    , sun_fb_w(0)
+    , sun_fb_h(0)
+    , sun_occ_w(0)
+    , sun_occ_h(0)
+    , sun_depth_captured(false)
     , sun_angle(1.0f)
     , time_mode(TIME_MODE_NORMAL)
     , time_of_day_hours(6.75) // Começa às 06:45 da manhã
     , day_count(1)
+    , day_of_year(105)
     , elapsed_sim_hours(0.0)
     , fog_density(0.005f)  // Densidade moderada de névoa atmosférica
 {
+    std::time_t now = std::time(nullptr);
+    std::tm local_tm{};
+#if defined(_WIN32)
+    if (localtime_s(&local_tm, &now) == 0)
+        day_of_year = local_tm.tm_yday + 1;
+#else
+    if (localtime_r(&now, &local_tm) != nullptr)
+        day_of_year = local_tm.tm_yday + 1;
+#endif
     SyncSunAngleFromTime();
 }
 
 void Lighting::SyncSunAngleFromTime()
 {
-    // 06:00 -> 0.0 rad (nascer do sol), 12:00 -> PI/2 (meio-dia), 18:00 -> PI (pôr do sol), 00:00 -> -PI/2
-    sun_angle = static_cast<float>(((time_of_day_hours - 6.0) / 24.0) * kTwoPi);
+    glm::vec4 sun_dir = GetSunDirection();
+    float sy = std::max(-1.0f, std::min(1.0f, sun_dir.y));
+    sun_angle = std::asin(sy);
 }
 
 void Lighting::AdvanceTimeHours(double delta_hours)
@@ -86,12 +112,14 @@ void Lighting::AdvanceTimeHours(double delta_hours)
     {
         time_of_day_hours -= 24.0;
         day_count += 1;
+        day_of_year = (day_of_year % 365) + 1;
     }
     while (time_of_day_hours < 0.0)
     {
         time_of_day_hours += 24.0;
         if (day_count > 1)
             day_count -= 1;
+        day_of_year = (day_of_year > 1) ? (day_of_year - 1) : 365;
     }
     if (delta_hours > 0.0)
         elapsed_sim_hours += delta_hours;
@@ -189,6 +217,7 @@ void Lighting::UpdateTime(double deltaT)
             double sys_hours = static_cast<double>(local_tm.tm_hour)
                              + static_cast<double>(local_tm.tm_min) / 60.0
                              + static_cast<double>(local_tm.tm_sec) / 3600.0;
+            day_of_year = local_tm.tm_yday + 1;
             time_of_day_hours = sys_hours;
             SyncSunAngleFromTime();
         }
@@ -197,14 +226,29 @@ void Lighting::UpdateTime(double deltaT)
 
 // ----------------------------------------------------------------------------
 // GetSunDirection()
-// Computa o vetor unitário que aponta para o Sol a partir do ângulo de elevação.
-// O movimento ocorre primordialmente no plano XY com uma leve inclinação em Z (0.3)
-// para criar sombras e relevo tridimensional mais interessante.
+// Calcula a posição astronômica real do Sol para o Campus do Vale (UFRGS):
+//   - Latitude:  -30.073 deg (Porto Alegre, RS)
+//   - Longitude: -51.119 deg (Fuso UTC-3, meridiano -45 deg)
+//   - Eixos do mapa: +X = Leste, +Y = Cima, +Z = Sul (-Z = Norte)
 // ----------------------------------------------------------------------------
 glm::vec4 Lighting::GetSunDirection() const
 {
-    glm::vec4 dir = glm::vec4(std::cos(sun_angle), std::sin(sun_angle), 0.3f, 0.0f);
+    const double kPi       = 3.14159265358979323846;
+    const double kDegToRad = kPi / 180.0;
+    const double phi       = -30.073 * kDegToRad;
+    const double B         = kTwoPi * static_cast<double>(day_of_year - 81) / 365.0;
+    const double decl      = 23.44 * kDegToRad * std::sin(B);
+    const double eot_min   = 9.87 * std::sin(2.0 * B) - 7.53 * std::cos(B) - 1.5 * std::sin(B);
 
+    // Tempo solar verdadeiro com correção de longitude (-51.119 vs -45.0) e Equação do Tempo
+    const double solar_hours = time_of_day_hours + (-51.119 + 45.0) / 15.0 + eot_min / 60.0;
+    const double H           = (solar_hours - 12.0) * (kPi / 12.0);
+
+    const float sx = static_cast<float>(-std::cos(decl) * std::sin(H));
+    const float sy = static_cast<float>(std::sin(phi) * std::sin(decl) + std::cos(phi) * std::cos(decl) * std::cos(H));
+    const float sz = static_cast<float>(std::sin(phi) * std::cos(decl) * std::cos(H) - std::cos(phi) * std::sin(decl));
+
+    glm::vec4 dir(sx, sy, sz, 0.0f);
     // Normalização feita manualmente usando a função norm() do matrices.h
     return dir / norm(dir);
 }
@@ -214,25 +258,23 @@ glm::vec4 Lighting::GetSunDirection() const
 // Modela a variação da cor da luz solar em função da sua elevação (height = sin(angle)):
 //   - Altura máxima (> 0.4): Luz branca-amarelada diurna (1.00, 0.98, 0.92)
 //   - Horizonte (0.0 a 0.4): Transição para tons alaranjados de pôr do sol (1.00, 0.45, 0.15)
-//   - Abaixo do horizonte (< 0.0): Luar azul escuro tênue (0.05, 0.08, 0.18)
+//   - Abaixo do horizonte (< 0.0): Luar azul bem escuro à noite
 // ----------------------------------------------------------------------------
 glm::vec3 Lighting::GetSunColor() const
 {
-    float height = std::sin(sun_angle); // Varia de -1.0 (meia-noite) a +1.0 (meio-dia)
+    float height = std::sin(sun_angle); // Varia de -1.0 a +1.0
 
-    glm::vec3 night_sun  = glm::vec3(0.05f, 0.08f, 0.18f); // Luz noturna azulada
-    glm::vec3 sunset_sun = glm::vec3(1.00f, 0.45f, 0.15f); // Sol poente alaranjado
-    glm::vec3 noon_sun   = glm::vec3(1.00f, 0.98f, 0.92f); // Luz branca solar do meio-dia
+    glm::vec3 night_sun  = glm::vec3(0.008f, 0.014f, 0.032f); // Noite bem mais escura
+    glm::vec3 sunset_sun = glm::vec3(1.00f, 0.45f, 0.15f);    // Sol poente alaranjado
+    glm::vec3 noon_sun   = glm::vec3(1.00f, 0.98f, 0.92f);    // Luz branca solar do meio-dia
 
     if (height < 0.0f)
     {
-        // Transição entre o crepúsculo e a escuridão da noite
-        float t = (height + 0.3f) / 0.3f;
+        float t = (height + 0.16f) / 0.16f;
         return LerpColor(night_sun, sunset_sun, t);
     }
     else
     {
-        // Transição entre o pôr do sol e o Sol a pino
         float t = height / 0.4f;
         return LerpColor(sunset_sun, noon_sun, t);
     }
@@ -240,21 +282,19 @@ glm::vec3 Lighting::GetSunColor() const
 
 // ----------------------------------------------------------------------------
 // GetSkyColor()
-// Define a tonalidade do céu no horizonte. Essa cor é fundamental para evitar
-// contraste visual incorreto: ela é usada simultaneamente no glClearColor() do
-// fundo e como a cor de saturação da névoa (fog_color) no fragment shader.
+// Define a tonalidade do céu no horizonte (glClearColor e fog_color).
 // ----------------------------------------------------------------------------
 glm::vec3 Lighting::GetSkyColor() const
 {
     float height = std::sin(sun_angle);
 
-    glm::vec3 night_sky  = glm::vec3(0.03f, 0.04f, 0.09f); // Céu noturno escuro
-    glm::vec3 sunset_sky = glm::vec3(0.85f, 0.50f, 0.35f); // Céu quente de entardecer
-    glm::vec3 day_sky    = glm::vec3(0.75f, 0.85f, 0.98f); // Céu azul límpido de dia
+    glm::vec3 night_sky  = glm::vec3(0.009f, 0.013f, 0.028f); // Céu noturno profundo
+    glm::vec3 sunset_sky = glm::vec3(0.85f, 0.50f, 0.35f);    // Céu quente de entardecer
+    glm::vec3 day_sky    = glm::vec3(0.75f, 0.85f, 0.98f);    // Céu azul límpido de dia
 
     if (height < 0.0f)
     {
-        float t = (height + 0.3f) / 0.3f;
+        float t = (height + 0.18f) / 0.18f;
         return LerpColor(night_sky, sunset_sky, t);
     }
     else
@@ -266,13 +306,11 @@ glm::vec3 Lighting::GetSkyColor() const
 
 // ----------------------------------------------------------------------------
 // GetAmbientColor()
-// Computa a iluminação ambiente indireta que atinge todas as faces igualmente.
-// É proporcional à cor do céu (simulando a luz difusa da abóbada celeste)
-// com uma constante mínima de segurança para evitar penumbra 100% preta à noite.
+// Computa a iluminação ambiente indireta proporcional à cor do céu.
 // ----------------------------------------------------------------------------
 glm::vec3 Lighting::GetAmbientColor() const
 {
-    return GetSkyColor() * 0.25f + glm::vec3(0.02f, 0.02f, 0.03f);
+    return GetSkyColor() * 0.25f + glm::vec3(0.004f, 0.005f, 0.009f);
 }
 
 float Lighting::GetEffectiveFogDensity() const
@@ -1325,6 +1363,522 @@ void Lighting::DrawCameraLightGlare(
     }
 
     glUseProgram(0);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDisable(GL_BLEND);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_CULL_FACE);
+}
+
+// ============================================================================
+// Sol no Céu, God Rays Volumétricos e Lens Flare Solar
+// ============================================================================
+
+namespace
+{
+const GLuint kSunDepthTexUnit = 27;
+const GLuint kSunOccTexUnit   = 28;
+}
+
+void Lighting::DestroySunFramebuffers()
+{
+    if (sun_depth_tex != 0) { glDeleteTextures(1, &sun_depth_tex);     sun_depth_tex = 0; }
+    if (sun_depth_fbo != 0) { glDeleteFramebuffers(1, &sun_depth_fbo); sun_depth_fbo = 0; }
+    if (sun_occ_tex != 0)   { glDeleteTextures(1, &sun_occ_tex);       sun_occ_tex   = 0; }
+    if (sun_occ_fbo != 0)   { glDeleteFramebuffers(1, &sun_occ_fbo);   sun_occ_fbo   = 0; }
+}
+
+void Lighting::RebuildSunFramebuffers(int fb_width, int fb_height)
+{
+    DestroySunFramebuffers();
+    if (fb_width <= 0 || fb_height <= 0)
+        return;
+
+    sun_fb_w  = fb_width;
+    sun_fb_h  = fb_height;
+    sun_occ_w = std::max(64, fb_width / 4);
+    sun_occ_h = std::max(64, fb_height / 4);
+
+    // Depth FBO em resolução nativa para capturar oclusão do framebuffer principal
+    glGenFramebuffers(1, &sun_depth_fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, sun_depth_fbo);
+    glGenTextures(1, &sun_depth_tex);
+    glActiveTexture(GL_TEXTURE0 + kSunDepthTexUnit);
+    glBindSampler(kSunDepthTexUnit, 0);
+    glBindTexture(GL_TEXTURE_2D, sun_depth_tex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, sun_fb_w, sun_fb_h, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, sun_depth_tex, 0);
+    glDrawBuffer(GL_NONE);
+    glReadBuffer(GL_NONE);
+
+    // FBO de oclusão em 1/4 de resolução para God Rays
+    glGenFramebuffers(1, &sun_occ_fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, sun_occ_fbo);
+    glGenTextures(1, &sun_occ_tex);
+    glActiveTexture(GL_TEXTURE0 + kSunOccTexUnit);
+    glBindSampler(kSunOccTexUnit, 0);
+    glBindTexture(GL_TEXTURE_2D, sun_occ_tex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, sun_occ_w, sun_occ_h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sun_occ_tex, 0);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+void Lighting::Resize(int fb_width, int fb_height)
+{
+    if (fb_width <= 0 || fb_height <= 0)
+        return;
+    if (fb_width == sun_fb_w && fb_height == sun_fb_h && sun_depth_fbo != 0)
+        return;
+    RebuildSunFramebuffers(fb_width, fb_height);
+}
+
+void Lighting::Destroy()
+{
+    DestroySunFramebuffers();
+    if (sun_vbo != 0) { glDeleteBuffers(1, &sun_vbo); sun_vbo = 0; }
+    if (sun_vao != 0) { glDeleteVertexArrays(1, &sun_vao); sun_vao = 0; }
+    if (sun_disc_program_id != 0) { glDeleteProgram(sun_disc_program_id); sun_disc_program_id = 0; }
+    if (sun_occ_program_id != 0)  { glDeleteProgram(sun_occ_program_id);  sun_occ_program_id  = 0; }
+    if (sun_post_program_id != 0) { glDeleteProgram(sun_post_program_id); sun_post_program_id = 0; }
+    sun_gl_initialized = false;
+}
+
+void Lighting::InitSunResources()
+{
+    if (sun_gl_initialized)
+        return;
+    sun_gl_initialized = true;
+
+    auto compile = [](GLenum type, const char* src) -> GLuint {
+        GLuint s = glCreateShader(type);
+        glShaderSource(s, 1, &src, NULL);
+        glCompileShader(s);
+        GLint ok = GL_FALSE;
+        glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+        if (!ok)
+        {
+            char log[512];
+            glGetShaderInfoLog(s, sizeof(log), NULL, log);
+            fprintf(stderr, "Sun shader error: %s\n", log);
+        }
+        return s;
+    };
+
+    auto link_prog = [&](const char* vs_src, const char* fs_src) -> GLuint {
+        GLuint vs = compile(GL_VERTEX_SHADER, vs_src);
+        GLuint fs = compile(GL_FRAGMENT_SHADER, fs_src);
+        GLuint p  = glCreateProgram();
+        glAttachShader(p, vs);
+        glAttachShader(p, fs);
+        glLinkProgram(p);
+        glDeleteShader(vs);
+        glDeleteShader(fs);
+        return p;
+    };
+
+    const char* vs_sky_disc = R"glsl(
+        #version 330 core
+        layout (location = 0) in vec2 aPos;
+        layout (location = 1) in vec2 aUv;
+        out vec2 v_uv;
+        void main()
+        {
+            v_uv = aUv;
+            gl_Position = vec4(aPos, 1.0, 1.0);
+        }
+    )glsl";
+
+    const char* fs_sky_disc = R"glsl(
+        #version 330 core
+        in vec2 v_uv;
+        uniform vec3  u_sun_color;
+        uniform float u_strength;
+        out vec4 FragColor;
+        void main()
+        {
+            float r = length(v_uv);
+            if (r > 1.0)
+                discard;
+            float disc   = smoothstep(0.14, 0.085, r);
+            float corona = exp(-r * 8.5) * 0.85 + exp(-r * 2.8) * 0.22;
+            vec3  col    = mix(u_sun_color, vec3(1.0, 0.99, 0.95), disc * 0.85 + exp(-r * 10.0) * 0.45);
+            float lum    = (disc * 2.4 + corona) * u_strength;
+            FragColor    = vec4(col * lum, 1.0);
+        }
+    )glsl";
+
+    const char* vs_quad = R"glsl(
+        #version 330 core
+        layout (location = 0) in vec2 aPos;
+        layout (location = 1) in vec2 aUv;
+        out vec2 v_uv;
+        void main()
+        {
+            v_uv = aUv;
+            gl_Position = vec4(aPos, 0.0, 1.0);
+        }
+    )glsl";
+
+    const char* fs_occ = R"glsl(
+        #version 330 core
+        in vec2 v_uv;
+        uniform sampler2D u_depth_tex;
+        uniform vec2  u_sun_uv;
+        uniform float u_aspect;
+        uniform float u_strength;
+        out vec4 FragColor;
+        void main()
+        {
+            float d   = texture(u_depth_tex, v_uv).r;
+            float sky = step(0.99985, d);
+            vec2  dv  = v_uv - u_sun_uv;
+            dv.x     *= u_aspect;
+            float r   = length(dv);
+            float sun_mask = smoothstep(0.32, 0.03, r) * 0.70 + smoothstep(0.055, 0.015, r) * 0.90;
+            FragColor = vec4(vec3(sky * sun_mask * u_strength), 1.0);
+        }
+    )glsl";
+
+    const char* fs_post = R"glsl(
+        #version 330 core
+        in vec2 v_uv;
+        uniform sampler2D u_occ_tex;
+        uniform vec2  u_sun_uv;
+        uniform float u_aspect;
+        uniform vec3  u_sun_color;
+        uniform float u_strength;
+        out vec4 FragColor;
+
+        float Bayer4(vec2 p)
+        {
+            int x = int(mod(p.x, 4.0));
+            int y = int(mod(p.y, 4.0));
+            int idx = y * 4 + x;
+            const float m[16] = float[16](
+                 0.0/16.0,  8.0/16.0,  2.0/16.0, 10.0/16.0,
+                12.0/16.0,  4.0/16.0, 14.0/16.0,  6.0/16.0,
+                 3.0/16.0, 11.0/16.0,  1.0/16.0,  9.0/16.0,
+                15.0/16.0,  7.0/16.0, 13.0/16.0,  5.0/16.0
+            );
+            return m[idx];
+        }
+
+        void main()
+        {
+            // 1. God Rays (Radial Light Scattering em 48 amostras)
+            const int NUM_SAMPLES = 48;
+            vec2 delta = (v_uv - u_sun_uv) * (0.94 / float(NUM_SAMPLES));
+            vec2 tc    = v_uv - delta * Bayer4(gl_FragCoord.xy);
+            float illum_decay = 1.0;
+            float rays = 0.0;
+            for (int i = 0; i < NUM_SAMPLES; ++i)
+            {
+                tc -= delta;
+                float s = texture(u_occ_tex, clamp(tc, 0.001, 0.999)).r;
+                rays += s * illum_decay * 0.032;
+                illum_decay *= 0.948;
+            }
+            vec3 out_col = u_sun_color * (rays * 0.62 * u_strength);
+
+            // 2. Visibilidade real do disco solar (9 taps em torno de u_sun_uv, sem readback)
+            float vis = 0.0;
+            vec2  off = vec2(0.012 / u_aspect, 0.012);
+            for (int oy = -1; oy <= 1; ++oy)
+            {
+                for (int ox = -1; ox <= 1; ++ox)
+                {
+                    vec2 p = clamp(u_sun_uv + vec2(float(ox), float(oy)) * off, 0.001, 0.999);
+                    vis += texture(u_occ_tex, p).r;
+                }
+            }
+            vis = clamp(vis / 9.0 * 1.4, 0.0, 1.0);
+
+            if (vis > 0.01)
+            {
+                vec2 d = v_uv - u_sun_uv;
+                d.x *= u_aspect;
+                float r   = length(d);
+                float ang = atan(d.y, d.x);
+
+                // Starburst de 6 pontas + streak anamórfico horizontal
+                float sb     = pow(abs(cos(ang * 3.0)), 26.0) * exp(-r * 6.5) * 0.42;
+                float streak = exp(-abs(d.y) * 58.0) * exp(-abs(d.x) * 3.0) * 0.28;
+                float halo   = exp(-r * 4.5) * 0.16;
+                out_col += mix(u_sun_color, vec3(1.0), 0.45) * ((sb + streak + halo) * vis * u_strength);
+
+                // Fantasmas de lente cromáticos ao longo do eixo Sol <-> centro da tela
+                vec2 axis = vec2(0.5) - u_sun_uv;
+                const float g_pos[4]  = float[4](0.45, 0.95, 1.45, 1.85);
+                const float g_rad[4]  = float[4](0.045, 0.085, 0.030, 0.110);
+                const float g_int[4]  = float[4](0.070, 0.045, 0.085, 0.035);
+                const vec3  g_col[4]  = vec3[4](
+                    vec3(0.45, 0.78, 1.00),
+                    vec3(1.00, 0.65, 0.35),
+                    vec3(0.55, 1.00, 0.75),
+                    vec3(0.75, 0.55, 1.00)
+                );
+                for (int g = 0; g < 4; ++g)
+                {
+                    vec2 gp = u_sun_uv + axis * g_pos[g];
+                    vec2 gd = v_uv - gp;
+                    gd.x *= u_aspect;
+                    float gr = length(gd) / g_rad[g];
+                    if (gr < 1.0)
+                    {
+                        float ring = smoothstep(0.60, 0.88, gr) * (1.0 - smoothstep(0.88, 1.0, gr));
+                        float disc = (1.0 - gr * gr) * 0.35;
+                        out_col += g_col[g] * u_sun_color * ((ring + disc) * g_int[g] * vis * u_strength);
+                    }
+                }
+
+                // Solar veil suave quando o Sol está próximo do centro da câmera
+                vec2 sc = (u_sun_uv - 0.5);
+                sc.x *= u_aspect;
+                float center_align = exp(-dot(sc, sc) * 3.5);
+                out_col += u_sun_color * (0.085 * center_align * vis * u_strength);
+            }
+
+            FragColor = vec4(out_col, 1.0);
+        }
+    )glsl";
+
+    sun_disc_program_id = link_prog(vs_sky_disc, fs_sky_disc);
+    sun_occ_program_id  = link_prog(vs_quad, fs_occ);
+    sun_post_program_id = link_prog(vs_quad, fs_post);
+
+    glGenVertexArrays(1, &sun_vao);
+    glGenBuffers(1, &sun_vbo);
+    glBindVertexArray(sun_vao);
+    glBindBuffer(GL_ARRAY_BUFFER, sun_vbo);
+    glBufferData(GL_ARRAY_BUFFER, 24 * sizeof(float), NULL, GL_DYNAMIC_DRAW);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), reinterpret_cast<void*>(0));
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), reinterpret_cast<void*>(2 * sizeof(float)));
+    glEnableVertexAttribArray(1);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindVertexArray(0);
+}
+
+bool Lighting::ProjectSunToScreen(
+    const glm::mat4& view,
+    const glm::mat4& projection,
+    float&           out_ndc_x,
+    float&           out_ndc_y
+) const
+{
+    glm::vec4 sun_dir = GetSunDirection();
+    if (sun_dir.y < -0.06f)
+        return false;
+
+    // Projeta a direção do Sol no infinito usando apenas a rotação da matriz View
+    glm::mat4 view_rot = view;
+    view_rot[3] = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+
+    const glm::vec4 clip = projection * (view_rot * glm::vec4(sun_dir.x * 100.0f, sun_dir.y * 100.0f, sun_dir.z * 100.0f, 1.0f));
+    if (clip.w <= 0.01f)
+        return false;
+
+    out_ndc_x = clip.x / clip.w;
+    out_ndc_y = clip.y / clip.w;
+    return true;
+}
+
+void Lighting::DrawSunSkyDisc(const glm::mat4& view, const glm::mat4& projection)
+{
+    float ndc_x = 0.0f, ndc_y = 0.0f;
+    if (!ProjectSunToScreen(view, projection, ndc_x, ndc_y))
+        return;
+
+    if (std::max(std::fabs(ndc_x), std::fabs(ndc_y)) > 1.55f)
+        return;
+
+    InitSunResources();
+    if (sun_disc_program_id == 0)
+        return;
+
+    const glm::vec4 sun_dir = GetSunDirection();
+    const float h_t = std::max(0.0f, std::min(1.0f, (sun_dir.y + 0.04f) / 0.14f));
+    const float strength = h_t * h_t * (3.0f - 2.0f * h_t);
+    if (strength <= 0.005f)
+        return;
+
+    const float warm_t = std::max(0.0f, std::min(1.0f, sun_dir.y / 0.35f));
+    const glm::vec3 sun_col = LerpColor(glm::vec3(1.00f, 0.45f, 0.14f), glm::vec3(1.00f, 0.97f, 0.88f), warm_t);
+
+    // Ajusta largura/altura do quad pelo aspect ratio da projeção (projection[0][0] / projection[1][1])
+    const float proj_aspect = (std::fabs(projection[0][0]) > 1e-5f)
+        ? std::fabs(projection[1][1] / projection[0][0])
+        : (16.0f / 9.0f);
+    const float ry = 0.36f;
+    const float rx = ry / std::max(0.5f, proj_aspect);
+
+    const float x0 = ndc_x - rx, x1 = ndc_x + rx;
+    const float y0 = ndc_y - ry, y1 = ndc_y + ry;
+    const float quad[24] = {
+        x0, y1, -1.0f,  1.0f,
+        x0, y0, -1.0f, -1.0f,
+        x1, y0,  1.0f, -1.0f,
+        x0, y1, -1.0f,  1.0f,
+        x1, y0,  1.0f, -1.0f,
+        x1, y1,  1.0f,  1.0f
+    };
+
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glDepthMask(GL_FALSE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE);
+
+    glUseProgram(sun_disc_program_id);
+    glUniform3fv(glGetUniformLocation(sun_disc_program_id, "u_sun_color"), 1, glm::value_ptr(sun_col));
+    glUniform1f(glGetUniformLocation(sun_disc_program_id, "u_strength"), strength);
+
+    glBindBuffer(GL_ARRAY_BUFFER, sun_vbo);
+    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(quad), quad);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindVertexArray(sun_vao);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+    glBindVertexArray(0);
+    glUseProgram(0);
+
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDisable(GL_BLEND);
+    glDepthMask(GL_TRUE);
+    glDepthFunc(GL_LESS);
+    glEnable(GL_CULL_FACE);
+}
+
+void Lighting::CaptureSunDepth(
+    GLuint           src_fbo,
+    int              fb_width,
+    int              fb_height,
+    const glm::mat4& view,
+    const glm::mat4& projection
+)
+{
+    sun_depth_captured = false;
+
+    float ndc_x = 0.0f, ndc_y = 0.0f;
+    if (!ProjectSunToScreen(view, projection, ndc_x, ndc_y))
+        return;
+    if (std::max(std::fabs(ndc_x), std::fabs(ndc_y)) > 1.65f)
+        return;
+
+    InitSunResources();
+    Resize(fb_width, fb_height);
+    if (sun_depth_fbo == 0 || sun_fb_w <= 0 || sun_fb_h <= 0)
+        return;
+
+    const int copy_w = std::min(fb_width, sun_fb_w);
+    const int copy_h = std::min(fb_height, sun_fb_h);
+
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, src_fbo);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, sun_depth_fbo);
+    glBlitFramebuffer(0, 0, copy_w, copy_h, 0, 0, copy_w, copy_h, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+    while (glGetError() != GL_NO_ERROR) {}
+
+    glBindFramebuffer(GL_FRAMEBUFFER, src_fbo);
+    sun_depth_captured = true;
+}
+
+void Lighting::DrawSunPostEffects(GLFWwindow* window, const glm::mat4& view, const glm::mat4& projection)
+{
+    if (!sun_depth_captured || !window || sun_occ_fbo == 0 || sun_occ_program_id == 0 || sun_post_program_id == 0)
+        return;
+
+    float ndc_x = 0.0f, ndc_y = 0.0f;
+    if (!ProjectSunToScreen(view, projection, ndc_x, ndc_y))
+        return;
+
+    const float max_ndc = std::max(std::fabs(ndc_x), std::fabs(ndc_y));
+    if (max_ndc > 1.65f)
+        return;
+
+    int fb_w = 0, fb_h = 0;
+    glfwGetFramebufferSize(window, &fb_w, &fb_h);
+    if (fb_w <= 0 || fb_h <= 0)
+        return;
+
+    const glm::vec4 sun_dir = GetSunDirection();
+    const float h_t = std::max(0.0f, std::min(1.0f, (sun_dir.y + 0.02f) / 0.14f));
+    const float edge_t = 1.0f - std::max(0.0f, std::min(1.0f, (max_ndc - 1.05f) / 0.60f));
+    const float strength = (h_t * h_t * (3.0f - 2.0f * h_t)) * (edge_t * edge_t * (3.0f - 2.0f * edge_t));
+    if (strength <= 0.005f)
+        return;
+
+    const float sun_u  = ndc_x * 0.5f + 0.5f;
+    const float sun_v  = ndc_y * 0.5f + 0.5f;
+    const float aspect = static_cast<float>(fb_w) / static_cast<float>(fb_h);
+
+    const float warm_t = std::max(0.0f, std::min(1.0f, sun_dir.y / 0.35f));
+    const glm::vec3 sun_col = LerpColor(glm::vec3(1.00f, 0.52f, 0.22f), glm::vec3(1.00f, 0.96f, 0.86f), warm_t);
+
+    const float full_quad[24] = {
+        -1.0f,  1.0f, 0.0f, 1.0f,
+        -1.0f, -1.0f, 0.0f, 0.0f,
+         1.0f, -1.0f, 1.0f, 0.0f,
+        -1.0f,  1.0f, 0.0f, 1.0f,
+         1.0f, -1.0f, 1.0f, 0.0f,
+         1.0f,  1.0f, 1.0f, 1.0f
+    };
+
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_BLEND);
+
+    glBindBuffer(GL_ARRAY_BUFFER, sun_vbo);
+    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(full_quad), full_quad);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+
+    // 1. Passada de oclusão em 1/4 de resolução
+    glBindFramebuffer(GL_FRAMEBUFFER, sun_occ_fbo);
+    glViewport(0, 0, sun_occ_w, sun_occ_h);
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+
+    glUseProgram(sun_occ_program_id);
+    glActiveTexture(GL_TEXTURE0 + kSunDepthTexUnit);
+    glBindSampler(kSunDepthTexUnit, 0);
+    glBindTexture(GL_TEXTURE_2D, sun_depth_tex);
+    glUniform1i(glGetUniformLocation(sun_occ_program_id, "u_depth_tex"), static_cast<GLint>(kSunDepthTexUnit));
+    glUniform2f(glGetUniformLocation(sun_occ_program_id, "u_sun_uv"), sun_u, sun_v);
+    glUniform1f(glGetUniformLocation(sun_occ_program_id, "u_aspect"), aspect);
+    glUniform1f(glGetUniformLocation(sun_occ_program_id, "u_strength"), strength);
+
+    glBindVertexArray(sun_vao);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+
+    // 2. Passada aditiva final (God Rays + Lens Flare solar) sobre o framebuffer 0
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, fb_w, fb_h);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE);
+
+    glUseProgram(sun_post_program_id);
+    glActiveTexture(GL_TEXTURE0 + kSunOccTexUnit);
+    glBindSampler(kSunOccTexUnit, 0);
+    glBindTexture(GL_TEXTURE_2D, sun_occ_tex);
+    glUniform1i(glGetUniformLocation(sun_post_program_id, "u_occ_tex"), static_cast<GLint>(kSunOccTexUnit));
+    glUniform2f(glGetUniformLocation(sun_post_program_id, "u_sun_uv"), sun_u, sun_v);
+    glUniform1f(glGetUniformLocation(sun_post_program_id, "u_aspect"), aspect);
+    glUniform3fv(glGetUniformLocation(sun_post_program_id, "u_sun_color"), 1, glm::value_ptr(sun_col));
+    glUniform1f(glGetUniformLocation(sun_post_program_id, "u_strength"), strength);
+
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+    glBindVertexArray(0);
+    glUseProgram(0);
+
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDisable(GL_BLEND);
     glDepthMask(GL_TRUE);

@@ -27,56 +27,56 @@
 #include "scene.h"
 
 static const BusMaterial kDefaultBusMaterial =
-    { "(padrão)", glm::vec3(0.85f), glm::vec3(0.04f), 64.0f, false, BUS_ALPHA_CUTOUT, false, nullptr };
+    { "(padrão)", glm::vec3(0.85f), 0.0f, 0.58f, 0.0f, 0.50f, BUS_ALPHA_CUTOUT, false, nullptr };
 
 static const BusMaterial kBusMaterials[] =
 {
-    //  nome                            Kd                       Ks                q       verniz  alfa              oculto textura
+    //  nome                            Kd                       metal  rough  coat   gloss  alfa              oculto textura
     // --- Carroceria, decalques e acabamentos externos ---
-    { "Carroceria.png",               glm::vec3(0.85f),        glm::vec3(0.04f),  400.0f, false, BUS_ALPHA_CUTOUT, false, nullptr },
-    { "Carroceria.png-68",            glm::vec3(0.85f),        glm::vec3(0.04f),  400.0f, false, BUS_ALPHA_CUTOUT, true,  nullptr }, // plaquinha do painel (interno_Plaquinha): sem arte, aparece como um retângulo preto
-    { "Carroceria.png-mascara-farol", glm::vec3(0.85f),        glm::vec3(0.04f),  400.0f, true,  BUS_ALPHA_CUTOUT, false, nullptr }, // preto brilhante dos faróis
-    { "Adesivos.png",                 glm::vec3(0.85f),        glm::vec3(0.04f),  400.0f, false, BUS_ALPHA_CUTOUT, false, nullptr },
-    { "Portas.png",                   glm::vec3(0.85f),        glm::vec3(0.04f),  400.0f, false, BUS_ALPHA_CUTOUT, false, nullptr },
-    { "FerroJanela.png",              glm::vec3(0.85f),        glm::vec3(0.04f),  128.0f, false, BUS_ALPHA_CUTOUT, false, nullptr },
-    { "Retrovisores.png",             glm::vec3(0.85f),        glm::vec3(0.04f),  128.0f, false, BUS_ALPHA_CUTOUT, false, nullptr },
-    { "SoporteLetreiro.png",          glm::vec3(0.85f),        glm::vec3(0.04f),   64.0f, false, BUS_ALPHA_CUTOUT, false, nullptr },
-    { "crome.png",                    glm::vec3(0.60f),        glm::vec3(0.60f),  256.0f, true,  BUS_ALPHA_OPAQUE, false, nullptr }, // metal cromado
+    { "Carroceria.png",               glm::vec3(0.85f),        0.00f, 0.44f, 0.30f, 0.65f, BUS_ALPHA_CUTOUT, false, nullptr },
+    { "Carroceria.png-68",            glm::vec3(0.85f),        0.00f, 0.44f, 0.30f, 0.65f, BUS_ALPHA_CUTOUT, true,  nullptr }, // plaquinha do painel (interno_Plaquinha): sem arte, aparece como um retângulo preto
+    { "Carroceria.png-mascara-farol", glm::vec3(0.85f),        0.05f, 0.18f, 0.95f, 0.95f, BUS_ALPHA_CUTOUT, false, nullptr }, // preto brilhante dos faróis
+    { "Adesivos.png",                 glm::vec3(0.85f),        0.00f, 0.48f, 0.25f, 0.60f, BUS_ALPHA_CUTOUT, false, nullptr },
+    { "Portas.png",                   glm::vec3(0.85f),        0.00f, 0.44f, 0.30f, 0.65f, BUS_ALPHA_CUTOUT, false, nullptr },
+    { "FerroJanela.png",              glm::vec3(0.85f),        0.15f, 0.45f, 0.00f, 0.50f, BUS_ALPHA_CUTOUT, false, nullptr },
+    { "Retrovisores.png",             glm::vec3(0.85f),        0.15f, 0.45f, 0.00f, 0.50f, BUS_ALPHA_CUTOUT, false, nullptr },
+    { "SoporteLetreiro.png",          glm::vec3(0.85f),        0.10f, 0.55f, 0.00f, 0.50f, BUS_ALPHA_CUTOUT, false, nullptr },
+    { "crome.png",                    glm::vec3(0.78f),        1.00f, 0.14f, 0.25f, 0.90f, BUS_ALPHA_OPAQUE, false, nullptr }, // metal cromado
 
     // --- Lanternas e faróis (lentes) ---
-    { "Carroceria_Lanternas.png",     glm::vec3(0.85f),        glm::vec3(0.10f),  800.0f, true,  BUS_ALPHA_OPAQUE, false, nullptr },
+    { "Carroceria_Lanternas.png",     glm::vec3(0.85f),        0.00f, 0.12f, 1.00f, 0.96f, BUS_ALPHA_OPAQUE, false, nullptr },
 
     // --- Vidros (translúcidos, com reflexo do céu pelo verniz) ---
-    { "vidro.tga",                    glm::vec3(1.0f),         glm::vec3(0.04f), 1000.0f, true,  BUS_ALPHA_BLEND,  false, nullptr },
-    { "regen.tga",                    glm::vec3(1.0f),         glm::vec3(0.04f), 1000.0f, false, BUS_ALPHA_BLEND,  true,  nullptr }, // gotas de chuva (CH_X_*): ocultas
+    { "vidro.tga",                    glm::vec3(1.00f),        0.00f, 0.05f, 1.00f, 0.98f, BUS_ALPHA_BLEND,  false, nullptr },
+    { "regen.tga",                    glm::vec3(1.00f),        0.00f, 0.05f, 1.00f, 0.98f, BUS_ALPHA_BLEND,  true,  nullptr }, // gotas de chuva (CH_X_*): ocultas
 
     // --- Espelhos dos retrovisores (sem textura no .mtl) ---
-    { "reflexion0.bmp",               glm::vec3(0.02f),        glm::vec3(0.90f), 1000.0f, true,  BUS_ALPHA_OPAQUE, false, "" },
-    { "reflexion1.bmp",               glm::vec3(0.02f),        glm::vec3(0.90f), 1000.0f, true,  BUS_ALPHA_OPAQUE, false, "" },
-    { "reflexion2.bmp",               glm::vec3(0.02f),        glm::vec3(0.90f), 1000.0f, true,  BUS_ALPHA_OPAQUE, false, "" },
-    { "reflexion5.bmp",               glm::vec3(0.02f),        glm::vec3(0.90f), 1000.0f, true,  BUS_ALPHA_OPAQUE, false, "" },
-    { "reflexion6.bmp",               glm::vec3(0.02f),        glm::vec3(0.90f), 1000.0f, true,  BUS_ALPHA_OPAQUE, false, "" },
+    { "reflexion0.bmp",               glm::vec3(0.90f),        0.95f, 0.05f, 1.00f, 0.98f, BUS_ALPHA_OPAQUE, false, "" },
+    { "reflexion1.bmp",               glm::vec3(0.90f),        0.95f, 0.05f, 1.00f, 0.98f, BUS_ALPHA_OPAQUE, false, "" },
+    { "reflexion2.bmp",               glm::vec3(0.90f),        0.95f, 0.05f, 1.00f, 0.98f, BUS_ALPHA_OPAQUE, false, "" },
+    { "reflexion5.bmp",               glm::vec3(0.90f),        0.95f, 0.05f, 1.00f, 0.98f, BUS_ALPHA_OPAQUE, false, "" },
+    { "reflexion6.bmp",               glm::vec3(0.90f),        0.95f, 0.05f, 1.00f, 0.98f, BUS_ALPHA_OPAQUE, false, "" },
 
     // --- Letreiros e displays (sem textura no .mtl): tela apagada ---
-    { "vmatrix_voll.bmp",             glm::vec3(0.015f),       glm::vec3(0.04f),  400.0f, true,  BUS_ALPHA_OPAQUE, false, "" },
-    { "matrix-fonte.bmp",             glm::vec3(0.015f),       glm::vec3(0.04f),  400.0f, true,  BUS_ALPHA_OPAQUE, false, "" },
-    { "D_wagennummer.bmp",            glm::vec3(0.015f),       glm::vec3(0.04f),  400.0f, false, BUS_ALPHA_OPAQUE, false, "" },
-    { "placalateral.bmp",             glm::vec3(0.70f),        glm::vec3(0.04f),   64.0f, false, BUS_ALPHA_OPAQUE, false, "" },
+    { "vmatrix_voll.bmp",             glm::vec3(0.015f),       0.00f, 0.20f, 0.85f, 0.90f, BUS_ALPHA_OPAQUE, false, "" },
+    { "matrix-fonte.bmp",             glm::vec3(0.015f),       0.00f, 0.20f, 0.85f, 0.90f, BUS_ALPHA_OPAQUE, false, "" },
+    { "D_wagennummer.bmp",            glm::vec3(0.015f),       0.00f, 0.42f, 0.00f, 0.50f, BUS_ALPHA_OPAQUE, false, "" },
+    { "placalateral.bmp",             glm::vec3(0.70f),        0.00f, 0.42f, 0.00f, 0.50f, BUS_ALPHA_OPAQUE, false, "" },
 
     // --- Borrachas, pneus, chassi e limpadores ---
-    { "Borrachas.png",                glm::vec3(0.85f),        glm::vec3(0.04f),    8.0f, false, BUS_ALPHA_CUTOUT, false, nullptr },
-    { "Pneu_Dianteiro.png",           glm::vec3(0.85f),        glm::vec3(0.04f),   16.0f, false, BUS_ALPHA_OPAQUE, false, nullptr },
-    { "Pneu_Traseiro_STD.png",        glm::vec3(0.85f),        glm::vec3(0.04f),   16.0f, false, BUS_ALPHA_OPAQUE, false, nullptr },
-    { "Chassis.png",                  glm::vec3(0.85f),        glm::vec3(0.04f),   32.0f, false, BUS_ALPHA_CUTOUT, false, nullptr },
-    { "17230OD.png",                  glm::vec3(0.85f),        glm::vec3(0.04f),   32.0f, false, BUS_ALPHA_CUTOUT, false, nullptr },
-    { "partes_escuras.bmp",           glm::vec3(0.85f),        glm::vec3(0.04f),   32.0f, false, BUS_ALPHA_OPAQUE, false, nullptr },
+    { "Borrachas.png",                glm::vec3(0.85f),        0.00f, 0.88f, 0.00f, 0.50f, BUS_ALPHA_CUTOUT, false, nullptr },
+    { "Pneu_Dianteiro.png",           glm::vec3(0.85f),        0.00f, 0.82f, 0.00f, 0.50f, BUS_ALPHA_OPAQUE, false, nullptr },
+    { "Pneu_Traseiro_STD.png",        glm::vec3(0.85f),        0.00f, 0.82f, 0.00f, 0.50f, BUS_ALPHA_OPAQUE, false, nullptr },
+    { "Chassis.png",                  glm::vec3(0.85f),        0.25f, 0.65f, 0.00f, 0.50f, BUS_ALPHA_CUTOUT, false, nullptr },
+    { "17230OD.png",                  glm::vec3(0.85f),        0.25f, 0.65f, 0.00f, 0.50f, BUS_ALPHA_CUTOUT, false, nullptr },
+    { "partes_escuras.bmp",           glm::vec3(0.85f),        0.25f, 0.65f, 0.00f, 0.50f, BUS_ALPHA_OPAQUE, false, nullptr },
 
     // --- Interior: balaústres metálicos ---
-    { "Balaustres.png",               glm::vec3(0.85f),        glm::vec3(0.30f),  256.0f, false, BUS_ALPHA_CUTOUT, false, nullptr },
-    { "GarraBalaustre.png",           glm::vec3(0.85f),        glm::vec3(0.30f),  256.0f, false, BUS_ALPHA_CUTOUT, false, nullptr },
+    { "Balaustres.png",               glm::vec3(0.85f),        0.85f, 0.28f, 0.00f, 0.50f, BUS_ALPHA_CUTOUT, false, nullptr },
+    { "GarraBalaustre.png",           glm::vec3(0.85f),        0.85f, 0.28f, 0.00f, 0.50f, BUS_ALPHA_CUTOUT, false, nullptr },
 
     // --- Material sem textura do validador (Kd azul no .mtl) ---
-    { "",                             glm::vec3(0.02f, 0.05f, 0.30f), glm::vec3(0.04f), 64.0f, false, BUS_ALPHA_OPAQUE, false, "" },
+    { "",                             glm::vec3(0.02f, 0.05f, 0.30f), 0.00f, 0.52f, 0.20f, 0.70f, BUS_ALPHA_OPAQUE, false, "" },
 };
 
 std::string BusMaterialBaseName(const std::string& name)
@@ -125,9 +125,10 @@ std::string GetBusMaterialTexture(const std::string& material_name, const std::s
 void ApplyBusMaterial(const BusMaterial& m, const SceneMaterial* scene_mat)
 {
     glUniform3f(g_material_kd_uniform, m.Kd.x, m.Kd.y, m.Kd.z);
-    glUniform3f(g_material_ks_uniform, m.Ks.x, m.Ks.y, m.Ks.z);
-    glUniform1f(g_material_q_uniform, m.q);
-    glUniform1i(g_material_clearcoat_uniform, m.clearcoat ? 1 : 0);
+    if (g_material_metallic_uniform >= 0)        glUniform1f(g_material_metallic_uniform, m.metallic);
+    if (g_material_roughness_uniform >= 0)       glUniform1f(g_material_roughness_uniform, m.roughness);
+    if (g_material_clearcoat_uniform >= 0)       glUniform1f(g_material_clearcoat_uniform, m.clearcoat);
+    if (g_material_clearcoat_gloss_uniform >= 0) glUniform1f(g_material_clearcoat_gloss_uniform, m.clearcoat_gloss);
     glUniform1i(g_material_alpha_mode_uniform, m.alpha_mode);
 
     // A textura foi carregada durante o carregamento do .obj (map_Kd ou tabela)

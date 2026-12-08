@@ -457,3 +457,17 @@ PROMPT: Implemente o 1 (Terreno em Chunks + Frustum Culling + LOD por Index Buff
 # Reflexos em 3 niveis (Desativados, Medio a 30 FPS sem interior, Alto)
 
 PROMPT: Implemente o 2 e 3 como opção (reflexo médio, sendo o atual alto, aí o médio fica como padrão), mas creio que faça o espelho renderizar a 30 FPS, não 2 ou 3, que creio que ficaria muito choppy. Ou estou errado?
+
+
+---
+
+# Disney Principled BRDF, trajetoria solar do Campus do Vale, noite mais escura, Sol no ceu, God Rays e Lens Flare
+
+PROMPT: Ok, vamos para implementação do Disney BRDF, pode ser o que tu sugeriu de opção A, sobre a exposição, pode deixar a noite mais escura do que tá atualmente, mas o dia em si tá bom. Implemente, também, um sol real emissor de luz que cause lens flare e god rays quando a câmera aponta. Faça o seguir a realidade do horário e da posição geográfica do campus do Vale
+
+
+---
+
+# Correção do Clearcoat GTR1 no Disney BRDF e Pintura Fosca do Ônibus
+
+PROMPT: O ônibus está quase completamente preto, lembre que o material dele apesar de metálico ainda é pintado por cima, então ele é meio fosco. Parece que tem algo de negativo acontecendo, porque na lataria quando freio, à noite, fica azul ao invés de vermelho nele. O que foi mudado no terreno em si na iluminação? O que posso perceber de diferente?

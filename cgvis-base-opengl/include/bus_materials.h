@@ -29,14 +29,15 @@ enum BusAlphaMode
 
 struct BusMaterial
 {
-    const char* name;       // Nome-base do material no Blender (usemtl do .obj, sem o sufixo "-NN")
-    glm::vec3   Kd;         // Refletância difusa (espaço linear). Com textura, multiplica a imagem.
-    glm::vec3   Ks;         // Refletância especular em incidência normal (F0 do Fresnel de Schlick)
-    float       q;          // Expoente de brilho de Blinn-Phong (maior = reflexo do sol menor e nítido)
-    bool        clearcoat;  // Verniz: soma o reflexo do céu/chão (tinta, vidro, cromado)
-    int         alpha_mode; // BusAlphaMode
-    bool        hidden;     // Não desenhado (ex.: gotas de chuva nos vidros)
-    const char* texture;    // nullptr = usa o map_Kd do .mtl; caso contrário, imagem relativa à pasta do .obj
+    const char* name;            // Nome-base do material no Blender (usemtl do .obj, sem o sufixo "-NN")
+    glm::vec3   Kd;              // Refletância difusa / albedo base (espaço linear). Com textura, multiplica a imagem.
+    float       metallic;        // Metalicidade Disney BRDF [0..1] (0 = dielétrico, 1 = metal puro)
+    float       roughness;       // Rugosidade perceptual Disney BRDF [0.04..1.0]
+    float       clearcoat;       // Intensidade do verniz (pintura automotiva, vidro, lanternas) [0..1]
+    float       clearcoat_gloss; // Brilho do verniz [0..1] (0 = acetinado, 1 = espelhado)
+    int         alpha_mode;      // BusAlphaMode
+    bool        hidden;          // Não desenhado (ex.: gotas de chuva nos vidros)
+    const char* texture;         // nullptr = usa o map_Kd do .mtl; caso contrário, imagem relativa à pasta do .obj
 };
 
 // Nome do material sem o sufixo numérico do Blender ("Bancos.png-98" -> "Bancos.png")

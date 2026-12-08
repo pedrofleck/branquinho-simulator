@@ -1540,10 +1540,15 @@ void PropManager::DrawPropObject(
             glm::vec3 kd = mat ? mat->Kd : glm::vec3(0.85f);
             glm::vec3 ks = mat ? mat->Ks : glm::vec3(0.10f);
             float     q  = mat ? mat->Ns : 32.0f;
+            float rough  = std::max(0.12f, std::min(0.96f, std::sqrt(2.0f / (std::max(1.0f, q) + 2.0f))));
+            float max_ks = std::max(ks.x, std::max(ks.y, ks.z));
+            float t_m    = std::max(0.0f, std::min(1.0f, (max_ks - 0.25f) / 0.45f));
+            float metal  = t_m * t_m * (3.0f - 2.0f * t_m);
             glUniform3f(g_material_kd_uniform, kd.x, kd.y, kd.z);
-            glUniform3f(g_material_ks_uniform, ks.x, ks.y, ks.z);
-            glUniform1f(g_material_q_uniform, q);
-            glUniform1i(g_material_clearcoat_uniform, 0);
+            if (g_material_metallic_uniform >= 0)        glUniform1f(g_material_metallic_uniform, metal);
+            if (g_material_roughness_uniform >= 0)       glUniform1f(g_material_roughness_uniform, rough);
+            if (g_material_clearcoat_uniform >= 0)       glUniform1f(g_material_clearcoat_uniform, 0.0f);
+            if (g_material_clearcoat_gloss_uniform >= 0) glUniform1f(g_material_clearcoat_gloss_uniform, 0.5f);
             BindSceneMaterialTexture(mat);
             DrawVirtualSubMesh(obj, sub);
         }
@@ -1590,9 +1595,14 @@ void PropManager::DrawPropObject(
 
                     glUniform1f(g_prop_alpha_uniform, mat->alpha);
                     glUniform3f(g_material_kd_uniform, mat->Kd.x, mat->Kd.y, mat->Kd.z);
-                    glUniform3f(g_material_ks_uniform, mat->Ks.x, mat->Ks.y, mat->Ks.z);
-                    glUniform1f(g_material_q_uniform, mat->Ns);
-                    glUniform1i(g_material_clearcoat_uniform, 0);
+                    float rough  = std::max(0.12f, std::min(0.96f, std::sqrt(2.0f / (std::max(1.0f, mat->Ns) + 2.0f))));
+                    float max_ks = std::max(mat->Ks.x, std::max(mat->Ks.y, mat->Ks.z));
+                    float t_m    = std::max(0.0f, std::min(1.0f, (max_ks - 0.25f) / 0.45f));
+                    float metal  = t_m * t_m * (3.0f - 2.0f * t_m);
+                    if (g_material_metallic_uniform >= 0)        glUniform1f(g_material_metallic_uniform, metal);
+                    if (g_material_roughness_uniform >= 0)       glUniform1f(g_material_roughness_uniform, rough);
+                    if (g_material_clearcoat_uniform >= 0)       glUniform1f(g_material_clearcoat_uniform, 0.0f);
+                    if (g_material_clearcoat_gloss_uniform >= 0) glUniform1f(g_material_clearcoat_gloss_uniform, 0.5f);
                     BindSceneMaterialTexture(mat);
                     DrawVirtualSubMesh(obj, sub);
                 }

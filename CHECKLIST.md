@@ -40,7 +40,7 @@ Legenda: ✅ feito · 🟡 parcial · ⬜ pendente
 - [x] ✅ Vidros translúcidos
 - [x] ✅ Névoa exponencial por distância sincronizada com o céu (`fog_density`)
 - [x] ✅ Lens flare e raios de abertura
-- [ ] 🟡 **Disney BRDF**. O shader hoje usa Blinn-Phong com Fresnel de Schlick e verniz (`shader_fragment.glsl`, linhas ~226 e ~648). Não há GGX nem parâmetros Disney (metallic, roughness, etc.). O cabeçalho do shader diz "Disney BRDF / Blinn-Phong", mas só o Blinn-Phong está implementado.
+- [x] ✅ **Disney BRDF**. Implementado o Disney Principled BRDF completo em `shader_fragment.glsl` (Burley Diffuse + GTR2/GGX + Smith-GGX + Fresnel de Schlick + Clearcoat GTR1 + IBL analítico) com `metallic`, `roughness`, `clearcoat` e `clearcoat_gloss` explícitos em `bus_materials.cpp` e convertidos em `props.cpp`, além de Sol real do Campus do Vale com God Rays e Lens Flare.
 - [x] ✅ **Espelhos retrovisores** (pedido pelo professor). Retrovisores externos esquerdo e direito com câmera traseira fixa renderizada em FBO e exibida no vidro com UV espelhado (`mirrors.cpp`). Funcionam em qualquer câmera quando o vidro está visível.
 
 ### Mapeamento de texturas
@@ -70,7 +70,7 @@ Legenda: ✅ feito · 🟡 parcial · ⬜ pendente
 | 2 | Quebra-molas e desníveis | Sim (SPEC, física) | Pode ser feito como bump no heightmap ou como props com perfil de altura lido pela suspensão |
 | 3 | ✅ Espelhos retrovisores | Sim (comentário do professor) | Concluído (`mirrors.cpp`, câmera traseira fixa em FBO nos retrovisores externos) |
 | 4 | Pedestres com Bézier cúbica | Sim | Caminho em Bézier cúbica, avanço por Δt e animação simples (limitação já aceita na SPEC) |
-| 5 | Disney BRDF | Sim ("iluminação global") | Trocar o termo especular por GGX + Smith + Fresnel e adicionar metallic e roughness. Dá para reaproveitar `material_Ks` |
+| 5 | ✅ Disney BRDF | Sim ("iluminação global") | Concluído (`shader_fragment.glsl`, `bus_materials.cpp`, `props.cpp`, `lighting.cpp`) |
 | 6 | Dashboard cam | Não, desde que a Bumper cam fique como plano B | Escolher entre implementar ou documentar a Bumper cam no relatório |
 
 ---

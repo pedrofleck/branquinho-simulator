@@ -351,6 +351,7 @@ int main(int argc, char* argv[])
             g_AntiAliasing.SetMode(modes[g_Config.aa_mode]);
     }
     g_Water.Init(curFbW, curFbH);
+    g_Lighting.Resize(curFbW, curFbH);
     g_Smoke.Init();
     {
         glm::vec3 body_min(-1.27f, 0.39f, -8.37f), body_max(1.25f, 3.21f, 3.67f);
@@ -597,6 +598,9 @@ int main(int argc, char* argv[])
             renderOpaqueScene(refl_view, projection, refl_cam_pos, false, false, true);
             glDisable(GL_CLIP_DISTANCE0);
 
+            // Desenha o disco solar no céu para aparecer refletido na superfície do lago
+            g_Lighting.DrawSunSkyDisc(refl_view, projection);
+
             if (g_clip_plane_uniform >= 0)
                 glUniform4f(g_clip_plane_uniform, 0.0f, 0.0f, 0.0f, 0.0f);
             g_Water.EndReflectionPass();
@@ -618,6 +622,10 @@ int main(int argc, char* argv[])
             glUniform4f(g_clip_plane_uniform, 0.0f, 0.0f, 0.0f, 0.0f);
 
         renderOpaqueScene(view, projection, cam_pos, true, false, false);
+
+        // Sol visual no céu (z = 1.0, ocluído por montanhas/prédios/árvores e visível através dos vidros/água)
+        g_Lighting.DrawSunSkyDisc(view, projection);
+        glUseProgram(g_GpuProgramID);
 
         // 3. Captura cor + profundidade da cena opaca e renderiza a superfície da água (estilo Star Fox)
         if (water_active)
@@ -666,10 +674,20 @@ int main(int argc, char* argv[])
         if (g_TerrainEditor.IsActive())
             g_TerrainEditor.DrawOverlay(view, projection);
 
+        // Captura depth da cena completa (incluindo vidros/árvores/prédios) para oclusão dos God Rays
+        g_Lighting.CaptureSunDepth(
+            g_AntiAliasing.GetActiveSceneFbo(),
+            g_AntiAliasing.GetWidth(),
+            g_AntiAliasing.GetHeight(),
+            view,
+            projection
+        );
+
         // Finaliza a passada de cena (aplica FXAA ou faz blit do MSAA para o framebuffer 0)
         g_AntiAliasing.EndScenePass();
 
-        // Efeito óptico na câmera ao passar em frente às luzes (flare, starburst, ofuscamento)
+        // God Rays volumétricos e Lens Flare solar (ocluídos pelo depth) + glare de faróis/postes
+        g_Lighting.DrawSunPostEffects(window, view, projection);
         g_Lighting.DrawCameraLightGlare(window, view, projection, glm::vec3(cam_pos.x, cam_pos.y, cam_pos.z));
 
         if (menu_open)
@@ -727,8 +745,9 @@ int main(int argc, char* argv[])
     else                                            g_Config.view_distance = 1;
     Config_Save(g_Config);
 
-    // Finalizamos e liberamos recursos de menu, áudio, retrovisores, fumaça, água, AA e da GLFW
+    // Finalizamos e liberamos recursos de menu, iluminação, áudio, retrovisores, fumaça, água, AA e da GLFW
     g_Menu.Destroy();
+    g_Lighting.Destroy();
     g_Audio.Shutdown();
     g_Mirrors.Destroy();
     g_Smoke.Destroy();
@@ -754,6 +773,7 @@ void FramebufferSizeCallback(GLFWwindow* window, int width, int height)
     g_Camera.SetScreenRatio(width, height);
     g_AntiAliasing.Resize(width, height);
     g_Water.Resize(width, height);
+    g_Lighting.Resize(width, height);
     g_Menu.Resize(width, height);
 }
 
