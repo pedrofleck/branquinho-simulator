@@ -343,3 +343,9 @@ PROMPT: Aumente um pouco a emissividade do letreiro do ônibus e implemente um e
 # Refinamento do letreiro, remoção de emissão do prefixo LCV 42 e ajuste do lens flare
 
 PROMPT: Aumente um pouco mais a emissividade do letreiro (`Letreiros\M_Matrix_Z`) e remova a emissão do adesivo de prefixo `LCV 42` (`Letreiros\M_Matrix_L`) para que permaneça escuro à noite. Reduza os raios de abertura e a intensidade geral do efeito de lens flare e ofuscamento na câmera, e alinhe a origem da iluminação e do flare das luzes de freio, ré e piscas exatamente ao centro geométrico de suas lentes 3D.
+
+---
+
+# Portas do ônibus abrindo no embarque (dianteira) e desembarque (traseira)
+
+PROMPT: Implemente a porta da frente do branquinho abrindo quando tiverem passageiros embarcando e a traseira quando tiverem passageiros desembarcando.

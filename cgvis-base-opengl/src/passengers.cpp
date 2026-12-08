@@ -681,6 +681,10 @@ void PassengerSystem::Update(double deltaT, double current_hour, Bus& bus, PropM
     const int  stop_idx        = stopped_at_zone ? FindStopIndexByZoneId(bus.stop_status.stop_id) : -1;
     const bool closed_hours    = (current_hour >= 22.5 || current_hour < 6.5);
 
+    // Portas fechadas por padrão (em movimento, fora da parada ou aguardando o atraso inicial);
+    // só abrem abaixo, durante o atendimento, conforme houver embarque (dianteira) ou desembarque (traseira).
+    bus.SetDoorTargets(false, false);
+
     if (stop_idx < 0)
     {
         currently_boarding  = false;
@@ -841,9 +845,16 @@ void PassengerSystem::Update(double deltaT, double current_hour, Bus& bus, PropM
     }
 
     currently_alighting = (alight_idx >= 0);
+    currently_boarding  = (!active_stop.waiting.empty() && static_cast<int>(onboard_passengers.size()) < kBusCapacity);
+
+    // Porta dianteira abre enquanto houver quem embarcar; a traseira, enquanto houver quem desembarcar.
+    // Cada passageiro só passa pela porta depois que ela estiver totalmente aberta.
+    bus.SetDoorTargets(currently_boarding, currently_alighting);
+
     if (alight_idx >= 0)
     {
-        alight_timer -= deltaT;
+        if (bus.IsRearDoorFullyOpen())
+            alight_timer -= deltaT;
         if (alight_timer <= 0.0)
         {
             onboard_passengers.erase(onboard_passengers.begin() + alight_idx);
@@ -857,10 +868,10 @@ void PassengerSystem::Update(double deltaT, double current_hour, Bus& bus, PropM
     }
 
     // Canal de embarque (independente, simultâneo ao desembarque)
-    currently_boarding = (!active_stop.waiting.empty() && static_cast<int>(onboard_passengers.size()) < kBusCapacity);
     if (currently_boarding)
     {
-        board_timer -= deltaT;
+        if (bus.IsFrontDoorFullyOpen())
+            board_timer -= deltaT;
         if (board_timer <= 0.0)
         {
             Passenger p = active_stop.waiting.front();
