@@ -117,6 +117,7 @@ uniform float prop_alpha;          // Opacidade do prop (0.55 para preview fanta
 uniform int has_satellite_texture;    // 1 quando o modo de satélite (F10) está ativo
 uniform int has_terrain_splatmaps;    // 1 quando os ativos de terreno multi-material foram carregados
 uniform int has_water_system;         // 1 quando o sistema dedicado de água está ativo
+uniform int sidewalk_style;           // 0 = Concreto, 1 = Pedra de Basalto
 
 // ----------------------------------------------------------------------------
 // Uniforms do Sistema de Iluminação Solar, Luzes Pontuais e Névoa (lighting.cpp)
@@ -409,7 +410,33 @@ void main()
 
             vec3 c_asph_main = texture(TerrainMaterials, vec3(uv_road,     0.0)).rgb;
             vec3 c_asph_sec  = texture(TerrainMaterials, vec3(uv_road,     1.0)).rgb;
-            vec3 c_sidewalk  = texture(TerrainMaterials, vec3(uv_sidewalk, 2.0)).rgb;
+            vec3 c_sidewalk_base = texture(TerrainMaterials, vec3(uv_sidewalk, 2.0)).rgb;
+            vec3 c_sidewalk = c_sidewalk_base;
+            if (sidewalk_style == 1)
+            {
+                // Pedra de Basalto (lajotas irregulares cinza-azuladas com rejunte escuro)
+                vec2 tile_uv = world_m / vec2(0.42, 0.56);
+                float row = floor(tile_uv.y);
+                tile_uv.x += mod(row, 2.0) * 0.5;
+                vec2 cell = floor(tile_uv);
+                vec2 f    = fract(tile_uv);
+                float h_stone = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
+                float seam_x = smoothstep(0.0, 0.06, f.x) * smoothstep(1.0, 0.94, f.x);
+                float seam_y = smoothstep(0.0, 0.05, f.y) * smoothstep(1.0, 0.95, f.y);
+                float seam   = seam_x * seam_y;
+                vec3 basalt  = mix(vec3(0.23, 0.25, 0.28), vec3(0.35, 0.37, 0.41), h_stone);
+                float grain  = dot(c_sidewalk_base, vec3(0.333));
+                basalt *= mix(0.84, 1.16, grain);
+                vec3 mortar  = vec3(0.11, 0.11, 0.12);
+                c_sidewalk   = mix(mortar, basalt, seam);
+            }
+            else
+            {
+                // Concreto com juntas sutis de 1.0 m
+                vec2 jc = abs(fract(world_m) - 0.5);
+                float joint = smoothstep(0.47, 0.50, max(jc.x, jc.y));
+                c_sidewalk = mix(c_sidewalk_base, c_sidewalk_base * 0.78, joint * 0.55);
+            }
             vec3 c_grass     = mix(texture(TerrainMaterials, vec3(uv_organic, 3.0)).rgb,
                                    texture(TerrainMaterials, vec3(uv_org_far, 3.0)).rgb, 0.28);
             vec3 c_forest    = mix(texture(TerrainMaterials, vec3(uv_organic, 4.0)).rgb,

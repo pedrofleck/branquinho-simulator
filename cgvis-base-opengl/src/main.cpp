@@ -329,7 +329,8 @@ int main(int argc, char* argv[])
         g_Props.Update(window, deltaT, g_Camera, g_Bus);
         g_TerrainEditor.Update(window, deltaT, g_Camera);
         g_Water.Update(deltaT);
-        g_Lighting.UpdateTime(deltaT);
+        if (!g_TerrainEditor.IsActive())
+            g_Lighting.UpdateTime(deltaT);
         g_Passengers.Update(deltaT, g_Lighting.GetTimeOfDayHours(), g_Bus, g_Props);
 
         // Oculta/captura o cursor nas câmeras Orbit e Bumper e o libera na câmera Livre
@@ -549,12 +550,15 @@ void MouseButtonCallback(GLFWwindow* window, int button, int action, int mods)
     double xpos, ypos;
     glfwGetCursorPos(window, &xpos, &ypos);
 
-    // Encaminha cliques de mouse para controle da órbita da câmera e do editor 3D
+    // Encaminha cliques de mouse para o menu/editor de terreno primeiro; se clicou no menu UI, não gira a câmera
+    if (g_TerrainEditor.IsActive())
+    {
+        if (g_TerrainEditor.OnMouseButton(window, button, action, mods, xpos, ypos, g_Camera))
+            return;
+    }
     g_Camera.OnMouseButton(button, action, mods, xpos, ypos);
     if (g_Props.IsEditorActive())
         g_Props.OnMouseButton(window, button, action, mods, xpos, ypos, g_Camera, g_Bus);
-    if (g_TerrainEditor.IsActive())
-        g_TerrainEditor.OnMouseButton(window, button, action, mods, xpos, ypos, g_Camera);
 }
 
 void CursorPosCallback(GLFWwindow* window, double xpos, double ypos)
@@ -622,8 +626,9 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
     if (g_SplashActive)
         return;
 
-    // Encaminha teclas J e K para o controle da posição do Sol (hora do dia)
-    g_Lighting.OnKey(key, action);
+    // Encaminha teclas J e K para o controle da posição do Sol (desativado durante o Editor de Terreno F5)
+    if (!g_TerrainEditor.IsActive())
+        g_Lighting.OnKey(key, action);
 
     // Tecla E liga/desliga o motor do ônibus; tecla M liga/desliga o som
     if (!g_TerrainEditor.IsActive() || key != GLFW_KEY_E)

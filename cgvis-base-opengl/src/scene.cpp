@@ -55,6 +55,7 @@ std::stack<glm::mat4>              g_MatrixStack;
 static std::vector<float> g_TerrainHeights;
 static std::vector<float> g_TerrainHeightsBase;
 static std::vector<float> g_TerrainAsphaltMask;
+static std::vector<float> g_TerrainSidewalkMask;
 static std::vector<float> g_TerrainRecessFactor;
 static int                g_TerrainGridW       = 0;
 static int                g_TerrainGridH       = 0;
@@ -121,6 +122,8 @@ GLint  g_prop_tint_uniform           = -1;
 GLint  g_prop_alpha_uniform          = -1;
 GLint  g_clip_plane_uniform          = -1;
 GLint  g_has_water_system_uniform    = -1;
+GLint  g_sidewalk_style_uniform      = -1;
+static int g_SidewalkStyle           = 0;
 std::vector<SceneMaterial> g_SceneMaterials;
 float  g_TreeDrawRadius         = kTreeRadiusMed;
 GLuint g_NumLoadedTextures   = 0;
@@ -962,6 +965,7 @@ static void PrepareRoadsAndSmoothTerrainFromMemory(
 {
     const size_t N = static_cast<size_t>(W) * static_cast<size_t>(H);
     w_asph_smooth.assign(N, 0.0f);
+    g_TerrainSidewalkMask.assign(N, 0.0f);
     in_asph.assign(N, 0);
     w_g_raw.assign(N, 0.0f);
     dist_to_sec.assign(N, 1e9f);
@@ -1007,6 +1011,10 @@ static void PrepareRoadsAndSmoothTerrainFromMemory(
             float g0 = p00[1] * (1.0f - tx) + p10[1] * tx;
             float g1 = p01[1] * (1.0f - tx) + p11[1] * tx;
             w_g_raw[idx] = std::max(0.0f, std::min(1.0f, (g0 * (1.0f - ty) + g1 * ty) / 255.0f));
+
+            float b0_sw = p00[2] * (1.0f - tx) + p10[2] * tx;
+            float b1_sw = p01[2] * (1.0f - tx) + p11[2] * tx;
+            g_TerrainSidewalkMask[idx] = std::max(0.0f, std::min(1.0f, (b0_sw * (1.0f - ty) + b1_sw * ty) / 255.0f));
         }
     }
 
@@ -2959,6 +2967,47 @@ bool GetTerrainDimensions(int& out_w, int& out_h, float& out_grid_spacing, float
     return true;
 }
 
+bool IsPointOnSidewalk(float world_x, float world_z)
+{
+    if (g_TerrainGridW < 2 || g_TerrainGridH < 2 || g_TerrainSidewalkMask.size() != static_cast<size_t>(g_TerrainGridW) * static_cast<size_t>(g_TerrainGridH))
+        return false;
+
+    float fx = (world_x + 0.5f * g_TerrainWorldWidth) / g_TerrainGridSpacing;
+    float fz = (world_z + 0.5f * g_TerrainWorldDepth) / g_TerrainGridSpacing;
+    if (fx < 0.0f || fz < 0.0f || fx > static_cast<float>(g_TerrainGridW - 1) || fz > static_cast<float>(g_TerrainGridH - 1))
+        return false;
+
+    float sw_w = SampleHeightGridBilinear(g_TerrainSidewalkMask, g_TerrainGridW, g_TerrainGridH, g_TerrainGridSpacing, world_x, world_z);
+    if (sw_w < 0.45f)
+        return false;
+
+    if (g_TerrainAsphaltMask.size() == g_TerrainSidewalkMask.size())
+    {
+        float asph = SampleHeightGridBilinear(g_TerrainAsphaltMask, g_TerrainGridW, g_TerrainGridH, g_TerrainGridSpacing, world_x, world_z);
+        if (asph >= kAsphaltIso)
+            return false;
+    }
+    return true;
+}
+
+void SetSidewalkStyle(int style)
+{
+    g_SidewalkStyle = (style == 1) ? 1 : 0;
+    if (g_GpuProgramID != 0 && g_sidewalk_style_uniform >= 0)
+    {
+        GLint prev_prog = 0;
+        glGetIntegerv(GL_CURRENT_PROGRAM, &prev_prog);
+        glUseProgram(g_GpuProgramID);
+        glUniform1i(g_sidewalk_style_uniform, g_SidewalkStyle);
+        glUseProgram(static_cast<GLuint>(prev_prog));
+    }
+}
+
+int GetSidewalkStyle()
+{
+    return g_SidewalkStyle;
+}
+
 void UpdateTerrainSplatmapRegionGPU(
     int                  splat_index,
     int                  x0,
@@ -3005,13 +3054,47 @@ void UpdateTerrainSplatmapRegionGPU(
     glGenerateMipmap(GL_TEXTURE_2D);
 
     glActiveTexture(prev_active);
+
+    // Sincroniza a máscara de calçada na CPU para consulta de caminhabilidade de pedestres
+    if (splat_index == 0 && g_TerrainGridW >= 2 && g_TerrainGridH >= 2 &&
+        g_TerrainSidewalkMask.size() == static_cast<size_t>(g_TerrainGridW) * static_cast<size_t>(g_TerrainGridH))
+    {
+        int gx0 = std::max(0, static_cast<int>(std::floor(static_cast<float>(x0) / static_cast<float>(full_w - 1) * static_cast<float>(g_TerrainGridW - 1))) - 1);
+        int gx1 = std::min(g_TerrainGridW - 1, static_cast<int>(std::ceil(static_cast<float>(x0 + w - 1) / static_cast<float>(full_w - 1) * static_cast<float>(g_TerrainGridW - 1))) + 1);
+        int gz0 = std::max(0, static_cast<int>(std::floor(static_cast<float>(y0) / static_cast<float>(full_h - 1) * static_cast<float>(g_TerrainGridH - 1))) - 1);
+        int gz1 = std::min(g_TerrainGridH - 1, static_cast<int>(std::ceil(static_cast<float>(y0 + h - 1) / static_cast<float>(full_h - 1) * static_cast<float>(g_TerrainGridH - 1))) + 1);
+        for (int gz = gz0; gz <= gz1; ++gz)
+        {
+            float v  = static_cast<float>(gz) / static_cast<float>(g_TerrainGridH - 1);
+            float sy = std::max(0.0f, std::min(static_cast<float>(full_h - 1), v * static_cast<float>(full_h) - 0.5f));
+            int sy0  = static_cast<int>(sy);
+            int sy1  = std::min(full_h - 1, sy0 + 1);
+            float ty = sy - static_cast<float>(sy0);
+            for (int gx = gx0; gx <= gx1; ++gx)
+            {
+                float u  = static_cast<float>(gx) / static_cast<float>(g_TerrainGridW - 1);
+                float sx = std::max(0.0f, std::min(static_cast<float>(full_w - 1), u * static_cast<float>(full_w) - 0.5f));
+                int sx0  = static_cast<int>(sx);
+                int sx1  = std::min(full_w - 1, sx0 + 1);
+                float tx = sx - static_cast<float>(sx0);
+                float b00 = rgba_full[(static_cast<size_t>(sy0) * full_w + sx0) * 4u + 2u];
+                float b10 = rgba_full[(static_cast<size_t>(sy0) * full_w + sx1) * 4u + 2u];
+                float b01 = rgba_full[(static_cast<size_t>(sy1) * full_w + sx0) * 4u + 2u];
+                float b11 = rgba_full[(static_cast<size_t>(sy1) * full_w + sx1) * 4u + 2u];
+                float b0  = b00 * (1.0f - tx) + b10 * tx;
+                float b1  = b01 * (1.0f - tx) + b11 * tx;
+                g_TerrainSidewalkMask[static_cast<size_t>(gz) * static_cast<size_t>(g_TerrainGridW) + static_cast<size_t>(gx)] =
+                    std::max(0.0f, std::min(1.0f, (b0 * (1.0f - ty) + b1 * ty) / 255.0f));
+            }
+        }
+    }
 }
 
 void UpdateTerrainHeightPatchGPU(int x0, int z0, int x1, int z1, const std::vector<float>& heights_orig)
 {
     const int W = g_TerrainGridW;
     const int H = g_TerrainGridH;
-    if (W < 2 || H < 2 || g_TerrainVBO == 0 || g_TerrainVerticesCache.size() != static_cast<size_t>(W) * static_cast<size_t>(H))
+    if (W < 2 || H < 2 || g_TerrainVBO == 0 || g_TerrainVerticesCache.size() < static_cast<size_t>(W) * static_cast<size_t>(H))
         return;
     if (heights_orig.size() != static_cast<size_t>(W) * static_cast<size_t>(H))
         return;
@@ -4605,6 +4688,26 @@ void LoadShadersFromFiles()
     g_prop_alpha_uniform           = glGetUniformLocation(g_GpuProgramID, "prop_alpha");
     g_clip_plane_uniform           = glGetUniformLocation(g_GpuProgramID, "clip_plane");
     g_has_water_system_uniform     = glGetUniformLocation(g_GpuProgramID, "has_water_system");
+    g_sidewalk_style_uniform       = glGetUniformLocation(g_GpuProgramID, "sidewalk_style");
+
+    {
+        std::ifstream cfg("../../../data/terrain/sidewalk_config.txt");
+        if (cfg.is_open())
+        {
+            std::string key_tok;
+            int val = 0;
+            while (cfg >> key_tok)
+            {
+                if (key_tok == "style" && (cfg >> val))
+                    g_SidewalkStyle = (val == 1) ? 1 : 0;
+                else
+                {
+                    std::string dummy;
+                    std::getline(cfg, dummy);
+                }
+            }
+        }
+    }
 
     glUseProgram(g_GpuProgramID);
     glUniform1i(g_use_instancing_uniform, 0);
@@ -4613,6 +4716,7 @@ void LoadShadersFromFiles()
     glUniform1f(g_prop_alpha_uniform, 1.0f);
     glUniform4f(g_clip_plane_uniform, 0.0f, 0.0f, 0.0f, 0.0f);
     glUniform1i(g_has_water_system_uniform, 0);
+    glUniform1i(g_sidewalk_style_uniform, g_SidewalkStyle);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "MaterialDiffuseTex"), kMaterialTextureUnit);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage0"),      0);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage1"),      1);

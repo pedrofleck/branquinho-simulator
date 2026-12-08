@@ -621,6 +621,43 @@ bool FindRoadCenter(
     return true;
 }
 
+bool ClampPointToSidewalk(
+    float  world_x,
+    float  world_z,
+    float  search_radius,
+    float& out_x,
+    float& out_z
+)
+{
+    if (IsPointOnSidewalk(world_x, world_z))
+    {
+        out_x = world_x;
+        out_z = world_z;
+        return true;
+    }
+    if (search_radius <= 0.0f)
+        return false;
+
+    const float kTwoPi = 6.28318530718f;
+    for (float r = 0.25f; r <= search_radius + 1e-4f; r += 0.25f)
+    {
+        int steps = std::max(8, static_cast<int>(std::ceil(kTwoPi * r / 0.35f)));
+        for (int i = 0; i < steps; ++i)
+        {
+            float ang = (kTwoPi * static_cast<float>(i)) / static_cast<float>(steps);
+            float cx = world_x + r * std::cos(ang);
+            float cz = world_z + r * std::sin(ang);
+            if (IsPointOnSidewalk(cx, cz))
+            {
+                out_x = cx;
+                out_z = cz;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 bool RaycastTerrain(
     const glm::vec4& ray_origin,
     const glm::vec4& ray_dir,

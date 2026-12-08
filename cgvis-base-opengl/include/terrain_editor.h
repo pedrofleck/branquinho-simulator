@@ -14,17 +14,19 @@ class Camera;
 enum TerrainTool
 {
     TOOL_NEW_ROAD   = 0, // [1] Nova Rua (clique e arraste contínuo, largura padrão)
-    TOOL_WIDEN_ROAD = 1, // [2] Alargar / Estreitar Rua existente (offset SDF)
-    TOOL_SCULPT     = 2, // [3] Relevo (Subir/Descer, Aplanar, Suavizar)
-    TOOL_PAINT      = 3, // [4] Pintar Materiais (8 canais)
-    TOOL_ERASE_ROAD = 4  // [5] Apagar Rua (clique e arraste contínuo)
+    TOOL_ERASE_ROAD = 1, // [2] Remover Rua (clique e arraste contínuo)
+    TOOL_WIDEN_ROAD = 2, // [3] Alargar / Estreitar Rua existente (offset SDF)
+    TOOL_SIDEWALK   = 3, // [4] Calçada no entorno do asfalto (0.6m .. 4.0m)
+    TOOL_SCULPT     = 4, // [5] Relevo (Subir/Descer, Aplanar, Suavizar)
+    TOOL_PAINT      = 5  // [6] Pintar Materiais (8 canais)
 };
 
 enum SculptSubMode
 {
-    SCULPT_RAISE_LOWER = 0,
-    SCULPT_FLATTEN     = 1,
-    SCULPT_SMOOTH      = 2
+    SCULPT_RAISE    = 0,
+    SCULPT_LOWER    = 1,
+    SCULPT_FLATTEN  = 2,
+    SCULPT_SMOOTH   = 3
 };
 
 struct TerrainUndoROI
@@ -38,6 +40,16 @@ struct TerrainUndoROI
 
     bool has_hm = false;
     bool has_sp = false;
+    bool affects_geometry = false;
+};
+
+struct UIButtonRect
+{
+    float x0, y0, x1, y1; // pixel coordinates (top-left origin)
+    int   action_id;
+    int   param;
+    std::string label;
+    bool  selected;
 };
 
 class TerrainEditor
@@ -48,13 +60,15 @@ public:
     void ToggleEditor();
     void CloseEditor();
     bool IsActive() const { return active; }
+    bool IsMouseOverUI(double xpos, double ypos) const;
 
     void Update(GLFWwindow* window, double deltaT, const Camera& camera);
     void DrawOverlay(const glm::mat4& view, const glm::mat4& projection);
-    void DrawHUD(GLFWwindow* window) const;
+    void DrawHUD(GLFWwindow* window);
 
     void OnKey(GLFWwindow* window, int key, int action, int mod);
-    void OnMouseButton(GLFWwindow* window, int button, int action, int mods, double xpos, double ypos, const Camera& camera);
+    // Retorna true se o clique foi consumido pelo menu UI (nao deve girar a camera)
+    bool OnMouseButton(GLFWwindow* window, int button, int action, int mods, double xpos, double ypos, const Camera& camera);
     void OnCursorPos(double xpos, double ypos);
     void OnScroll(double yoffset);
 
@@ -64,9 +78,16 @@ private:
     bool dirty;
     bool backup_created;
 
+    // Estado salvo de iluminação e câmera ao abrir F5
+    int    saved_time_mode;
+    double saved_time_hours;
+    float  saved_sun_angle;
+    bool   auto_entered_free_cam;
+
     std::string hm_path;
     std::string sp0_path;
     std::string sp1_path;
+    std::string sw_cfg_path;
 
     int   hm_w, hm_h;
     float grid_spacing;
@@ -80,11 +101,15 @@ private:
 
     TerrainTool   tool;
     SculptSubMode sculpt_mode;
-    int           paint_channel; // 0..7
-    float         road_width;    // m (TOOL_NEW_ROAD / TOOL_ERASE_ROAD)
-    float         widen_amount;  // m (TOOL_WIDEN_ROAD)
-    float         brush_radius;  // m (TOOL_SCULPT / TOOL_PAINT / TOOL_WIDEN_ROAD influence)
-    float         sculpt_strength; // m/s
+    int           paint_channel;   // 0..7
+    float         road_width;      // m [5.0 .. 26.0]
+    float         widen_amount;    // m [0.5 .. 8.0]
+    bool          widen_narrow_mode;
+    float         sidewalk_width;  // m [0.6 .. 4.0], padrao 1.0
+    int           sidewalk_style;  // 0 = Concreto, 1 = Basalto
+    bool          sidewalk_remove_mode;
+    float         brush_radius;    // m [3.0 .. 60.0]
+    float         sculpt_strength; // m/s [0.5 .. 15.0]
     bool          auto_level_road;
 
     bool       cursor_valid;
@@ -105,13 +130,17 @@ private:
     std::vector<glm::vec2> stroke_pts;
     float                  flatten_target_y;
     bool                   sculpt_stroke_active;
-    int                    stroke_hm_x0, stroke_hm_z0, stroke_hm_x1, stroke_hm_z1;
-    int                    stroke_sp_x0, stroke_sp_y0, stroke_sp_x1, stroke_sp_y1;
     TerrainUndoROI         pending_undo;
 
     std::vector<TerrainUndoROI> undo_stack;
     std::string status_msg;
     double      status_timer;
+
+    // Menu 2D clicável
+    float                     panel_x0, panel_y0, panel_x1, panel_y1;
+    std::vector<UIButtonRect> ui_buttons;
+    void RebuildMenuLayout(int win_w, int win_h);
+    bool HandleMenuClick(double xpos, double ypos);
 
     unsigned int overlay_prog;
     unsigned int overlay_vao;
@@ -130,10 +159,12 @@ private:
 
     void ApplyNewOrEraseRoadStroke(bool erase_mode);
     void ApplyWidenRoadStroke(bool narrow_mode);
+    void ApplySidewalkAllRoads(bool remove_mode);
+    void ApplySidewalkStroke(bool remove_mode);
     void ApplySculptBrush(float cx, float cz, float dt, bool invert);
     void ApplyPaintBrush(float cx, float cz, float dt);
 
-    TerrainUndoROI CaptureUndoROI(int hx0, int hz0, int hx1, int hz1, int sx0, int sy0, int sx1, int sy1) const;
+    TerrainUndoROI CaptureUndoROI(int hx0, int hz0, int hx1, int hz1, int sx0, int sy0, int sx1, int sy1, bool affects_geom) const;
     void PushUndo(const TerrainUndoROI& roi);
     void PopUndo();
 

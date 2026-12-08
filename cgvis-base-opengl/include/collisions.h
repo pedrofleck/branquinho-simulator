@@ -135,6 +135,14 @@ namespace Collisions {
         float&     out_road_width
     );
 
+    bool ClampPointToSidewalk(
+        float  world_x,
+        float  world_z,
+        float  search_radius,
+        float& out_x,
+        float& out_z
+    );
+
     bool RaycastTerrain(
         const glm::vec4& ray_origin,
         const glm::vec4& ray_dir,

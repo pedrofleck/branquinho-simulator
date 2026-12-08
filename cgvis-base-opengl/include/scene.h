@@ -281,6 +281,9 @@ void DrawRoadCurbs();
 
 // Atualização e reconstrução em tempo real do terreno / splatmaps (Editor de Terreno F5)
 bool GetTerrainDimensions(int& out_w, int& out_h, float& out_grid_spacing, float& out_min_alt, float& out_delta_h);
+bool IsPointOnSidewalk(float world_x, float world_z);
+void SetSidewalkStyle(int style);
+int  GetSidewalkStyle();
 void UpdateTerrainSplatmapRegionGPU(
     int                  splat_index,
     int                  x0,
