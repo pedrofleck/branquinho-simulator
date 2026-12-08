@@ -1,0 +1,16 @@
+newmtl locust_sum_m0_0
+Kd 0.259 0.202 0.154
+Ka 0.200 0.200 0.200
+Ks 0.050 0.050 0.050
+Ns 16.0
+d 1.0
+map_Kd textures/bark_furrowed_baseColor.png
+
+newmtl locust_sum_m1_0
+Kd 0.170 0.307 0.056
+Ka 0.200 0.200 0.200
+Ks 0.050 0.050 0.050
+Ns 16.0
+d 1.0
+map_Kd textures/leaves_small_baseColor.png
+

@@ -88,10 +88,23 @@ struct TreeInstanceData
     glm::vec3 position;
     float     scale;
     float     yaw;
+    int       species_index = -1;
     glm::mat4 model;
+};
+struct ForestSpeciesData
+{
+    std::string              id;
+    float                    min_scale    = 0.85f;
+    float                    max_scale    = 1.20f;
+    float                    weight       = 1.0f;
+    bool                     is_understory = false;
+    std::vector<std::string> shape_names;
+    GLuint                   instance_vbo = 0;
+    std::vector<glm::mat4>   visible_matrices;
 };
 static bool                          g_TreeLoaded          = false;
 static std::vector<TreeInstanceData> g_TreeInstances;
+static std::vector<ForestSpeciesData> g_ForestSpecies;
 static int                           g_SelectedTreeIndex   = -1;
 static std::string                   g_TreesFilePath       = "../../../data/terrain/trees.txt";
 static std::vector<std::string>      g_TreeTrunkShapes;
@@ -103,6 +116,14 @@ static bool                          g_TreeCullCacheValid  = false;
 static bool                          g_TreeLastRenderAll   = false;
 static glm::vec2                     g_TreeLastCullCenter(0.0f, 0.0f);
 static float                         g_TreeLastCullRadius  = -1.0f;
+
+// Paredes de mata fechada (Treelines)
+static std::vector<TreelineRibbon>   g_Treelines;
+static GLuint                        g_TreelineVAO         = 0;
+static GLuint                        g_TreelineVBO         = 0;
+static GLuint                        g_TreelineEBO         = 0;
+static GLsizei                       g_TreelineIndexCount  = 0;
+static GLuint                        g_TreelineTexID       = 0;
 
 GLuint g_GpuProgramID = 0;
 GLint  g_model_uniform;
@@ -780,6 +801,89 @@ void DrawVirtualObjectInstanced(const char* object_name, GLsizei instance_count)
         instance_count
     );
 
+    glBindVertexArray(0);
+}
+
+static void DrawVirtualObjectInstancedWithMaterials(const char* object_name, GLsizei instance_count)
+{
+    if (instance_count <= 0)
+        return;
+
+    auto it = g_VirtualScene.find(object_name);
+    if (it == g_VirtualScene.end())
+        return;
+
+    const SceneObject& obj = it->second;
+    glBindVertexArray(obj.vertex_array_object_id);
+
+    glm::vec3 bbox_min = obj.bbox_min;
+    glm::vec3 bbox_max = obj.bbox_max;
+    glUniform4f(g_bbox_min_uniform, bbox_min.x, bbox_min.y, bbox_min.z, 1.0f);
+    glUniform4f(g_bbox_max_uniform, bbox_max.x, bbox_max.y, bbox_max.z, 1.0f);
+
+    if (obj.submeshes.empty())
+    {
+        if (g_use_material_texture_uniform >= 0)
+            glUniform1i(g_use_material_texture_uniform, 0);
+        if (g_material_kd_uniform >= 0)
+            glUniform3f(g_material_kd_uniform, 0.25f, 0.45f, 0.18f);
+        if (g_material_metallic_uniform >= 0)
+            glUniform1f(g_material_metallic_uniform, 0.0f);
+        if (g_material_roughness_uniform >= 0)
+            glUniform1f(g_material_roughness_uniform, 0.88f);
+        if (g_material_clearcoat_uniform >= 0)
+            glUniform1f(g_material_clearcoat_uniform, 0.0f);
+
+        glDrawElementsInstanced(
+            obj.rendering_mode,
+            static_cast<GLsizei>(obj.num_indices),
+            GL_UNSIGNED_INT,
+            reinterpret_cast<const void*>(obj.first_index * sizeof(GLuint)),
+            instance_count
+        );
+    }
+    else
+    {
+        for (size_t s = 0; s < obj.submeshes.size(); ++s)
+        {
+            const SceneSubMesh& sm = obj.submeshes[s];
+            bool has_tex = false;
+            glm::vec3 kd(1.0f, 1.0f, 1.0f);
+            if (sm.material_index >= 0 && sm.material_index < static_cast<int>(g_SceneMaterials.size()))
+            {
+                const SceneMaterial& mat = g_SceneMaterials[sm.material_index];
+                kd = mat.Kd;
+                if (mat.diffuse_texture != 0)
+                {
+                    BindSceneMaterialTexture(&mat);
+                    has_tex = true;
+                }
+            }
+            if (g_use_material_texture_uniform >= 0)
+                glUniform1i(g_use_material_texture_uniform, has_tex ? 1 : 0);
+            if (g_material_kd_uniform >= 0)
+                glUniform3f(g_material_kd_uniform, std::pow(kd.r, 2.2f), std::pow(kd.g, 2.2f), std::pow(kd.b, 2.2f));
+            if (g_material_metallic_uniform >= 0)
+                glUniform1f(g_material_metallic_uniform, 0.0f);
+            if (g_material_roughness_uniform >= 0)
+                glUniform1f(g_material_roughness_uniform, 0.88f);
+            if (g_material_clearcoat_uniform >= 0)
+                glUniform1f(g_material_clearcoat_uniform, 0.0f);
+            if (g_material_clearcoat_gloss_uniform >= 0)
+                glUniform1f(g_material_clearcoat_gloss_uniform, 0.5f);
+
+            glDrawElementsInstanced(
+                obj.rendering_mode,
+                static_cast<GLsizei>(sm.num_indices),
+                GL_UNSIGNED_INT,
+                reinterpret_cast<const void*>(sm.first_index * sizeof(GLuint)),
+                instance_count
+            );
+        }
+    }
+
+    if (g_use_material_texture_uniform >= 0)
+        glUniform1i(g_use_material_texture_uniform, 0);
     glBindVertexArray(0);
 }
 
@@ -1934,6 +2038,240 @@ void DrawRoadCurbs()
     DrawVirtualObject("road_curb");
 
     glDisable(GL_POLYGON_OFFSET_FILL);
+}
+
+static void EnsureTreelineTextureLoaded()
+{
+    if (g_TreelineTexID != 0)
+        return;
+
+    stbi_set_flip_vertically_on_load(true);
+    int w = 0, h = 0, ch = 0;
+    unsigned char* data = stbi_load("../../../data/terrain/treeline_strip.png", &w, &h, &ch, 4);
+    if (!data)
+    {
+        printf("Aviso: treeline_strip.png nao encontrado.\n");
+        return;
+    }
+
+    glGenTextures(1, &g_TreelineTexID);
+    glActiveTexture(GL_TEXTURE0 + kTreelineTextureUnit);
+    glBindSampler(kTreelineTextureUnit, 0);
+    glBindTexture(GL_TEXTURE_2D, g_TreelineTexID);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_SRGB8_ALPHA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    glActiveTexture(GL_TEXTURE0);
+    stbi_image_free(data);
+    printf("Treeline texture loaded (%dx%d RGBA) on unit %u.\n", w, h, kTreelineTextureUnit);
+}
+
+std::vector<TreelineRibbon>& GetTreelines()
+{
+    return g_Treelines;
+}
+
+void RebuildTreelinesGPU()
+{
+    std::vector<TerrainVertex> verts;
+    std::vector<GLuint>        indices;
+
+    const float kTileMeters = 45.0f;
+    const float kStepMeters = 8.0f;
+
+    for (size_t r = 0; r < g_Treelines.size(); ++r)
+    {
+        const TreelineRibbon& rib = g_Treelines[r];
+        if (rib.points.size() < 2)
+            continue;
+
+        float acc_u = 0.0f;
+        std::vector<glm::vec2> sub_pts;
+        sub_pts.push_back(rib.points[0]);
+        for (size_t i = 1; i < rib.points.size(); ++i)
+        {
+            glm::vec2 a = rib.points[i - 1];
+            glm::vec2 b = rib.points[i];
+            float seg_len = glm::length(b - a);
+            int n_sub = std::max(1, static_cast<int>(std::ceil(seg_len / kStepMeters)));
+            for (int k = 1; k <= n_sub; ++k)
+            {
+                float t = static_cast<float>(k) / static_cast<float>(n_sub);
+                sub_pts.push_back(a + (b - a) * t);
+            }
+        }
+
+        const GLuint base_v = static_cast<GLuint>(verts.size());
+        for (size_t i = 0; i < sub_pts.size(); ++i)
+        {
+            if (i > 0)
+                acc_u += glm::length(sub_pts[i] - sub_pts[i - 1]) / kTileMeters;
+
+            glm::vec2 tang(1.0f, 0.0f);
+            if (i + 1 < sub_pts.size() && i > 0)
+                tang = sub_pts[i + 1] - sub_pts[i - 1];
+            else if (i + 1 < sub_pts.size())
+                tang = sub_pts[i + 1] - sub_pts[i];
+            else if (i > 0)
+                tang = sub_pts[i] - sub_pts[i - 1];
+
+            float tlen = glm::length(tang);
+            if (tlen > 1e-4f)
+                tang /= tlen;
+            glm::vec3 nrm(-tang.y, 0.25f, tang.x);
+            nrm = glm::normalize(nrm);
+
+            float wx = sub_pts[i].x;
+            float wz = sub_pts[i].y;
+            float wy = GetTerrainHeight(wx, wz);
+
+            TerrainVertex v_bot;
+            v_bot.position = glm::vec3(wx, wy, wz);
+            v_bot.normal   = nrm;
+            v_bot.uv       = glm::vec2(acc_u, 0.0f);
+
+            TerrainVertex v_top;
+            v_top.position = glm::vec3(wx, wy + rib.height, wz);
+            v_top.normal   = nrm;
+            v_top.uv       = glm::vec2(acc_u, 1.0f);
+
+            verts.push_back(v_bot);
+            verts.push_back(v_top);
+
+            if (i > 0)
+            {
+                GLuint i0 = base_v + static_cast<GLuint>((i - 1) * 2);
+                GLuint i1 = i0 + 1;
+                GLuint i2 = i0 + 2;
+                GLuint i3 = i0 + 3;
+                indices.push_back(i0);
+                indices.push_back(i2);
+                indices.push_back(i1);
+                indices.push_back(i1);
+                indices.push_back(i2);
+                indices.push_back(i3);
+            }
+        }
+    }
+
+    g_TreelineIndexCount = static_cast<GLsizei>(indices.size());
+    if (g_TreelineIndexCount == 0)
+        return;
+
+    if (g_TreelineVAO == 0)
+    {
+        glGenVertexArrays(1, &g_TreelineVAO);
+        glGenBuffers(1, &g_TreelineVBO);
+        glGenBuffers(1, &g_TreelineEBO);
+    }
+
+    glBindVertexArray(g_TreelineVAO);
+    glBindBuffer(GL_ARRAY_BUFFER, g_TreelineVBO);
+    glBufferData(GL_ARRAY_BUFFER, verts.size() * sizeof(TerrainVertex), verts.data(), GL_STATIC_DRAW);
+
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, g_TreelineEBO);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(GLuint), indices.data(), GL_STATIC_DRAW);
+
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(TerrainVertex), reinterpret_cast<const void*>(offsetof(TerrainVertex, position)));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(TerrainVertex), reinterpret_cast<const void*>(offsetof(TerrainVertex, normal)));
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(TerrainVertex), reinterpret_cast<const void*>(offsetof(TerrainVertex, uv)));
+
+    glBindVertexArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+}
+
+void LoadTreelines(const char* filepath)
+{
+    EnsureTreelineTextureLoaded();
+    g_Treelines.clear();
+
+    std::ifstream file(filepath);
+    if (file.is_open())
+    {
+        std::string line;
+        TreelineRibbon current;
+        bool in_ribbon = false;
+        while (std::getline(file, line))
+        {
+            if (line.empty() || line[0] == '#')
+                continue;
+            std::istringstream iss(line);
+            std::string tok;
+            if (!(iss >> tok))
+                continue;
+            if (tok == "TREELINE")
+            {
+                if (in_ribbon && current.points.size() >= 2)
+                    g_Treelines.push_back(current);
+                current = TreelineRibbon();
+                if (!(iss >> current.height))
+                    current.height = 22.0f;
+                in_ribbon = true;
+            }
+            else if (in_ribbon)
+            {
+                float wx = static_cast<float>(std::atof(tok.c_str()));
+                float wz = 0.0f;
+                if (iss >> wz)
+                    current.points.push_back(glm::vec2(wx, wz));
+            }
+        }
+        if (in_ribbon && current.points.size() >= 2)
+            g_Treelines.push_back(current);
+    }
+
+    RebuildTreelinesGPU();
+    printf("Treelines carregadas: %zu faixas (%d indices).\n", g_Treelines.size(), g_TreelineIndexCount);
+}
+
+bool SaveTreelines(const char* filepath)
+{
+    std::ofstream file(filepath);
+    if (!file.is_open())
+        return false;
+
+    file << "# Treelines (paredes de mata fechada)\n";
+    file << "# Formato:\n";
+    file << "#   TREELINE <height_m>\n";
+    file << "#     <world_x> <world_z>\n";
+    for (size_t r = 0; r < g_Treelines.size(); ++r)
+    {
+        const TreelineRibbon& rib = g_Treelines[r];
+        if (rib.points.size() < 2)
+            continue;
+        file << "TREELINE " << rib.height << "\n";
+        for (size_t i = 0; i < rib.points.size(); ++i)
+            file << "  " << rib.points[i].x << " " << rib.points[i].y << "\n";
+    }
+    return true;
+}
+
+void DrawTreelines()
+{
+    if (g_TreelineVAO == 0 || g_TreelineIndexCount <= 0 || g_TreelineTexID == 0)
+        return;
+
+    glActiveTexture(GL_TEXTURE0 + kTreelineTextureUnit);
+    glBindSampler(kTreelineTextureUnit, 0);
+    glBindTexture(GL_TEXTURE_2D, g_TreelineTexID);
+    glActiveTexture(GL_TEXTURE0);
+
+    glm::mat4 model = Matrix_Identity();
+    glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(model));
+    glUniform1i(g_object_id_uniform, 21); // TREELINE
+
+    glDisable(GL_CULL_FACE);
+    glBindVertexArray(g_TreelineVAO);
+    glDrawElements(GL_TRIANGLES, g_TreelineIndexCount, GL_UNSIGNED_INT, nullptr);
+    glBindVertexArray(0);
+    glEnable(GL_CULL_FACE);
 }
 
 // ----------------------------------------------------------------------------
@@ -4028,15 +4366,36 @@ void BuildHeightmapAndAddToVirtualScene(
 // renderização por Hardware Instancing (`glDrawElementsInstanced`) dentro
 // de um raio configurável ao redor do ônibus.
 // ----------------------------------------------------------------------------
+struct PreparedForestSpecies
+{
+    std::string              id;
+    float                    min_scale     = 0.85f;
+    float                    max_scale     = 1.20f;
+    float                    weight        = 1.0f;
+    bool                     is_understory = false;
+    PreparedObjMesh          mesh;
+    std::vector<std::string> shape_names;
+};
+
 struct PreparedTreeForestData
 {
-    PreparedObjMesh               tree_obj_mesh;
-    std::vector<std::string>      trunk_shapes;
-    std::vector<std::string>      canopy_shapes;
-    std::vector<TreeInstanceData> instances;
-    SpatialGrid2D                 spatial_grid;
-    bool                          loaded = false;
+    PreparedObjMesh                    tree_obj_mesh;
+    std::vector<std::string>           trunk_shapes;
+    std::vector<std::string>           canopy_shapes;
+    std::vector<PreparedForestSpecies> species;
+    std::vector<TreeInstanceData>      instances;
+    SpatialGrid2D                      spatial_grid;
+    bool                               loaded = false;
 };
+
+static uint32_t HashTreePos(float wx, float wz)
+{
+    int32_t ix = static_cast<int32_t>(std::floor(wx * 10.0f));
+    int32_t iz = static_cast<int32_t>(std::floor(wz * 10.0f));
+    uint32_t h = static_cast<uint32_t>(ix) * 374761393u + static_cast<uint32_t>(iz) * 668265263u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    return h ^ (h >> 16);
+}
 
 static PreparedTreeForestData PrepareTreeForestCPU(
     const char* obj_filename,
@@ -4052,17 +4411,64 @@ static PreparedTreeForestData PrepareTreeForestCPU(
         return result;
     }
 
-    ObjModel treemodel(obj_filename);
-    ComputeNormals(&treemodel);
-    result.tree_obj_mesh = PrepareObjMeshCPU(&treemodel);
-
-    for (size_t s = 0; s < treemodel.shapes.size(); ++s)
+    // Tenta carregar o catalogo multi-especie em data/trees/forest_catalog.txt
+    float total_weight = 0.0f;
     {
-        const std::string& sname = treemodel.shapes[s].name;
-        if (sname.find("trunk") != std::string::npos || sname.find("bark") != std::string::npos || sname.find("cau") != std::string::npos)
-            result.trunk_shapes.push_back(sname);
-        else
-            result.canopy_shapes.push_back(sname);
+        std::ifstream cat_file("../../../data/trees/forest_catalog.txt");
+        if (cat_file.is_open())
+        {
+            std::string cline;
+            while (std::getline(cat_file, cline))
+            {
+                if (cline.empty() || cline[0] == '#')
+                    continue;
+                std::istringstream iss(cline);
+                PreparedForestSpecies sp;
+                std::string rel_path, cat_name;
+                if (!(iss >> sp.id >> rel_path >> sp.min_scale >> sp.max_scale >> sp.weight))
+                    continue;
+                iss >> cat_name;
+                sp.is_understory = (cat_name == "understory");
+                if (sp.weight <= 0.0f)
+                    continue;
+
+                std::string full_obj = "../../../" + rel_path;
+                try
+                {
+                    ObjModel sp_model(full_obj.c_str());
+                    ComputeNormals(&sp_model);
+                    std::string prefix = "forest_" + sp.id + "::";
+                    sp.mesh = PrepareObjMeshCPU(&sp_model, nullptr, true, prefix);
+                    for (size_t s = 0; s < sp_model.shapes.size(); ++s)
+                        sp.shape_names.push_back(prefix + sp_model.shapes[s].name);
+                    if (!sp.shape_names.empty())
+                    {
+                        total_weight += sp.weight;
+                        result.species.push_back(std::move(sp));
+                    }
+                }
+                catch (const std::exception& e)
+                {
+                    printf("Aviso: falha ao carregar especie '%s': %s\n", sp.id.c_str(), e.what());
+                }
+            }
+        }
+    }
+
+    // Carrega sempre o tree.obj leve (272 tris) como LOD distante (e fallback)
+    {
+        ObjModel treemodel(obj_filename);
+        ComputeNormals(&treemodel);
+        result.tree_obj_mesh = PrepareObjMeshCPU(&treemodel);
+
+        for (size_t s = 0; s < treemodel.shapes.size(); ++s)
+        {
+            const std::string& sname = treemodel.shapes[s].name;
+            if (sname.find("trunk") != std::string::npos || sname.find("bark") != std::string::npos || sname.find("cau") != std::string::npos)
+                result.trunk_shapes.push_back(sname);
+            else
+                result.canopy_shapes.push_back(sname);
+        }
     }
 
     std::string line;
@@ -4078,16 +4484,39 @@ static PreparedTreeForestData PrepareTreeForestCPU(
         // Ajusta a altura Y exatamente sobre a malha nivelada do terreno
         wy = GetTerrainHeight(wx, wz);
 
+        int sp_idx = -1;
+        float final_scale = scale;
+        if (!result.species.empty() && total_weight > 0.0f)
+        {
+            uint32_t h = HashTreePos(wx, wz);
+            float r = static_cast<float>(h & 0xFFFFu) / 65535.0f * total_weight;
+            float acc = 0.0f;
+            sp_idx = static_cast<int>(result.species.size()) - 1;
+            for (size_t k = 0; k < result.species.size(); ++k)
+            {
+                acc += result.species[k].weight;
+                if (r <= acc)
+                {
+                    sp_idx = static_cast<int>(k);
+                    break;
+                }
+            }
+            float t_sc = static_cast<float>((h >> 16) & 0xFFFFu) / 65535.0f;
+            const auto& sp = result.species[sp_idx];
+            final_scale = scale * (sp.min_scale + t_sc * (sp.max_scale - sp.min_scale));
+        }
+
         // Regra mandatória da disciplina: usar exclusivamente funções de matrices.h
         glm::mat4 M = Matrix_Translate(wx, wy, wz)
                     * Matrix_Rotate_Y(yaw)
-                    * Matrix_Scale(scale, scale, scale);
+                    * Matrix_Scale(final_scale, final_scale, final_scale);
 
         TreeInstanceData inst;
-        inst.position = glm::vec3(wx, wy, wz);
-        inst.scale    = scale;
-        inst.yaw      = yaw;
-        inst.model    = M;
+        inst.position      = glm::vec3(wx, wy, wz);
+        inst.scale         = final_scale;
+        inst.yaw           = yaw;
+        inst.species_index = sp_idx;
+        inst.model         = M;
         result.instances.push_back(inst);
     }
 
@@ -4107,23 +4536,88 @@ static PreparedTreeForestData PrepareTreeForestCPU(
     return result;
 }
 
+static void AttachInstanceMatrixAttribs(const std::set<GLuint>& vaos, GLuint vbo)
+{
+    for (std::set<GLuint>::const_iterator vao_it = vaos.begin(); vao_it != vaos.end(); ++vao_it)
+    {
+        glBindVertexArray(*vao_it);
+        glBindBuffer(GL_ARRAY_BUFFER, vbo);
+        for (GLuint col = 0; col < 4; ++col)
+        {
+            const GLuint loc = 4 + col;
+            glEnableVertexAttribArray(loc);
+            glVertexAttribPointer(
+                loc,
+                4,
+                GL_FLOAT,
+                GL_FALSE,
+                sizeof(glm::mat4),
+                reinterpret_cast<const void*>(sizeof(glm::vec4) * col)
+            );
+            glVertexAttribDivisor(loc, 1);
+        }
+        glBindVertexArray(0);
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+}
+
 static void UploadTreeForestGPU(PreparedTreeForestData& data)
 {
     if (!data.loaded || data.instances.empty())
         return;
 
-    UploadObjMeshGPU(data.tree_obj_mesh);
+    g_TreeInstances   = std::move(data.instances);
+    g_TreeSpatialGrid = std::move(data.spatial_grid);
 
-    g_TreeTrunkShapes  = std::move(data.trunk_shapes);
-    g_TreeCanopyShapes = std::move(data.canopy_shapes);
-    g_TreeInstances    = std::move(data.instances);
-    g_TreeSpatialGrid  = std::move(data.spatial_grid);
+    for (size_t i = 0; i < g_ForestSpecies.size(); ++i)
+    {
+        if (g_ForestSpecies[i].instance_vbo != 0)
+            glDeleteBuffers(1, &g_ForestSpecies[i].instance_vbo);
+    }
+    g_ForestSpecies.clear();
 
     if (g_TreeInstanceVBO != 0)
     {
         glDeleteBuffers(1, &g_TreeInstanceVBO);
         g_TreeInstanceVBO = 0;
     }
+
+    if (!data.species.empty())
+    {
+        g_ForestSpecies.resize(data.species.size());
+
+        for (size_t s = 0; s < data.species.size(); ++s)
+        {
+            UploadObjMeshGPU(data.species[s].mesh);
+            ForestSpeciesData& sp = g_ForestSpecies[s];
+            sp.id            = data.species[s].id;
+            sp.min_scale     = data.species[s].min_scale;
+            sp.max_scale     = data.species[s].max_scale;
+            sp.weight        = data.species[s].weight;
+            sp.is_understory = data.species[s].is_understory;
+            sp.shape_names   = std::move(data.species[s].shape_names);
+            sp.visible_matrices.reserve(256);
+
+            glGenBuffers(1, &sp.instance_vbo);
+            glBindBuffer(GL_ARRAY_BUFFER, sp.instance_vbo);
+            glBufferData(GL_ARRAY_BUFFER, 64 * sizeof(glm::mat4), nullptr, GL_STREAM_DRAW);
+            glBindBuffer(GL_ARRAY_BUFFER, 0);
+
+            std::set<GLuint> sp_vaos;
+            for (size_t k = 0; k < sp.shape_names.size(); ++k)
+            {
+                auto it = g_VirtualScene.find(sp.shape_names[k]);
+                if (it != g_VirtualScene.end())
+                    sp_vaos.insert(it->second.vertex_array_object_id);
+            }
+            AttachInstanceMatrixAttribs(sp_vaos, sp.instance_vbo);
+        }
+    }
+
+    UploadObjMeshGPU(data.tree_obj_mesh);
+
+    g_TreeTrunkShapes  = std::move(data.trunk_shapes);
+    g_TreeCanopyShapes = std::move(data.canopy_shapes);
 
     glGenBuffers(1, &g_TreeInstanceVBO);
     glBindBuffer(GL_ARRAY_BUFFER, g_TreeInstanceVBO);
@@ -4143,35 +4637,15 @@ static void UploadTreeForestGPU(PreparedTreeForestData& data)
         if (it != g_VirtualScene.end())
             tree_vaos.insert(it->second.vertex_array_object_id);
     }
-
-    for (std::set<GLuint>::const_iterator vao_it = tree_vaos.begin(); vao_it != tree_vaos.end(); ++vao_it)
-    {
-        glBindVertexArray(*vao_it);
-        glBindBuffer(GL_ARRAY_BUFFER, g_TreeInstanceVBO);
-        for (GLuint col = 0; col < 4; ++col)
-        {
-            const GLuint loc = 4 + col;
-            glEnableVertexAttribArray(loc);
-            glVertexAttribPointer(
-                loc,
-                4,
-                GL_FLOAT,
-                GL_FALSE,
-                sizeof(glm::mat4),
-                reinterpret_cast<const void*>(sizeof(glm::vec4) * col)
-            );
-            glVertexAttribDivisor(loc, 1);
-        }
-        glBindVertexArray(0);
-    }
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    AttachInstanceMatrixAttribs(tree_vaos, g_TreeInstanceVBO);
 
     g_VisibleTreeMatrices.reserve(g_TreeInstances.size());
     g_TreeCullCacheValid = false;
     g_TreeLastRenderAll  = false;
     g_TreeLoaded = true;
 
-    printf("Floresta 3D carregada (Instancing + SpatialGrid %dx%d): %zu arvores, raio padrao %.0fm.\n",
+    printf("Floresta 3D carregada (%zu especies + LOD, SpatialGrid %dx%d): %zu arvores, raio padrao %.0fm.\n",
+           g_ForestSpecies.size(),
            g_TreeSpatialGrid.GetGridWidth(),
            g_TreeSpatialGrid.GetGridHeight(),
            g_TreeInstances.size(),
@@ -4189,7 +4663,8 @@ void BuildTreeForestAndAddToVirtualScene(
 
 void DrawTreeForest(const glm::vec3& center, float radius)
 {
-    if (!g_TreeLoaded || g_TreeInstances.empty() || g_TreeInstanceVBO == 0)
+    const bool multi_species = !g_ForestSpecies.empty();
+    if (!g_TreeLoaded || g_TreeInstances.empty() || (!multi_species && g_TreeInstanceVBO == 0))
         return;
 
     const float effective_radius = (radius < 0.0f) ? g_TreeDrawRadius : radius;
@@ -4207,11 +4682,39 @@ void DrawTreeForest(const glm::vec3& center, float radius)
     if (needs_update)
     {
         g_VisibleTreeMatrices.clear();
+        for (size_t s = 0; s < g_ForestSpecies.size(); ++s)
+            g_ForestSpecies[s].visible_matrices.clear();
+
+        float detail_r = 260.0f;
+        if (!render_all)
+            detail_r = (effective_radius <= 125.0f) ? std::min(effective_radius, 90.0f) : std::min(effective_radius, 260.0f);
+        const float detail_r2     = detail_r * detail_r;
+        const float understory_r  = std::min(detail_r, 140.0f);
+        const float understory_r2 = understory_r * understory_r;
+
+        auto push_tree = [&](size_t idx, float dist_sq, const glm::mat4& mat) {
+            if (multi_species && dist_sq <= detail_r2)
+            {
+                int sp_idx = g_TreeInstances[idx].species_index;
+                if (sp_idx >= 0 && sp_idx < static_cast<int>(g_ForestSpecies.size()))
+                {
+                    if (g_ForestSpecies[sp_idx].is_understory && dist_sq > understory_r2)
+                        return;
+                    g_ForestSpecies[sp_idx].visible_matrices.push_back(mat);
+                    return;
+                }
+            }
+            g_VisibleTreeMatrices.push_back(mat);
+        };
 
         if (render_all)
         {
             for (size_t i = 0; i < g_TreeInstances.size(); ++i)
-                g_VisibleTreeMatrices.push_back(g_TreeInstances[i].model);
+            {
+                const float dx = g_TreeInstances[i].position.x - center.x;
+                const float dz = g_TreeInstances[i].position.z - center.z;
+                push_tree(i, dx * dx + dz * dz, g_TreeInstances[i].model);
+            }
         }
         else
         {
@@ -4227,7 +4730,7 @@ void DrawTreeForest(const glm::vec3& center, float radius)
                 {
                     if (dist_sq <= inner_r2 || fade_band <= 1e-3f)
                     {
-                        g_VisibleTreeMatrices.push_back(g_TreeInstances[idx].model);
+                        push_tree(idx, dist_sq, g_TreeInstances[idx].model);
                     }
                     else
                     {
@@ -4235,12 +4738,25 @@ void DrawTreeForest(const glm::vec3& center, float radius)
                         const float t    = std::max(0.0f, std::min(1.0f, (effective_radius - dist) / fade_band));
                         const float s    = t * t * (3.0f - 2.0f * t);
                         if (s >= 0.05f)
-                            g_VisibleTreeMatrices.push_back(g_TreeInstances[idx].model * Matrix_Scale(s, s, s));
+                            push_tree(idx, dist_sq, g_TreeInstances[idx].model * Matrix_Scale(s, s, s));
                     }
                 }
             );
         }
 
+        if (multi_species)
+        {
+            for (size_t s = 0; s < g_ForestSpecies.size(); ++s)
+            {
+                ForestSpeciesData& sp = g_ForestSpecies[s];
+                if (!sp.visible_matrices.empty())
+                {
+                    glBindBuffer(GL_ARRAY_BUFFER, sp.instance_vbo);
+                    glBufferData(GL_ARRAY_BUFFER, sp.visible_matrices.size() * sizeof(glm::mat4), sp.visible_matrices.data(), GL_STREAM_DRAW);
+                }
+            }
+            glBindBuffer(GL_ARRAY_BUFFER, 0);
+        }
         if (!g_VisibleTreeMatrices.empty())
         {
             glBindBuffer(GL_ARRAY_BUFFER, g_TreeInstanceVBO);
@@ -4253,6 +4769,59 @@ void DrawTreeForest(const glm::vec3& center, float radius)
         g_TreeLastCullRadius = effective_radius;
         g_TreeLastRenderAll  = render_all;
         g_TreeCullCacheValid = true;
+    }
+
+    if (multi_species)
+    {
+        glUniform1i(g_use_instancing_uniform, 1);
+        glUniform1i(g_object_id_uniform, 22); // TREE_FOLIAGE
+        glDisable(GL_CULL_FACE);
+
+        for (size_t s = 0; s < g_ForestSpecies.size(); ++s)
+        {
+            const ForestSpeciesData& sp = g_ForestSpecies[s];
+            if (sp.visible_matrices.empty())
+                continue;
+            const GLsizei cnt = static_cast<GLsizei>(sp.visible_matrices.size());
+            for (size_t k = 0; k < sp.shape_names.size(); ++k)
+                DrawVirtualObjectInstancedWithMaterials(sp.shape_names[k].c_str(), cnt);
+        }
+
+        glEnable(GL_CULL_FACE);
+
+        if (!g_VisibleTreeMatrices.empty())
+        {
+            const GLsizei lod_count = static_cast<GLsizei>(g_VisibleTreeMatrices.size());
+            glUniform1i(g_object_id_uniform, TREE_TRUNK);
+            for (size_t i = 0; i < g_TreeTrunkShapes.size(); ++i)
+                DrawVirtualObjectInstanced(g_TreeTrunkShapes[i].c_str(), lod_count);
+
+            glUniform1i(g_object_id_uniform, TREE_CANOPY);
+            for (size_t i = 0; i < g_TreeCanopyShapes.size(); ++i)
+                DrawVirtualObjectInstanced(g_TreeCanopyShapes[i].c_str(), lod_count);
+        }
+
+        glUniform1i(g_use_instancing_uniform, 0);
+
+        if (g_SelectedTreeIndex >= 0 && g_SelectedTreeIndex < static_cast<int>(g_TreeInstances.size()))
+        {
+            const TreeInstanceData& sel = g_TreeInstances[g_SelectedTreeIndex];
+            if (sel.species_index >= 0 && sel.species_index < static_cast<int>(g_ForestSpecies.size()))
+            {
+                glm::mat4 sel_model = sel.model * Matrix_Scale(1.04f, 1.04f, 1.04f);
+                glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(sel_model));
+                if (g_prop_tint_uniform >= 0)
+                    glUniform3f(g_prop_tint_uniform, 1.35f, 0.92f, 0.28f);
+                glDisable(GL_CULL_FACE);
+                const auto& sp = g_ForestSpecies[sel.species_index];
+                for (size_t k = 0; k < sp.shape_names.size(); ++k)
+                    DrawVirtualObject(sp.shape_names[k].c_str());
+                glEnable(GL_CULL_FACE);
+                if (g_prop_tint_uniform >= 0)
+                    glUniform3f(g_prop_tint_uniform, 1.0f, 1.0f, 1.0f);
+            }
+        }
+        return;
     }
 
     if (g_VisibleTreeMatrices.empty())
@@ -4422,6 +4991,48 @@ bool DeleteTreeInstance(int index)
 
     RebuildTreeSpatialGridAndInvalidate();
     return true;
+}
+
+int EraseTreesInRadius(float world_x, float world_z, float radius, std::vector<TreeEditData>* out_erased)
+{
+    if (!g_TreeLoaded || g_TreeInstances.empty() || radius <= 0.0f)
+        return 0;
+
+    const float r2 = radius * radius;
+    int removed = 0;
+    std::vector<TreeInstanceData> kept;
+    kept.reserve(g_TreeInstances.size());
+
+    for (size_t i = 0; i < g_TreeInstances.size(); ++i)
+    {
+        const TreeInstanceData& t = g_TreeInstances[i];
+        float dx = t.position.x - world_x;
+        float dz = t.position.z - world_z;
+        if (dx * dx + dz * dz <= r2)
+        {
+            if (out_erased)
+            {
+                TreeEditData ed;
+                ed.position = t.position;
+                ed.scale    = t.scale;
+                ed.yaw_rad  = t.yaw;
+                out_erased->push_back(ed);
+            }
+            ++removed;
+        }
+        else
+        {
+            kept.push_back(t);
+        }
+    }
+
+    if (removed > 0)
+    {
+        g_TreeInstances.swap(kept);
+        g_SelectedTreeIndex = -1;
+        RebuildTreeSpatialGridAndInvalidate();
+    }
+    return removed;
 }
 
 int InsertTreeInstance(int index_hint, float world_x, float world_z, float scale, float yaw_rad)
@@ -5159,10 +5770,12 @@ void LoadShadersFromFiles()
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TreeFoliageTex"),     8);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TerrainNormals"),       static_cast<GLint>(kTerrainNormalsTextureUnit));
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TerrainARM"),           static_cast<GLint>(kTerrainArmTextureUnit));
+    glUniform1i(glGetUniformLocation(g_GpuProgramID, "TreelineTex"),          static_cast<GLint>(kTreelineTextureUnit));
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "has_satellite_texture"), (g_HasSatelliteTexture && g_SatelliteTerrainMode) ? 1 : 0);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "has_terrain_splatmaps"), g_HasTerrainSplatmaps ? 1 : 0);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "has_terrain_pbr_maps"),  (g_HasTerrainPbrMaps && g_TerrainPbrEnabled) ? 1 : 0);
     glUseProgram(0);
+    LoadTreelines();
 }
 
 // ============================================================================
@@ -5434,6 +6047,7 @@ bool SceneAsyncLoader::PumpGpuUploadStep()
         case 6:
             UploadTreeForestGPU(m_Impl->tree_data);
             m_Impl->tree_data = PreparedTreeForestData();
+            LoadTreelines();
             m_Impl->progress.store(0.98f);
             break;
 

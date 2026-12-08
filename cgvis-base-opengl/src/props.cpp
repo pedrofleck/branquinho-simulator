@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
+#include <random>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -124,6 +126,7 @@ PropManager::PropManager()
     , left_click_tracking(false)
     , left_press_x(0.0)
     , left_press_y(0.0)
+    , fence_dragging(false)
     , camera_is_free(false)
     , cached_cam_pos(0.0f, 0.0f, 0.0f, 1.0f)
     , cached_cam_view(0.0f, 0.0f, -1.0f, 0.0f)
@@ -356,10 +359,27 @@ bool PropManager::Init(const char* catalog_path, const char* instances_path)
         }
         iss >> color_str;
         iss >> snap_str;
-        iss >> flag_str;
-        entry.front_axis  = ParseFrontAxis(axis_str);
-        entry.snap_mode   = ParseSnapMode(snap_str);
-        entry.editor_only = (flag_str == "editor_only" || flag_str == "trigger" || flag_str == "invisible");
+        entry.front_axis = ParseFrontAxis(axis_str);
+        entry.snap_mode  = ParseSnapMode(snap_str);
+        while (iss >> flag_str)
+        {
+            if (flag_str == "editor_only" || flag_str == "trigger" || flag_str == "invisible")
+                entry.editor_only = true;
+            else if (flag_str == "random_yaw")
+                entry.random_yaw = true;
+            else if (flag_str == "fence")
+                entry.fence_mode = true;
+            else if (flag_str == "treeline_strip")
+                entry.is_treeline_strip = true;
+        }
+
+        if (entry.is_treeline_strip)
+        {
+            entry.loaded = true;
+            entry.pick_radius = 4.0f;
+            catalog.push_back(entry);
+            continue;
+        }
 
         std::string resolved_obj = ResolveRepoPath(entry.obj_path);
         std::string prefix = "prop_" + entry.type + "::";
@@ -559,6 +579,10 @@ void PropManager::PushUndoForSelection(bool tree_deleted)
         entry.tree_index = selected_index;
         GetTreeEditData(selected_index, entry.prev_tree);
     }
+    else if (entry.kind == SEL_TREELINE)
+    {
+        entry.treelines_snapshot = GetTreelines();
+    }
 
     undo_stack.push_back(entry);
 }
@@ -589,6 +613,13 @@ void PropManager::PopUndoSnapshot()
         g_Lighting.RestoreStreetLamps(entry.poles_snapshot);
         g_Lighting.SaveStreetLampsToFile();
         SetStatus("Desfeito poste! (" + std::to_string(g_Lighting.light_poles.size()) + " postes)", 2.5);
+    }
+    else if (entry.kind == SEL_TREELINE)
+    {
+        GetTreelines() = entry.treelines_snapshot;
+        RebuildTreelinesGPU();
+        SaveTreelines();
+        SetStatus("Desfeita faixa de mata! (" + std::to_string(GetTreelines().size()) + " faixas)", 2.5);
     }
     else if (entry.kind == SEL_TREE)
     {
@@ -717,6 +748,13 @@ void PropManager::UpdateGhostFromCursor(GLFWwindow* window, const Camera& camera
     ghost_valid = true;
 }
 
+static float RandomYawDeg()
+{
+    static std::mt19937 rng(std::random_device{}());
+    static std::uniform_real_distribution<float> dist(0.0f, 360.0f);
+    return dist(rng);
+}
+
 void PropManager::PlaceAtGhost()
 {
     if (!ghost_valid || catalog.empty())
@@ -740,6 +778,162 @@ void PropManager::PlaceAtGhost()
     SyncBridgeColliders();
     SelectObject(SEL_PROP, static_cast<int>(instances.size()) - 1);
     SaveInstances();
+    if (cat.random_yaw)
+        ghost_rot_offset_deg = RandomYawDeg();
+}
+
+void PropManager::PlaceFenceFromPoints()
+{
+    if (catalog.empty() || active_catalog_idx < 0 || fence_pts.size() < 2)
+        return;
+
+    const PropCatalogEntry& cat = catalog[active_catalog_idx];
+    if (cat.is_treeline_strip)
+    {
+        if (undo_stack.size() >= 40)
+            undo_stack.erase(undo_stack.begin());
+        EditorUndoEntry entry;
+        entry.kind = SEL_TREELINE;
+        entry.treelines_snapshot = GetTreelines();
+        undo_stack.push_back(entry);
+
+        TreelineRibbon rib;
+        rib.height = std::max(8.0f, 22.0f * ghost_scale);
+        rib.points = fence_pts;
+        GetTreelines().push_back(std::move(rib));
+        RebuildTreelinesGPU();
+        SaveTreelines();
+        SetStatus("Faixa de mata fundo adicionada! (" + std::to_string(GetTreelines().size()) + " faixas)", 2.5);
+        return;
+    }
+
+    // Cerca fisica (ex.: cerca_concreto): amostra segmentos ao longo da polilinha
+    const float seg_len = std::max(0.5f, cat.footprint_w * ghost_scale);
+    std::vector<float> cum_dist(fence_pts.size(), 0.0f);
+    for (size_t i = 1; i < fence_pts.size(); ++i)
+        cum_dist[i] = cum_dist[i - 1] + glm::length(fence_pts[i] - fence_pts[i - 1]);
+
+    const float total_len = cum_dist.back();
+    if (total_len < seg_len * 0.4f)
+    {
+        PlaceAtGhost();
+        return;
+    }
+
+    sel_kind = SEL_PROP;
+    PushUndoForSelection(false);
+    ClearSelection();
+
+    auto sample_at = [&](float s, glm::vec2& out_pt, glm::vec2& out_dir) {
+        s = std::max(0.0f, std::min(total_len, s));
+        size_t seg = 0;
+        while (seg + 1 < cum_dist.size() && cum_dist[seg + 1] < s)
+            ++seg;
+        if (seg + 1 >= fence_pts.size())
+            seg = fence_pts.size() - 2;
+        float d_seg = std::max(1e-4f, cum_dist[seg + 1] - cum_dist[seg]);
+        float t = (s - cum_dist[seg]) / d_seg;
+        out_pt  = fence_pts[seg] + (fence_pts[seg + 1] - fence_pts[seg]) * t;
+        out_dir = (fence_pts[seg + 1] - fence_pts[seg]) / d_seg;
+    };
+
+    const int n_segs = std::max(1, static_cast<int>(std::floor(total_len / seg_len + 0.35f)));
+    for (int k = 0; k < n_segs; ++k)
+    {
+        float s_mid = (static_cast<float>(k) + 0.5f) * seg_len;
+        if (s_mid > total_len)
+            s_mid = total_len - 0.5f * seg_len;
+        if (s_mid < 0.0f)
+            s_mid = 0.0f;
+
+        glm::vec2 pt, dir;
+        sample_at(s_mid, pt, dir);
+        float rot_deg = WrapDeg360(std::atan2(-dir.y, dir.x) * kRadToDeg);
+
+        PropInstance inst;
+        inst.id             = next_id++;
+        inst.type           = cat.type;
+        inst.catalog_index  = active_catalog_idx;
+        inst.ground_pos     = glm::vec3(pt.x, 0.0f, pt.y);
+        inst.y_offset       = ghost_y_offset;
+        inst.rotation_y_deg = rot_deg;
+        inst.scale          = ghost_scale;
+        RebuildInstanceTransform(inst);
+        instances.push_back(inst);
+    }
+
+    SyncBridgeColliders();
+    SaveInstances();
+    SetStatus("Cerca colocada (" + std::to_string(n_segs) + " segmentos, Ctrl+Z desfaz)", 2.5);
+}
+
+int PropManager::AddFenceLine(const std::string& prop_type, const std::vector<glm::vec2>& pts, float scale)
+{
+    int cat_idx = FindCatalogIndex(prop_type);
+    if (cat_idx < 0 || !catalog[cat_idx].loaded || pts.size() < 2)
+        return 0;
+
+    const PropCatalogEntry& cat = catalog[cat_idx];
+    const float seg_len = std::max(0.5f, cat.footprint_w * scale);
+    std::vector<float> cum_dist(pts.size(), 0.0f);
+    for (size_t i = 1; i < pts.size(); ++i)
+        cum_dist[i] = cum_dist[i - 1] + glm::length(pts[i] - pts[i - 1]);
+
+    const float total_len = cum_dist.back();
+    if (total_len < 0.25f)
+        return 0;
+
+    sel_kind = SEL_PROP;
+    PushUndoForSelection(false);
+    ClearSelection();
+
+    auto sample_at = [&](float s, glm::vec2& out_pt, glm::vec2& out_dir) {
+        s = std::max(0.0f, std::min(total_len, s));
+        size_t seg = 0;
+        while (seg + 1 < cum_dist.size() && cum_dist[seg + 1] < s)
+            ++seg;
+        if (seg + 1 >= pts.size())
+            seg = pts.size() - 2;
+        float d_seg = std::max(1e-4f, cum_dist[seg + 1] - cum_dist[seg]);
+        float t = (s - cum_dist[seg]) / d_seg;
+        out_pt  = pts[seg] + (pts[seg + 1] - pts[seg]) * t;
+        out_dir = (pts[seg + 1] - pts[seg]) / d_seg;
+    };
+
+    const int n_segs = std::max(1, static_cast<int>(std::floor(total_len / seg_len + 0.35f)));
+    for (int k = 0; k < n_segs; ++k)
+    {
+        float s_mid = (static_cast<float>(k) + 0.5f) * seg_len;
+        if (s_mid > total_len)
+            s_mid = std::max(0.0f, total_len - 0.5f * seg_len);
+
+        glm::vec2 pt, dir;
+        sample_at(s_mid, pt, dir);
+        float rot_deg = WrapDeg360(std::atan2(-dir.y, dir.x) * kRadToDeg);
+
+        PropInstance inst;
+        inst.id             = next_id++;
+        inst.type           = cat.type;
+        inst.catalog_index  = cat_idx;
+        inst.ground_pos     = glm::vec3(pt.x, 0.0f, pt.y);
+        inst.y_offset       = cat.default_y_off;
+        inst.rotation_y_deg = rot_deg;
+        inst.scale          = scale;
+        RebuildInstanceTransform(inst);
+        instances.push_back(inst);
+    }
+
+    SyncBridgeColliders();
+    SaveInstances();
+    return n_segs;
+}
+
+bool PropManager::UndoLastAction()
+{
+    if (undo_stack.empty())
+        return false;
+    PopUndoSnapshot();
+    return true;
 }
 
 void PropManager::PlaceBesideBus(const Bus& bus)
@@ -796,7 +990,7 @@ void PropManager::PlaceBesideBus(const Bus& bus)
             }
         }
     }
-    rot_deg = WrapDeg360(rot_deg + ghost_rot_offset_deg);
+    rot_deg = cat.random_yaw ? RandomYawDeg() : WrapDeg360(rot_deg + ghost_rot_offset_deg);
 
     sel_kind = SEL_PROP;
     PushUndoForSelection(false);
@@ -814,6 +1008,8 @@ void PropManager::PlaceBesideBus(const Bus& bus)
     SyncBridgeColliders();
     SelectObject(SEL_PROP, static_cast<int>(instances.size()) - 1);
     SaveInstances();
+    if (cat.random_yaw)
+        ghost_rot_offset_deg = RandomYawDeg();
 }
 
 void PropManager::DeleteSelected()
@@ -1171,6 +1367,14 @@ void PropManager::Update(GLFWwindow* window, double deltaT, const Camera& camera
     }
 
     UpdateGhostFromCursor(window, camera, bus);
+    if (fence_dragging && ghost_valid && !catalog.empty() && active_catalog_idx >= 0)
+    {
+        const PropCatalogEntry& cat = catalog[active_catalog_idx];
+        float min_step = cat.is_treeline_strip ? 4.0f : 1.2f;
+        glm::vec2 gp(ghost_pos.x, ghost_pos.z);
+        if (fence_pts.empty() || glm::length(gp - fence_pts.back()) >= min_step)
+            fence_pts.push_back(gp);
+    }
 }
 
 void PropManager::OnCursorPos(double xpos, double ypos)
@@ -1305,10 +1509,31 @@ void PropManager::OnMouseButton(
             }
         }
     }
-    else if (button == GLFW_MOUSE_BUTTON_RIGHT && action == GLFW_PRESS)
+    else if (button == GLFW_MOUSE_BUTTON_RIGHT)
     {
-        UpdateGhostFromCursor(window, camera, bus);
-        PlaceAtGhost();
+        const bool is_fence = (!catalog.empty() && active_catalog_idx >= 0 && catalog[active_catalog_idx].fence_mode);
+        if (is_fence)
+        {
+            if (action == GLFW_PRESS)
+            {
+                UpdateGhostFromCursor(window, camera, bus);
+                fence_dragging = true;
+                fence_pts.clear();
+                if (ghost_valid)
+                    fence_pts.push_back(glm::vec2(ghost_pos.x, ghost_pos.z));
+            }
+            else if (action == GLFW_RELEASE && fence_dragging)
+            {
+                fence_dragging = false;
+                PlaceFenceFromPoints();
+                fence_pts.clear();
+            }
+        }
+        else if (action == GLFW_PRESS)
+        {
+            UpdateGhostFromCursor(window, camera, bus);
+            PlaceAtGhost();
+        }
     }
 }
 
@@ -1490,8 +1715,9 @@ void PropManager::OnKey(GLFWwindow* window, int key, int action, int mod, const 
         active_catalog_idx = (key == GLFW_KEY_RIGHT_BRACKET)
             ? (active_catalog_idx + 1) % n
             : (active_catalog_idx - 1 + n) % n;
-        ghost_scale    = catalog[active_catalog_idx].default_scale;
-        ghost_y_offset = catalog[active_catalog_idx].default_y_off;
+        ghost_scale          = catalog[active_catalog_idx].default_scale;
+        ghost_y_offset       = catalog[active_catalog_idx].default_y_off;
+        ghost_rot_offset_deg = catalog[active_catalog_idx].random_yaw ? RandomYawDeg() : 0.0f;
         SetStatus("Tipo ativo: " + catalog[active_catalog_idx].type, 2.0);
         return;
     }
@@ -1502,8 +1728,9 @@ void PropManager::OnKey(GLFWwindow* window, int key, int action, int mod, const 
         if (idx < static_cast<int>(catalog.size()))
         {
             active_catalog_idx = idx;
-            ghost_scale    = catalog[active_catalog_idx].default_scale;
-            ghost_y_offset = catalog[active_catalog_idx].default_y_off;
+            ghost_scale          = catalog[active_catalog_idx].default_scale;
+            ghost_y_offset       = catalog[active_catalog_idx].default_y_off;
+            ghost_rot_offset_deg = catalog[active_catalog_idx].random_yaw ? RandomYawDeg() : 0.0f;
             SetStatus("Tipo ativo: " + catalog[active_catalog_idx].type, 2.0);
         }
     }
@@ -1672,7 +1899,7 @@ void PropManager::DrawGhostPreview() const
         return;
 
     const PropCatalogEntry& cat = catalog[active_catalog_idx];
-    if (!cat.loaded)
+    if (!cat.loaded || cat.shape_names.empty())
         return;
 
     glDisable(GL_CULL_FACE);
@@ -1680,7 +1907,36 @@ void PropManager::DrawGhostPreview() const
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDepthMask(GL_FALSE);
 
-    DrawPropObject(cat, ghost_matrix, glm::vec3(0.35f, 1.15f, 0.55f), 0.55f);
+    if (fence_dragging && fence_pts.size() >= 2 && !cat.is_treeline_strip)
+    {
+        const float seg_len = std::max(0.5f, cat.footprint_w * ghost_scale);
+        std::vector<float> cum_dist(fence_pts.size(), 0.0f);
+        for (size_t i = 1; i < fence_pts.size(); ++i)
+            cum_dist[i] = cum_dist[i - 1] + glm::length(fence_pts[i] - fence_pts[i - 1]);
+        const float total_len = cum_dist.back();
+        const int n_segs = std::max(1, static_cast<int>(std::floor(total_len / seg_len + 0.35f)));
+        for (int k = 0; k < n_segs; ++k)
+        {
+            float s_mid = std::min(total_len, (static_cast<float>(k) + 0.5f) * seg_len);
+            size_t seg = 0;
+            while (seg + 1 < cum_dist.size() && cum_dist[seg + 1] < s_mid)
+                ++seg;
+            if (seg + 1 >= fence_pts.size())
+                seg = fence_pts.size() - 2;
+            float d_seg = std::max(1e-4f, cum_dist[seg + 1] - cum_dist[seg]);
+            float t = (s_mid - cum_dist[seg]) / d_seg;
+            glm::vec2 pt  = fence_pts[seg] + (fence_pts[seg + 1] - fence_pts[seg]) * t;
+            glm::vec2 dir = (fence_pts[seg + 1] - fence_pts[seg]) / d_seg;
+            float rot_deg = WrapDeg360(std::atan2(-dir.y, dir.x) * kRadToDeg);
+            float py = GetTerrainHeight(pt.x, pt.y) + ghost_y_offset;
+            glm::mat4 m = Matrix_Translate(pt.x, py, pt.y) * Matrix_Rotate_Y(rot_deg * kDegToRad) * Matrix_Scale(ghost_scale, ghost_scale, ghost_scale);
+            DrawPropObject(cat, m, glm::vec3(0.35f, 1.15f, 0.55f), 0.55f);
+        }
+    }
+    else
+    {
+        DrawPropObject(cat, ghost_matrix, glm::vec3(0.35f, 1.15f, 0.55f), 0.55f);
+    }
 
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);

@@ -1,0 +1,16 @@
+newmtl beech_sum_m0_0
+Kd 0.468 0.442 0.383
+Ka 0.200 0.200 0.200
+Ks 0.050 0.050 0.050
+Ns 16.0
+d 1.0
+map_Kd textures/bark_beech_baseColor.png
+
+newmtl beech_sum_m1_0
+Kd 0.119 0.237 0.060
+Ka 0.200 0.200 0.200
+Ks 0.050 0.050 0.050
+Ns 16.0
+d 1.0
+map_Kd textures/leaves_ovate_baseColor.png
+

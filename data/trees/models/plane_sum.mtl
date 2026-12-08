@@ -1,0 +1,16 @@
+newmtl plane_sum_m0_0
+Kd 0.820 0.789 0.735
+Ka 0.200 0.200 0.200
+Ks 0.050 0.050 0.050
+Ns 16.0
+d 1.0
+map_Kd textures/bark_plane_baseColor.png
+
+newmtl plane_sum_m1_0
+Kd 0.209 0.368 0.081
+Ka 0.200 0.200 0.200
+Ks 0.050 0.050 0.050
+Ns 16.0
+d 1.0
+map_Kd textures/leaves_palmate_baseColor.png
+

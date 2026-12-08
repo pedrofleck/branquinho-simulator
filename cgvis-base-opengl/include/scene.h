@@ -96,6 +96,7 @@ extern glm::vec3 g_BusOriginShift;
 const GLuint kMaterialTextureUnit       = 15;
 const GLuint kTerrainNormalsTextureUnit = 16;
 const GLuint kTerrainArmTextureUnit     = 17;
+const GLuint kTreelineTextureUnit       = 18;
 
 // Pilha de matrizes de modelagem
 extern std::stack<glm::mat4> g_MatrixStack;
@@ -286,12 +287,25 @@ int  FindNearestTree(float world_x, float world_z, float max_radius);
 bool GetTreeEditData(int index, TreeEditData& out_data);
 bool UpdateTreeInstance(int index, float world_x, float world_z, float scale, float yaw_rad);
 bool DeleteTreeInstance(int index);
+int  EraseTreesInRadius(float world_x, float world_z, float radius, std::vector<TreeEditData>* out_erased = nullptr);
 int  InsertTreeInstance(int index_hint, float world_x, float world_z, float scale, float yaw_rad);
 void SetSelectedTreeIndex(int index);
 int  GetSelectedTreeIndex();
 bool SaveTreesToFile(const char* filename = "../../../data/terrain/trees.txt");
 bool ReloadTreesFromFile(const char* filename = "../../../data/terrain/trees.txt");
 void DrawRoadCurbs();
+
+// Paredes de mata fechada (treelines) editáveis para cobertura de fundo
+struct TreelineRibbon
+{
+    float                  height = 22.0f;
+    std::vector<glm::vec2> points;
+};
+void LoadTreelines(const char* filepath = "../../../data/terrain/treelines.txt");
+void RebuildTreelinesGPU();
+void DrawTreelines();
+std::vector<TreelineRibbon>& GetTreelines();
+bool SaveTreelines(const char* filepath = "../../../data/terrain/treelines.txt");
 
 // Atualização e reconstrução em tempo real do terreno / splatmaps (Editor de Terreno F5)
 bool GetTerrainDimensions(int& out_w, int& out_h, float& out_grid_spacing, float& out_min_alt, float& out_delta_h);

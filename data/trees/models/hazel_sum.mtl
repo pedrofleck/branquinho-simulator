@@ -1,0 +1,16 @@
+newmtl hazel_sum_m0_0
+Kd 0.293 0.208 0.142
+Ka 0.200 0.200 0.200
+Ks 0.050 0.050 0.050
+Ns 16.0
+d 1.0
+map_Kd textures/bark_smooth_baseColor.png
+
+newmtl hazel_sum_m1_0
+Kd 0.140 0.263 0.068
+Ka 0.200 0.200 0.200
+Ks 0.050 0.050 0.050
+Ns 16.0
+d 1.0
+map_Kd textures/leaves_ovate_baseColor.png
+

@@ -90,6 +90,8 @@ uniform vec4 camera_position; // Posição da câmera no mundo (evita inverse(vi
 #define HEADLIGHT_LENS_WITH_REAR 18
 #define BUS_SIGN_LIGHT           19
 #define MIRROR                   20
+#define TREELINE                 21
+#define TREE_FOLIAGE             22
 uniform int object_id;
 
 uniform vec4 bbox_min;  // Menor coordenada XYZ da caixa delimitadora do objeto
@@ -109,6 +111,7 @@ uniform sampler2D      TreeBarkTex;        // Unit 7: Textura placeholder de cas
 uniform sampler2D      TreeFoliageTex;     // Unit 8: Textura placeholder de folhagem de árvore
 uniform sampler2DArray TerrainNormals;     // Unit 16: Normal Maps OpenGL lineares (mat_0..mat_7_nor)
 uniform sampler2DArray TerrainARM;         // Unit 17: ARM lineares (R=AO, G=Roughness, B=Metallic)
+uniform sampler2D      TreelineTex;        // Unit 18: Textura panorâmica RGBA da parede de mata fechada
 uniform sampler2D      MaterialDiffuseTex; // Unit 15: textura difusa do material do .obj sendo desenhado (sRGB + alfa)
 uniform int            use_material_texture; // 1 quando o material atual tem textura ligada em MaterialDiffuseTex
 
@@ -494,6 +497,24 @@ void main()
                 w_building  *= inv_w;
             }
 
+            // Corte nitido da calcada sem transicao borrada para grama
+            float sw_non_road = 1.0 - w_asph_main;
+            if (w_asph_main < 0.45 && w_sidewalk > 0.01 && sw_non_road > 0.01)
+            {
+                float sw_frac = w_sidewalk / sw_non_road;
+                if (sw_frac >= 0.48)
+                {
+                    w_sidewalk = sw_non_road;
+                    w_asph_sec = 0.0; w_grass = 0.0; w_forest = 0.0;
+                    w_dirt     = 0.0; w_water = 0.0; w_building = 0.0;
+                }
+                else
+                {
+                    w_grass   += w_sidewalk;
+                    w_sidewalk = 0.0;
+                }
+            }
+
             // Amostragem métrica condicional das 8 texturas no Texture2DArray
             // Apenas 1 par de derivadas (dx_m, dy_m) para evitar register spilling na GPU
             vec2 world_m = vec2(U, V) * TERRAIN_WORLD_METERS;
@@ -527,10 +548,26 @@ void main()
             {
                 vec3 c_sidewalk_base = textureGrad(TerrainMaterials, vec3(world_m * inv_sw, 2.0), dx_m * inv_sw, dy_m * inv_sw).rgb;
                 vec3 c_sidewalk      = c_sidewalk_base;
+
+                // Alinha o padrao de textura da calcada (basalto/juntas) a direcao do asfalto
+                const float sw_eps = 2.0 / 2048.0;
+                float a_px = texture(TerrainSplat0, vec2(U + sw_eps, V)).r;
+                float a_mx = texture(TerrainSplat0, vec2(U - sw_eps, V)).r;
+                float a_pz = texture(TerrainSplat0, vec2(U, V + sw_eps)).r;
+                float a_mz = texture(TerrainSplat0, vec2(U, V - sw_eps)).r;
+                vec2 g_asph = vec2((a_px - a_mx) / 1930.0, (a_pz - a_mz) / 1703.0);
+                vec2 sw_m = world_m;
+                if (dot(g_asph, g_asph) > 1e-10)
+                {
+                    vec2 dir_perp = normalize(g_asph);
+                    vec2 dir_tang = vec2(-dir_perp.y, dir_perp.x);
+                    sw_m = vec2(dot(world_m, dir_tang), dot(world_m, dir_perp));
+                }
+
                 if (sidewalk_style == 1)
                 {
-                    // Pedra de Basalto (lajotas irregulares cinza-azuladas com rejunte escuro)
-                    vec2 tile_uv = world_m / vec2(0.42, 0.56);
+                    // Pedra de Basalto (lajotas irregulares cinza-azuladas alinhadas ao asfalto)
+                    vec2 tile_uv = sw_m / vec2(0.42, 0.56);
                     float row = floor(tile_uv.y);
                     tile_uv.x += mod(row, 2.0) * 0.5;
                     vec2 cell = floor(tile_uv);
@@ -547,8 +584,8 @@ void main()
                 }
                 else
                 {
-                    // Concreto com juntas sutis de 1.0 m
-                    vec2 jc  = abs(fract(world_m) - 0.5);
+                    // Concreto com juntas sutis de 1.0 m alinhadas ao asfalto
+                    vec2 jc  = abs(fract(sw_m) - 0.5);
                     sw_joint = smoothstep(0.47, 0.50, max(jc.x, jc.y));
                     c_sidewalk = mix(c_sidewalk_base, c_sidewalk_base * 0.78, sw_joint * 0.55);
                 }
@@ -865,8 +902,61 @@ void main()
         if (use_material_texture == 1)
         {
             vec4 tex = texture(MaterialDiffuseTex, texcoords);
+            if (tex.a < 0.5)
+                discard;
             Kd0 *= tex.rgb;
         }
+    }
+    else if ( object_id == TREELINE )
+    {
+        if (!gl_FrontFacing)
+            n = -n;
+
+        vec4 tex = texture(TreelineTex, texcoords);
+        if (tex.a < 0.5)
+            discard;
+
+        vec2 terrain_uv = vec2(p.x / 1930.0 + 0.5, p.z / 1703.0 + 0.5);
+        vec3 local_sat  = texture(TerrainMacroAlbedo, clamp(terrain_uv, 0.0, 1.0)).rgb;
+        float height_ao = mix(0.55, 1.05, clamp(texcoords.y, 0.0, 1.0));
+
+        Kd0            = mix(tex.rgb, local_sat * 0.95, 0.18) * height_ao;
+        metallic       = 0.0;
+        roughness      = 0.94;
+        specular_scale = 0.22;
+        emissive       = Kd0 * sun_color * (0.14 * pow(max(dot(v.xyz, -l.xyz), 0.0), 3.0) * clamp(texcoords.y, 0.0, 1.0));
+    }
+    else if ( object_id == TREE_FOLIAGE )
+    {
+        if (!gl_FrontFacing)
+            n = -n;
+
+        Kd0             = material_Kd;
+        metallic        = 0.0;
+        roughness       = 0.90;
+        clearcoat       = 0.0;
+        clearcoat_gloss = 0.5;
+        specular_scale  = 0.22;
+
+        if (use_material_texture == 1)
+        {
+            vec4 tex = texture(MaterialDiffuseTex, texcoords);
+            if (tex.a < 0.5)
+                discard;
+            Kd0 *= tex.rgb;
+        }
+
+        // Normal hemisferica suave + AO vertical volumetrico (base/interior sombreado, topo iluminado)
+        n.xyz = normalize(mix(n.xyz, vec3(0.0, 1.0, 0.0), 0.58));
+        float h_norm = clamp((position_model.y - bbox_min.y) / max(bbox_max.y - bbox_min.y, 0.1), 0.0, 1.0);
+        surface_ao = mix(0.45, 1.08, smoothstep(0.0, 0.85, h_norm));
+
+        vec2 terrain_uv = vec2(p.x / 1930.0 + 0.5, p.z / 1703.0 + 0.5);
+        vec3 local_sat  = texture(TerrainMacroAlbedo, clamp(terrain_uv, 0.0, 1.0)).rgb;
+        Kd0 = mix(Kd0, Kd0 * clamp(local_sat * 1.4, 0.7, 1.3), 0.18);
+
+        // Translucidez solar sutil nas folhas
+        emissive = Kd0 * sun_color * (0.28 * h_norm * pow(max(dot(v.xyz, -l.xyz), 0.0), 3.0));
     }
 
     // ========================================================================

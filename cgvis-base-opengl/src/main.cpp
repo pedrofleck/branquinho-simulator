@@ -416,6 +416,8 @@ int main(int argc, char* argv[])
             glm::vec3(tree_cull_source.x, tree_cull_source.y, tree_cull_source.z),
             reduced_detail ? ((tree_r <= 0.0f) ? 120.0f : std::min(tree_r, 120.0f)) : tree_r
         );
+        if (!g_SatelliteTerrainMode)
+            DrawTreelines();
 
         // Renderiza os postes de iluminação e suas lâmpadas superiores (com culling de distância no modo normal)
         g_Lighting.DrawLightPoles(active_focus_pos, reduced_detail ? 220.0f : (is_free_cam ? 0.0f : pole_r));

@@ -42,12 +42,14 @@ enum UIActionID
     UI_SET_TOOL = 1,
     UI_ROAD_W_STEP,
     UI_ROAD_W_PRESET,
+    UI_ROAD_DUAL_AVENUE,
     UI_TOGGLE_AUTO_LEVEL,
     UI_WIDEN_STEP,
     UI_WIDEN_MODE,
     UI_SW_W_STEP,
     UI_SW_W_PRESET,
     UI_SW_STYLE,
+    UI_SW_PED_DENSITY,
     UI_SW_MODE,
     UI_SW_APPLY_ALL,
     UI_SW_REMOVE_ALL,
@@ -55,6 +57,9 @@ enum UIActionID
     UI_SCULPT_STR_STEP,
     UI_RADIUS_STEP,
     UI_PAINT_MAT,
+    UI_TL_H_STEP,
+    UI_TL_H_PRESET,
+    UI_TL_MODE,
     UI_ACTION_UNDO,
     UI_ACTION_REBUILD,
     UI_ACTION_SAVE,
@@ -438,10 +443,15 @@ TerrainEditor::TerrainEditor()
     , widen_narrow_mode(false)
     , sidewalk_width(1.0f)
     , sidewalk_style(0)
+    , sidewalk_ped_density(1)
     , sidewalk_remove_mode(false)
+    , trees_dirty(false)
     , brush_radius(12.0f)
     , sculpt_strength(3.0f)
     , auto_level_road(true)
+    , dual_avenue_mode(false)
+    , treeline_height(22.0f)
+    , treeline_remove_mode(false)
     , cursor_valid(false)
     , cursor_hit(0.0f, 0.0f, 0.0f, 1.0f)
     , cursor_x(0.0), cursor_y(0.0)
@@ -761,7 +771,7 @@ TerrainUndoROI TerrainEditor::CaptureUndoROI(
 
 void TerrainEditor::PushUndo(const TerrainUndoROI& roi)
 {
-    if (!roi.has_hm && !roi.has_sp)
+    if (!roi.has_hm && !roi.has_sp && !roi.affects_props && roi.erased_trees.empty() && !roi.has_treelines)
         return;
     undo_stack.push_back(roi);
     if (static_cast<int>(undo_stack.size()) > kMaxUndoSteps)
@@ -801,10 +811,39 @@ void TerrainEditor::PopUndo()
         UpdateTerrainSplatmapRegionGPU(1, roi.sp_x0, roi.sp_y0, roi.sp_w, roi.sp_h, splat1.data(), sp_w, sp_h);
     }
 
+    if (roi.has_sidewalk_ped_zones)
+    {
+        if (!roi.sidewalk_ped_zones_prev.empty())
+            sidewalk_ped_zones = roi.sidewalk_ped_zones_prev;
+        else if (sidewalk_ped_zones.size() > roi.sidewalk_ped_zones_prev_size)
+            sidewalk_ped_zones.resize(roi.sidewalk_ped_zones_prev_size);
+    }
+
     if (roi.has_hm || roi.affects_geometry)
     {
         RebuildAll();
         SetStatus("Desfeito! Meio-fio reconstruido.", 2.5);
+    }
+    else if (roi.affects_props)
+    {
+        g_Props.UndoLastAction();
+        SetStatus("Desfeito!", 2.0);
+    }
+    else if (roi.has_treelines)
+    {
+        GetTreelines() = roi.treelines_prev;
+        RebuildTreelinesGPU();
+        SetStatus("Faixa de mata desfeita!", 2.0);
+    }
+    else if (!roi.erased_trees.empty())
+    {
+        for (size_t i = 0; i < roi.erased_trees.size(); ++i)
+        {
+            const TreeEditData& td = roi.erased_trees[i];
+            InsertTreeInstance(-1, td.position.x, td.position.z, td.scale, td.yaw_rad);
+        }
+        trees_dirty = true;
+        SetStatus("Arvores restauradas (" + std::to_string(roi.erased_trees.size()) + ")!", 2.2);
     }
     else
     {
@@ -822,7 +861,13 @@ void TerrainEditor::BeginStroke()
     stroke_pts.clear();
     stroke_pts.push_back(glm::vec2(cursor_hit.x, cursor_hit.z));
 
-    if (tool == TOOL_SCULPT)
+    if (tool == TOOL_ERASE_TREES)
+    {
+        pending_undo = TerrainUndoROI();
+        sculpt_stroke_active = true;
+        EraseTreesInRadius(cursor_hit.x, cursor_hit.z, brush_radius, &pending_undo.erased_trees);
+    }
+    else if (tool == TOOL_SCULPT)
     {
         flatten_target_y = cursor_hit.y;
         sculpt_stroke_active = true;
@@ -859,12 +904,38 @@ void TerrainEditor::ContinueStroke(double dt)
     if (!cursor_valid)
         return;
 
-    if (tool == TOOL_NEW_ROAD || tool == TOOL_ERASE_ROAD || tool == TOOL_WIDEN_ROAD || tool == TOOL_SIDEWALK)
+    if (tool == TOOL_NEW_ROAD || tool == TOOL_ERASE_ROAD || tool == TOOL_FENCE)
+    {
+        glm::vec2 p(cursor_hit.x, cursor_hit.z);
+        if (shift_held)
+        {
+            // Segurando Shift: trava em linha reta do ponto inicial ate o cursor
+            if (stroke_pts.size() < 2)
+                stroke_pts.push_back(p);
+            else
+            {
+                stroke_pts.resize(2);
+                stroke_pts[1] = p;
+            }
+        }
+        else
+        {
+            glm::vec2 last = stroke_pts.back();
+            if (std::hypot(p.x - last.x, p.y - last.y) >= 1.5f)
+                stroke_pts.push_back(p);
+        }
+    }
+    else if (tool == TOOL_WIDEN_ROAD || tool == TOOL_SIDEWALK || tool == TOOL_TREELINE)
     {
         glm::vec2 p(cursor_hit.x, cursor_hit.z);
         glm::vec2 last = stroke_pts.back();
-        if (std::hypot(p.x - last.x, p.y - last.y) >= 1.5f)
+        float min_step = (tool == TOOL_TREELINE) ? 4.0f : 1.5f;
+        if (std::hypot(p.x - last.x, p.y - last.y) >= min_step)
             stroke_pts.push_back(p);
+    }
+    else if (tool == TOOL_ERASE_TREES)
+    {
+        EraseTreesInRadius(cursor_hit.x, cursor_hit.z, brush_radius, &pending_undo.erased_trees);
     }
     else if (tool == TOOL_SCULPT)
     {
@@ -902,6 +973,82 @@ void TerrainEditor::EndStroke()
     {
         if (!stroke_pts.empty())
             ApplySidewalkStroke(shift_held || sidewalk_remove_mode);
+    }
+    else if (tool == TOOL_FENCE)
+    {
+        if (stroke_pts.size() >= 2)
+        {
+            int n = g_Props.AddFenceLine("cerca_concreto", stroke_pts, 1.0f);
+            if (n > 0)
+            {
+                TerrainUndoROI roi;
+                roi.affects_props = true;
+                PushUndo(roi);
+                dirty = true;
+                SetStatus("Cerca adicionada (" + std::to_string(n) + " segmentos)!", 2.2);
+            }
+        }
+    }
+    else if (tool == TOOL_ERASE_TREES && sculpt_stroke_active)
+    {
+        if (!pending_undo.erased_trees.empty())
+        {
+            size_t cnt = pending_undo.erased_trees.size();
+            PushUndo(pending_undo);
+            trees_dirty = true;
+            dirty = true;
+            SetStatus("Removidas " + std::to_string(cnt) + " arvores!", 2.2);
+        }
+    }
+    else if (tool == TOOL_TREELINE)
+    {
+        std::vector<TreelineRibbon>& ribbons = GetTreelines();
+        std::vector<TreelineRibbon> prev_ribbons = ribbons;
+        if (shift_held || treeline_remove_mode)
+        {
+            const float r2 = brush_radius * brush_radius;
+            size_t before = ribbons.size();
+            ribbons.erase(
+                std::remove_if(ribbons.begin(), ribbons.end(), [&](const TreelineRibbon& rib) {
+                    for (size_t i = 0; i < rib.points.size(); ++i)
+                    {
+                        for (size_t j = 0; j < stroke_pts.size(); ++j)
+                        {
+                            float dx = rib.points[i].x - stroke_pts[j].x;
+                            float dz = rib.points[i].y - stroke_pts[j].y;
+                            if (dx * dx + dz * dz <= r2)
+                                return true;
+                        }
+                    }
+                    return false;
+                }),
+                ribbons.end()
+            );
+            if (ribbons.size() != before)
+            {
+                TerrainUndoROI roi;
+                roi.has_treelines = true;
+                roi.treelines_prev = std::move(prev_ribbons);
+                PushUndo(roi);
+                RebuildTreelinesGPU();
+                dirty = true;
+                SetStatus("Faixas de mata removidas!", 2.0);
+            }
+        }
+        else if (stroke_pts.size() >= 2)
+        {
+            TerrainUndoROI roi;
+            roi.has_treelines = true;
+            roi.treelines_prev = std::move(prev_ribbons);
+            PushUndo(roi);
+            TreelineRibbon rib;
+            rib.height = treeline_height;
+            rib.points = stroke_pts;
+            ribbons.push_back(std::move(rib));
+            RebuildTreelinesGPU();
+            dirty = true;
+            SetStatus("Faixa de mata fundo adicionada!", 2.0);
+        }
     }
     else if (tool == TOOL_SCULPT && sculpt_stroke_active)
     {
@@ -945,10 +1092,57 @@ void TerrainEditor::ApplyNewOrEraseRoadStroke(bool erase_mode)
         max_z = std::max(max_z, smooth_pts[i].y);
     }
 
-    const float half_w = road_width * 0.5f;
+    const bool is_dual = (!erase_mode && dual_avenue_mode);
+    const float lane_half_w   = 6.0f;  // 2 x 12 m
+    const float median_half_w = 0.65f; // 1.30 m entre bordas -> garante meio-fio separado (>1m grid) com visual ~0.5m
+    const float center_offset = lane_half_w + median_half_w;
+    const float half_w = is_dual ? (center_offset + lane_half_w) : (road_width * 0.5f);
     const float margin = half_w + 14.0f;
     min_x -= margin; max_x += margin;
     min_z -= margin; max_z += margin;
+
+    std::vector<glm::vec2> left_pts, right_pts;
+    if (is_dual)
+    {
+        const size_t Np = smooth_pts.size();
+        left_pts.resize(Np);
+        right_pts.resize(Np);
+        for (size_t i = 0; i < Np; ++i)
+        {
+            glm::vec2 t(0.0f, 0.0f);
+            if (i > 0)
+            {
+                glm::vec2 d = smooth_pts[i] - smooth_pts[i - 1];
+                float l = std::hypot(d.x, d.y);
+                if (l > 1e-4f) t += d / l;
+            }
+            if (i + 1 < Np)
+            {
+                glm::vec2 d = smooth_pts[i + 1] - smooth_pts[i];
+                float l = std::hypot(d.x, d.y);
+                if (l > 1e-4f) t += d / l;
+            }
+            float tl = std::hypot(t.x, t.y);
+            if (tl > 1e-4f) t /= tl;
+            else t = glm::vec2(1.0f, 0.0f);
+            glm::vec2 n(-t.y, t.x);
+
+            float mscale = 1.0f;
+            if (i > 0 && i + 1 < Np)
+            {
+                glm::vec2 d1 = smooth_pts[i] - smooth_pts[i - 1];
+                float l1 = std::hypot(d1.x, d1.y);
+                if (l1 > 1e-4f)
+                {
+                    glm::vec2 n1(-d1.y / l1, d1.x / l1);
+                    float c = n.x * n1.x + n.y * n1.y;
+                    mscale = std::min(1.35f, 1.0f / std::max(0.55f, c));
+                }
+            }
+            left_pts[i]  = smooth_pts[i] + n * (center_offset * mscale);
+            right_pts[i] = smooth_pts[i] - n * (center_offset * mscale);
+        }
+    }
 
     const float world_w = static_cast<float>(hm_w) * grid_spacing;
     const float world_h = static_cast<float>(hm_h) * grid_spacing;
@@ -1002,18 +1196,53 @@ void TerrainEditor::ApplyNewOrEraseRoadStroke(bool erase_mode)
             if (splat0[sp_idx] > 0 && splat0[sp_idx] < 255)
                 sdf_old = (kAsphaltIso - static_cast<float>(splat0[sp_idx]) / 255.0f) * kSdfRampWidth;
 
-            float d_poly = PointToPolylineDist(glm::vec2(wx, wz), smooth_pts);
-            float sdf_strip = d_poly - half_w;
+            float sdf_strip = 0.0f;
+            bool in_median_interior = false;
+            if (is_dual)
+            {
+                glm::vec2 p(wx, wz);
+                float sdf_l = PointToPolylineDist(p, left_pts) - lane_half_w;
+                float sdf_r = PointToPolylineDist(p, right_pts) - lane_half_w;
+                sdf_strip = std::min(sdf_l, sdf_r);
+                float d_center = PointToPolylineDist(p, smooth_pts);
+                float d_start  = std::hypot(wx - smooth_pts.front().x, wz - smooth_pts.front().y);
+                float d_end    = std::hypot(wx - smooth_pts.back().x,  wz - smooth_pts.back().y);
+                in_median_interior = (d_center < median_half_w + 0.85f) && (d_start > 1.2f) && (d_end > 1.2f);
+            }
+            else
+            {
+                float d_poly = PointToPolylineDist(glm::vec2(wx, wz), smooth_pts);
+                sdf_strip = d_poly - half_w;
+            }
 
             float sdf_merged = erase_mode
                 ? std::max(sdf_old, -sdf_strip)
-                : SminPoly(sdf_old, sdf_strip, 3.0f);
+                : SminPoly(sdf_old, sdf_strip, is_dual ? 2.2f : 3.0f);
+
+            if (in_median_interior)
+            {
+                float d_center = PointToPolylineDist(glm::vec2(wx, wz), smooth_pts);
+                float sdf_median_carve = median_half_w - d_center;
+                if (sdf_median_carve > 0.0f)
+                    sdf_merged = std::max(sdf_merged, sdf_median_carve);
+            }
 
             float new_r_f = std::max(0.0f, std::min(1.0f, kAsphaltIso - sdf_merged / kSdfRampWidth));
             unsigned char old_r = splat0[sp_idx];
             unsigned char new_r = static_cast<unsigned char>(std::round(new_r_f * 255.0f));
 
-            if (!erase_mode && sdf_strip <= kSdfRampWidth)
+            if (in_median_interior && sdf_merged > 0.0f)
+            {
+                if (new_r < old_r)
+                {
+                    int freed = static_cast<int>(old_r) - static_cast<int>(new_r);
+                    splat0[sp_idx + 0] = new_r;
+                    splat0[sp_idx + 1] = 0;
+                    splat0[sp_idx + 2] = 0;
+                    splat0[sp_idx + 3] = static_cast<unsigned char>(std::min(255, static_cast<int>(splat0[sp_idx + 3]) + freed));
+                }
+            }
+            else if (!erase_mode && sdf_strip <= kSdfRampWidth)
             {
                 if (new_r >= 115)
                 {
@@ -1109,7 +1338,8 @@ void TerrainEditor::ApplyNewOrEraseRoadStroke(bool erase_mode)
     UpdateTerrainSplatmapRegionGPU(1, sx0, sy0, roi_w, roi_h, splat1.data(), sp_w, sp_h);
     RebuildAll();
     dirty = true;
-    SetStatus(erase_mode ? "Rua removida e meio-fio reconstruido!" : "Rua criada e meio-fio reconstruido!", 2.5);
+    SetStatus(erase_mode ? "Rua removida e meio-fio reconstruido!"
+                         : (is_dual ? "Av. Dupla 2x12m + canteiro criada!" : "Rua criada e meio-fio reconstruido!"), 2.5);
 }
 
 void TerrainEditor::ApplyWidenRoadStroke(bool narrow_mode)
@@ -1234,10 +1464,16 @@ void TerrainEditor::ApplySidewalkAllRoads(bool remove_mode)
     if (!data_loaded)
         return;
 
-    PushUndo(CaptureUndoROI(0, 0, -1, -1, 0, 0, sp_w - 1, sp_h - 1, false));
+    TerrainUndoROI sw_undo = CaptureUndoROI(0, 0, -1, -1, 0, 0, sp_w - 1, sp_h - 1, false);
+    sw_undo.has_sidewalk_ped_zones = true;
+    sw_undo.sidewalk_ped_zones_prev_size = sidewalk_ped_zones.size();
+    if (remove_mode)
+        sw_undo.sidewalk_ped_zones_prev = sidewalk_ped_zones;
+    PushUndo(sw_undo);
 
     if (remove_mode)
     {
+        sidewalk_ped_zones.clear();
         const size_t N = static_cast<size_t>(sp_w) * static_cast<size_t>(sp_h);
         for (size_t i = 0; i < N; ++i)
         {
@@ -1258,6 +1494,8 @@ void TerrainEditor::ApplySidewalkAllRoads(bool remove_mode)
     const float world_h = static_cast<float>(hm_h) * grid_spacing;
     const float sp_sx = world_w / static_cast<float>(sp_w - 1);
     const float sp_sy = world_h / static_cast<float>(sp_h - 1);
+    const float kSwRamp = 1.6f;
+    const float half_ramp = 0.5f * kSwRamp;
 
     const size_t N = static_cast<size_t>(sp_w) * static_cast<size_t>(sp_h);
     std::vector<unsigned char> asph_in(N);
@@ -1276,27 +1514,44 @@ void TerrainEditor::ApplySidewalkAllRoads(bool remove_mode)
             splat0[idx + 3] = static_cast<unsigned char>(std::min(255, static_cast<int>(splat0[idx + 3]) + static_cast<int>(splat0[idx + 2])));
             splat0[idx + 2] = 0;
         }
-        if (asph_in[i])
+        if (splat0[idx + 0] >= 250)
             continue;
         if (splat1[idx + 2] >= 80 || splat0[idx + 1] >= 80 || splat1[idx + 3] >= 80)
             continue;
 
-        float d = dist_out[i];
-        if (d > 0.0f && d <= sidewalk_width + 0.15f)
+        float d_edge = 0.0f;
+        if (splat0[idx + 0] > 0 && splat0[idx + 0] < 255)
+            d_edge = (kAsphaltIso - static_cast<float>(splat0[idx + 0]) / 255.0f) * kSdfRampWidth;
+        else if (asph_in[i])
+            d_edge = -10.0f;
+        else
+            d_edge = std::max(0.0f, dist_out[i] - 0.5f * std::min(sp_sx, sp_sy));
+
+        if (d_edge >= -1.2f && d_edge <= sidewalk_width + half_ramp)
         {
-            float w_sw = 1.0f - Smoothstep(std::max(0.0f, sidewalk_width - 0.15f), sidewalk_width + 0.15f, d);
+            float w_sw = 1.0f - std::max(0.0f, std::min(1.0f, (d_edge - (sidewalk_width - half_ramp)) / kSwRamp));
             int max_avail = 255 - static_cast<int>(splat0[idx + 0]);
             int target_b  = static_cast<int>(std::round(w_sw * static_cast<float>(max_avail)));
             if (target_b > static_cast<int>(splat0[idx + 2]))
             {
                 float rest_old = static_cast<float>(max_avail - static_cast<int>(splat0[idx + 2]));
                 float rest_new = static_cast<float>(max_avail - target_b);
-                float scale_rest = (rest_old > 1.0f) ? (rest_new / rest_old) : 0.0f;
-                splat0[idx + 1] = static_cast<unsigned char>(std::round(splat0[idx + 1] * scale_rest));
                 splat0[idx + 2] = static_cast<unsigned char>(target_b);
-                splat0[idx + 3] = static_cast<unsigned char>(std::round(splat0[idx + 3] * scale_rest));
-                for (int c = 0; c < 4; ++c)
-                    splat1[idx + c] = static_cast<unsigned char>(std::round(splat1[idx + c] * scale_rest));
+                if (rest_old > 1.0f)
+                {
+                    float scale_rest = rest_new / rest_old;
+                    splat0[idx + 1] = static_cast<unsigned char>(std::round(splat0[idx + 1] * scale_rest));
+                    splat0[idx + 3] = static_cast<unsigned char>(std::round(splat0[idx + 3] * scale_rest));
+                    for (int c = 0; c < 4; ++c)
+                        splat1[idx + c] = static_cast<unsigned char>(std::round(splat1[idx + c] * scale_rest));
+                }
+                else
+                {
+                    splat0[idx + 1] = 0;
+                    splat0[idx + 3] = static_cast<unsigned char>(std::max(0, static_cast<int>(std::round(rest_new))));
+                    for (int c = 0; c < 4; ++c)
+                        splat1[idx + c] = 0;
+                }
             }
         }
     }
@@ -1325,8 +1580,8 @@ void TerrainEditor::ApplySidewalkStroke(bool remove_mode)
         max_z = std::max(max_z, smooth_pts[i].y);
     }
 
-    const float influence_r = std::max(brush_radius, sidewalk_width + 6.0f);
-    const float margin = influence_r + sidewalk_width + 6.0f;
+    const float influence_r = std::max(sidewalk_width + 3.5f, 5.5f);
+    const float margin = influence_r + sidewalk_width + 5.0f;
     min_x -= margin; max_x += margin;
     min_z -= margin; max_z += margin;
 
@@ -1340,12 +1595,17 @@ void TerrainEditor::ApplySidewalkStroke(bool remove_mode)
     int sy0 = std::max(0, static_cast<int>(std::floor((min_z + half_wh) / world_h * (sp_h - 1))));
     int sy1 = std::min(sp_h - 1, static_cast<int>(std::ceil((max_z + half_wh) / world_h * (sp_h - 1))));
 
-    PushUndo(CaptureUndoROI(0, 0, -1, -1, sx0, sy0, sx1, sy1, false));
+    TerrainUndoROI sw_undo = CaptureUndoROI(0, 0, -1, -1, sx0, sy0, sx1, sy1, false);
+    sw_undo.has_sidewalk_ped_zones = true;
+    sw_undo.sidewalk_ped_zones_prev_size = sidewalk_ped_zones.size();
+    PushUndo(sw_undo);
 
     const int roi_w = sx1 - sx0 + 1;
     const int roi_h = sy1 - sy0 + 1;
     const float sp_sx = world_w / static_cast<float>(sp_w - 1);
     const float sp_sy = world_h / static_cast<float>(sp_h - 1);
+    const float kSwRamp = 1.6f;
+    const float half_ramp = 0.5f * kSwRamp;
 
     std::vector<unsigned char> asph_in(static_cast<size_t>(roi_w) * static_cast<size_t>(roi_h));
     for (int y = 0; y < roi_h; ++y)
@@ -1366,9 +1626,9 @@ void TerrainEditor::ApplySidewalkStroke(bool remove_mode)
         {
             float wx = static_cast<float>(sx0 + x) * sp_sx - half_ww;
             float d_stroke = PointToPolylineDist(glm::vec2(wx, wz), smooth_pts);
-            if (d_stroke >= influence_r + 3.0f)
+            if (d_stroke >= influence_r + 0.8f)
                 continue;
-            float w_stroke = 1.0f - Smoothstep(influence_r - 2.0f, influence_r + 3.0f, d_stroke);
+            float w_stroke = (d_stroke <= influence_r) ? 1.0f : (1.0f - Smoothstep(influence_r, influence_r + 0.8f, d_stroke));
             if (w_stroke <= 1e-4f)
                 continue;
 
@@ -1386,27 +1646,45 @@ void TerrainEditor::ApplySidewalkStroke(bool remove_mode)
                 continue;
             }
 
-            if (asph_in[r_idx])
+            if (splat0[sp_idx + 0] >= 250)
                 continue;
             if (splat1[sp_idx + 2] >= 80 || splat0[sp_idx + 1] >= 80 || splat1[sp_idx + 3] >= 80)
                 continue;
 
-            float d = dist_out[r_idx];
-            if (d > 0.0f && d <= sidewalk_width + 0.15f)
+            float d_edge = 0.0f;
+            if (splat0[sp_idx + 0] > 0 && splat0[sp_idx + 0] < 255)
+                d_edge = (kAsphaltIso - static_cast<float>(splat0[sp_idx + 0]) / 255.0f) * kSdfRampWidth;
+            else if (asph_in[r_idx])
+                d_edge = -10.0f;
+            else
+                d_edge = std::max(0.0f, dist_out[r_idx] - 0.5f * std::min(sp_sx, sp_sy));
+
+            if (d_edge >= -1.2f && d_edge <= sidewalk_width + half_ramp)
             {
-                float w_sw = (1.0f - Smoothstep(std::max(0.0f, sidewalk_width - 0.15f), sidewalk_width + 0.15f, d)) * w_stroke;
+                float w_edge = 1.0f - std::max(0.0f, std::min(1.0f, (d_edge - (sidewalk_width - half_ramp)) / kSwRamp));
+                float w_sw = w_stroke * w_edge;
                 int max_avail = 255 - static_cast<int>(splat0[sp_idx + 0]);
                 int target_b  = static_cast<int>(std::round(w_sw * static_cast<float>(max_avail)));
                 if (target_b > static_cast<int>(splat0[sp_idx + 2]))
                 {
                     float rest_old = static_cast<float>(max_avail - static_cast<int>(splat0[sp_idx + 2]));
                     float rest_new = static_cast<float>(max_avail - target_b);
-                    float scale_rest = (rest_old > 1.0f) ? (rest_new / rest_old) : 0.0f;
-                    splat0[sp_idx + 1] = static_cast<unsigned char>(std::round(splat0[sp_idx + 1] * scale_rest));
                     splat0[sp_idx + 2] = static_cast<unsigned char>(target_b);
-                    splat0[sp_idx + 3] = static_cast<unsigned char>(std::round(splat0[sp_idx + 3] * scale_rest));
-                    for (int c = 0; c < 4; ++c)
-                        splat1[sp_idx + c] = static_cast<unsigned char>(std::round(splat1[sp_idx + c] * scale_rest));
+                    if (rest_old > 1.0f)
+                    {
+                        float scale_rest = rest_new / rest_old;
+                        splat0[sp_idx + 1] = static_cast<unsigned char>(std::round(splat0[sp_idx + 1] * scale_rest));
+                        splat0[sp_idx + 3] = static_cast<unsigned char>(std::round(splat0[sp_idx + 3] * scale_rest));
+                        for (int c = 0; c < 4; ++c)
+                            splat1[sp_idx + c] = static_cast<unsigned char>(std::round(splat1[sp_idx + c] * scale_rest));
+                    }
+                    else
+                    {
+                        splat0[sp_idx + 1] = 0;
+                        splat0[sp_idx + 3] = static_cast<unsigned char>(std::max(0, static_cast<int>(std::round(rest_new))));
+                        for (int c = 0; c < 4; ++c)
+                            splat1[sp_idx + c] = 0;
+                    }
                 }
             }
         }
@@ -1414,8 +1692,16 @@ void TerrainEditor::ApplySidewalkStroke(bool remove_mode)
 
     UpdateTerrainSplatmapRegionGPU(0, sx0, sy0, roi_w, roi_h, splat0.data(), sp_w, sp_h);
     UpdateTerrainSplatmapRegionGPU(1, sx0, sy0, roi_w, roi_h, splat1.data(), sp_w, sp_h);
+    if (!remove_mode && !smooth_pts.empty())
+    {
+        SidewalkPedZone zone;
+        zone.density = sidewalk_ped_density;
+        zone.width   = sidewalk_width;
+        zone.points  = smooth_pts;
+        sidewalk_ped_zones.push_back(std::move(zone));
+    }
     dirty = true;
-    SetStatus(remove_mode ? "Calcada removida no trecho!" : "Calcada aplicada no trecho!", 2.2);
+    SetStatus(remove_mode ? "Calcada removida na borda!" : "Calcada aplicada na borda!", 2.2);
 }
 
 void TerrainEditor::ApplySculptBrush(float cx, float cz, float dt, bool invert)
@@ -1573,7 +1859,28 @@ bool TerrainEditor::SaveAll()
     {
         cfg << "style " << sidewalk_style << "\n";
         cfg << "width " << sidewalk_width << "\n";
+        cfg << "ped_density " << sidewalk_ped_density << "\n";
     }
+    {
+        std::ofstream ped_f("../../../data/terrain/sidewalk_pedestrians.txt");
+        if (ped_f.is_open())
+        {
+            ped_f << "# Zonas de densidade de pedestres em calcadas (0=Pouco, 1=Medio, 2=Muito)\n";
+            for (size_t z = 0; z < sidewalk_ped_zones.size(); ++z)
+            {
+                const SidewalkPedZone& pz = sidewalk_ped_zones[z];
+                ped_f << "SIDEWALK_ZONE " << pz.density << " " << pz.width << "\n";
+                for (size_t k = 0; k < pz.points.size(); ++k)
+                    ped_f << "  " << pz.points[k].x << " " << pz.points[k].y << "\n";
+            }
+        }
+    }
+    if (trees_dirty)
+    {
+        SaveTreesToFile();
+        trees_dirty = false;
+    }
+    SaveTreelines();
 
     if (ok_hm && ok_sp0 && ok_sp1)
     {
@@ -1605,13 +1912,23 @@ void TerrainEditor::DrawOverlay(const glm::mat4& view, const glm::mat4& projecti
 
     if (cursor_valid)
     {
-        float rad = (tool == TOOL_NEW_ROAD || tool == TOOL_ERASE_ROAD) ? (road_width * 0.5f) : brush_radius;
+        float rad = brush_radius;
+        if (tool == TOOL_NEW_ROAD && dual_avenue_mode)
+            rad = 12.65f;
+        else if (tool == TOOL_NEW_ROAD || tool == TOOL_ERASE_ROAD)
+            rad = road_width * 0.5f;
+        else if (tool == TOOL_SIDEWALK)
+            rad = sidewalk_width + 1.5f;
+        else if (tool == TOOL_FENCE)
+            rad = 1.5f;
+
         float cr = 0.2f, cg = 0.95f, cb = 0.35f;
-        if (tool == TOOL_ERASE_ROAD)       { cr = 0.95f; cg = 0.25f; cb = 0.25f; }
+        if (tool == TOOL_ERASE_ROAD || tool == TOOL_ERASE_TREES) { cr = 0.95f; cg = 0.25f; cb = 0.25f; }
         else if (tool == TOOL_WIDEN_ROAD)  { cr = 0.25f; cg = 0.75f; cb = 1.0f; }
         else if (tool == TOOL_SIDEWALK)    { cr = 0.0f;  cg = 0.85f; cb = 0.95f; }
         else if (tool == TOOL_SCULPT)      { cr = 1.0f;  cg = 0.8f;  cb = 0.2f; }
         else if (tool == TOOL_PAINT)       { cr = 0.9f;  cg = 0.45f; cb = 1.0f; }
+        else if (tool == TOOL_FENCE)       { cr = 0.95f; cg = 0.85f; cb = 0.35f; }
 
         const int segs = 36;
         for (int i = 0; i < segs; ++i)
@@ -1623,13 +1940,25 @@ void TerrainEditor::DrawOverlay(const glm::mat4& view, const glm::mat4& projecti
                 cursor_hit.x + rad * std::cos(a1), cursor_hit.z + rad * std::sin(a1),
                 cr, cg, cb, 0.95f
             );
+            if (tool == TOOL_NEW_ROAD && dual_avenue_mode)
+            {
+                push_seg(
+                    cursor_hit.x + 0.65f * std::cos(a0), cursor_hit.z + 0.65f * std::sin(a0),
+                    cursor_hit.x + 0.65f * std::cos(a1), cursor_hit.z + 0.65f * std::sin(a1),
+                    0.3f, 1.0f, 0.4f, 0.9f
+                );
+            }
         }
     }
 
     if (right_dragging && stroke_pts.size() >= 2 &&
-        (tool == TOOL_NEW_ROAD || tool == TOOL_WIDEN_ROAD || tool == TOOL_ERASE_ROAD || tool == TOOL_SIDEWALK))
+        (tool == TOOL_NEW_ROAD || tool == TOOL_WIDEN_ROAD || tool == TOOL_ERASE_ROAD || tool == TOOL_SIDEWALK || tool == TOOL_FENCE || tool == TOOL_TREELINE))
     {
-        float half_w = (tool == TOOL_WIDEN_ROAD || tool == TOOL_SIDEWALK) ? brush_radius : (road_width * 0.5f);
+        float half_w = (tool == TOOL_WIDEN_ROAD) ? brush_radius
+                     : (tool == TOOL_SIDEWALK)   ? (sidewalk_width + 1.0f)
+                     : (tool == TOOL_FENCE || tool == TOOL_TREELINE) ? 0.5f
+                     : (tool == TOOL_NEW_ROAD && dual_avenue_mode) ? 12.65f
+                     : (road_width * 0.5f);
         float sr = (tool == TOOL_ERASE_ROAD) ? 1.0f : (tool == TOOL_SIDEWALK ? 0.0f : (tool == TOOL_WIDEN_ROAD ? 0.3f : 0.2f));
         float sg = (tool == TOOL_ERASE_ROAD) ? 0.3f : (tool == TOOL_SIDEWALK ? 0.9f : (tool == TOOL_WIDEN_ROAD ? 0.85f : 1.0f));
         float sb = (tool == TOOL_ERASE_ROAD) ? 0.2f : 1.0f;
@@ -1645,6 +1974,13 @@ void TerrainEditor::DrawOverlay(const glm::mat4& view, const glm::mat4& projecti
                      stroke_pts[i + 1].x + n.x * half_w, stroke_pts[i + 1].y + n.y * half_w, sr, sg, sb, 1.0f);
             push_seg(stroke_pts[i].x - n.x * half_w, stroke_pts[i].y - n.y * half_w,
                      stroke_pts[i + 1].x - n.x * half_w, stroke_pts[i + 1].y - n.y * half_w, sr, sg, sb, 1.0f);
+            if (tool == TOOL_NEW_ROAD && dual_avenue_mode)
+            {
+                push_seg(stroke_pts[i].x + n.x * 0.65f, stroke_pts[i].y + n.y * 0.65f,
+                         stroke_pts[i + 1].x + n.x * 0.65f, stroke_pts[i + 1].y + n.y * 0.65f, 0.2f, 1.0f, 0.3f, 0.95f);
+                push_seg(stroke_pts[i].x - n.x * 0.65f, stroke_pts[i].y - n.y * 0.65f,
+                         stroke_pts[i + 1].x - n.x * 0.65f, stroke_pts[i + 1].y - n.y * 0.65f, 0.2f, 1.0f, 0.3f, 0.95f);
+            }
         }
     }
 
@@ -1670,30 +2006,34 @@ void TerrainEditor::RebuildMenuLayout(int win_w, int win_h)
 {
     (void)win_w; (void)win_h;
     ui_buttons.clear();
-    panel_x0 = 12.0f;
-    panel_y0 = 44.0f;
-    panel_x1 = 368.0f;
+    panel_x0 = 14.0f;
+    panel_y0 = 40.0f;
+    panel_x1 = 504.0f;
 
-    float x = panel_x0 + 8.0f;
-    float y = panel_y0 + 28.0f;
-    float w_full = panel_x1 - panel_x0 - 16.0f;
+    float x = panel_x0 + 10.0f;
+    float y = panel_y0 + 38.0f;
+    float w_full = panel_x1 - panel_x0 - 20.0f;
 
     auto add_btn = [&](float bx0, float by0, float bx1, float by1, int act, int param, const std::string& lbl, bool sel) {
         ui_buttons.push_back({ bx0, by0, bx1, by1, act, param, lbl, sel });
     };
 
-    // Row 1 & 2: 6 Tools (3 per row)
-    const char* tnames[6] = { "1:Nova Rua", "2:Rem.Rua", "3:Alargar", "4:Calcada", "5:Relevo", "6:Pintar" };
-    float bw3 = (w_full - 8.0f) / 3.0f;
-    for (int i = 0; i < 6; ++i)
+    // Row 1..3: 9 Tools (3 per row, botoes maiores 28px)
+    const char* tnames[9] = {
+        "1:Rua",      "2:Rem.Rua", "3:Alargar",
+        "4:Calcada",  "5:Relevo",  "6:Pintar",
+        "7:Mata",     "8:Cerca",   "9:Rem.Arv"
+    };
+    float bw3 = (w_full - 12.0f) / 3.0f;
+    for (int i = 0; i < 9; ++i)
     {
         int col = i % 3;
         int row = i / 3;
-        float bx0 = x + col * (bw3 + 4.0f);
-        float by0 = y + row * 26.0f;
-        add_btn(bx0, by0, bx0 + bw3, by0 + 22.0f, UI_SET_TOOL, i, tnames[i], static_cast<int>(tool) == i);
+        float bx0 = x + col * (bw3 + 6.0f);
+        float by0 = y + row * 32.0f;
+        add_btn(bx0, by0, bx0 + bw3, by0 + 27.0f, UI_SET_TOOL, i, tnames[i], static_cast<int>(tool) == i);
     }
-    y += 58.0f;
+    y += 102.0f;
 
     // Context-sensitive options for active tool
     if (tool == TOOL_NEW_ROAD || tool == TOOL_ERASE_ROAD)
@@ -1710,8 +2050,16 @@ void TerrainEditor::RebuildMenuLayout(int win_w, int win_h)
         const char* pnames[4] = { "8m", "10m", "12m", "15m" };
         float bw4 = (w_full - 12.0f) / 4.0f;
         for (int i = 0; i < 4; ++i)
-            add_btn(x + i * (bw4 + 4.0f), y, x + i * (bw4 + 4.0f) + bw4, y + 22.0f, UI_ROAD_W_PRESET, static_cast<int>(presets[i] * 10), pnames[i], std::fabs(road_width - presets[i]) < 0.1f);
+            add_btn(x + i * (bw4 + 4.0f), y, x + i * (bw4 + 4.0f) + bw4, y + 22.0f, UI_ROAD_W_PRESET, static_cast<int>(presets[i] * 10), pnames[i], (tool != TOOL_NEW_ROAD || !dual_avenue_mode) && std::fabs(road_width - presets[i]) < 0.1f);
         y += 28.0f;
+
+        if (tool == TOOL_NEW_ROAD)
+        {
+            add_btn(x, y, x + w_full, y + 24.0f, UI_ROAD_DUAL_AVENUE, 0,
+                    dual_avenue_mode ? "Av. Dupla 2x12m + Canteiro: ON" : "Av. Dupla 2x12m + Canteiro: OFF",
+                    dual_avenue_mode);
+            y += 28.0f;
+        }
     }
     else if (tool == TOOL_WIDEN_ROAD)
     {
@@ -1745,21 +2093,23 @@ void TerrainEditor::RebuildMenuLayout(int win_w, int win_h)
             add_btn(x + i * (bw4 + 4.0f), y, x + i * (bw4 + 4.0f) + bw4, y + 22.0f, UI_SW_W_PRESET, static_cast<int>(presets[i] * 10), pnames[i], std::fabs(sidewalk_width - presets[i]) < 0.05f);
         y += 26.0f;
 
-        float bw2 = (w_full - 4.0f) / 2.0f;
-        add_btn(x, y, x + bw2, y + 22.0f, UI_SW_STYLE, 0, "Concreto", sidewalk_style == 0);
-        add_btn(x + bw2 + 4.0f, y, x + w_full, y + 22.0f, UI_SW_STYLE, 1, "Basalto", sidewalk_style == 1);
-        y += 26.0f;
+        float bw2 = (w_full - 6.0f) / 2.0f;
+        add_btn(x, y, x + bw2, y + 26.0f, UI_SW_STYLE, 0, "Concreto", sidewalk_style == 0);
+        add_btn(x + bw2 + 6.0f, y, x + w_full, y + 26.0f, UI_SW_STYLE, 1, "Basalto", sidewalk_style == 1);
+        y += 30.0f;
 
-        add_btn(x, y, x + bw2, y + 22.0f, UI_SW_APPLY_ALL, 0, "Gerar Todo Asfalto", false);
-        add_btn(x + bw2 + 4.0f, y, x + w_full, y + 22.0f, UI_SW_REMOVE_ALL, 0, "Remover Calcadas", false);
-        y += 26.0f;
+        const char* peds[3] = { "Ped:Pouco", "Ped:Medio", "Ped:Muito" };
+        float bw3_ped = (w_full - 12.0f) / 3.0f;
+        for (int i = 0; i < 3; ++i)
+            add_btn(x + i * (bw3_ped + 6.0f), y, x + i * (bw3_ped + 6.0f) + bw3_ped, y + 26.0f, UI_SW_PED_DENSITY, i, peds[i], sidewalk_ped_density == i);
+        y += 30.0f;
 
-        std::snprintf(lbl, sizeof(lbl), "Raio: %.0fm", brush_radius);
-        add_btn(x, y, x + 28.0f, y + 22.0f, UI_RADIUS_STEP, -1, "-", false);
-        add_btn(x + 32.0f, y, x + 146.0f, y + 22.0f, 0, 0, lbl, false);
-        add_btn(x + 150.0f, y, x + 178.0f, y + 22.0f, UI_RADIUS_STEP, +1, "+", false);
-        add_btn(x + 184.0f, y, x + w_full, y + 22.0f, UI_SW_MODE, 0, sidewalk_remove_mode ? "Arraste:Rem" : "Arraste:Add", sidewalk_remove_mode);
-        y += 28.0f;
+        add_btn(x, y, x + bw2, y + 26.0f, UI_SW_APPLY_ALL, 0, "Gerar Todo Asfalto", false);
+        add_btn(x + bw2 + 6.0f, y, x + w_full, y + 26.0f, UI_SW_REMOVE_ALL, 0, "Remover Calcadas", false);
+        y += 30.0f;
+
+        add_btn(x, y, x + w_full, y + 26.0f, UI_SW_MODE, 0, sidewalk_remove_mode ? "Modo Borda: REMOVER Calcada" : "Modo Borda: ADICIONAR Calcada", sidewalk_remove_mode);
+        y += 32.0f;
     }
     else if (tool == TOOL_SCULPT)
     {
@@ -1779,6 +2129,43 @@ void TerrainEditor::RebuildMenuLayout(int win_w, int win_h)
         add_btn(x + 168.0f, y, x + 194.0f, y + 22.0f, UI_SCULPT_STR_STEP, -1, "-", false);
         add_btn(x + 196.0f, y, x + w_full - 28.0f, y + 22.0f, 0, 0, lbl, false);
         add_btn(x + w_full - 26.0f, y, x + w_full, y + 22.0f, UI_SCULPT_STR_STEP, +1, "+", false);
+        y += 28.0f;
+    }
+    else if (tool == TOOL_FENCE)
+    {
+        add_btn(x, y, x + w_full, y + 26.0f, 0, 0, "Dir+Arraste: Cerca | Shift: Linha Reta", false);
+        y += 32.0f;
+    }
+    else if (tool == TOOL_ERASE_TREES)
+    {
+        char lbl[48];
+        std::snprintf(lbl, sizeof(lbl), "Raio Spray Arvores: %.0f m", brush_radius);
+        add_btn(x, y, x + 36.0f, y + 26.0f, UI_RADIUS_STEP, -1, "-", false);
+        add_btn(x + 42.0f, y, x + w_full - 42.0f, y + 26.0f, 0, 0, lbl, false);
+        add_btn(x + w_full - 36.0f, y, x + w_full, y + 26.0f, UI_RADIUS_STEP, +1, "+", false);
+        y += 32.0f;
+    }
+    else if (tool == TOOL_TREELINE)
+    {
+        char lbl[48];
+        std::snprintf(lbl, sizeof(lbl), "Altura: %.0f m", treeline_height);
+        add_btn(x, y, x + 28.0f, y + 22.0f, UI_TL_H_STEP, -1, "-", false);
+        add_btn(x + 32.0f, y, x + 146.0f, y + 22.0f, 0, 0, lbl, false);
+        add_btn(x + 150.0f, y, x + 178.0f, y + 22.0f, UI_TL_H_STEP, +1, "+", false);
+        add_btn(x + 184.0f, y, x + w_full, y + 22.0f, UI_TL_MODE, 0, treeline_remove_mode ? "Arraste:Rem" : "Arraste:Add", treeline_remove_mode);
+        y += 26.0f;
+
+        const float presets[3] = { 16.0f, 22.0f, 30.0f };
+        const char* pnames[3] = { "16m", "22m", "30m" };
+        float bw3p = (w_full - 8.0f) / 3.0f;
+        for (int i = 0; i < 3; ++i)
+            add_btn(x + i * (bw3p + 4.0f), y, x + i * (bw3p + 4.0f) + bw3p, y + 22.0f, UI_TL_H_PRESET, static_cast<int>(presets[i]), pnames[i], std::fabs(treeline_height - presets[i]) < 0.5f);
+        y += 26.0f;
+
+        std::snprintf(lbl, sizeof(lbl), "Raio Remocao: %.0f m", brush_radius);
+        add_btn(x, y, x + 30.0f, y + 22.0f, UI_RADIUS_STEP, -1, "-", false);
+        add_btn(x + 34.0f, y, x + w_full - 34.0f, y + 22.0f, 0, 0, lbl, false);
+        add_btn(x + w_full - 30.0f, y, x + w_full, y + 22.0f, UI_RADIUS_STEP, +1, "+", false);
         y += 28.0f;
     }
     else // TOOL_PAINT
@@ -1832,10 +2219,16 @@ bool TerrainEditor::HandleMenuClick(double xpos, double ypos)
                     tool = static_cast<TerrainTool>(b.param);
                     break;
                 case UI_ROAD_W_STEP:
+                    dual_avenue_mode = false;
                     road_width = std::max(5.0f, std::min(26.0f, road_width + 0.5f * b.param));
                     break;
                 case UI_ROAD_W_PRESET:
+                    dual_avenue_mode = false;
                     road_width = static_cast<float>(b.param) * 0.1f;
+                    break;
+                case UI_ROAD_DUAL_AVENUE:
+                    dual_avenue_mode = !dual_avenue_mode;
+                    SetStatus(dual_avenue_mode ? "Av. Dupla 2x12m + canteiro 0.5m ativada!" : "Modo rua simples ativado.", 2.2);
                     break;
                 case UI_TOGGLE_AUTO_LEVEL:
                     auto_level_road = !auto_level_road;
@@ -1858,6 +2251,11 @@ bool TerrainEditor::HandleMenuClick(double xpos, double ypos)
                     dirty = true;
                     SetStatus(sidewalk_style == 1 ? "Estilo da calcada: Pedra de Basalto" : "Estilo da calcada: Concreto", 2.2);
                     break;
+                case UI_SW_PED_DENSITY:
+                    sidewalk_ped_density = std::max(0, std::min(2, b.param));
+                    dirty = true;
+                    SetStatus(sidewalk_ped_density == 0 ? "Pedestres: Pouco" : (sidewalk_ped_density == 2 ? "Pedestres: Muito" : "Pedestres: Medio"), 2.0);
+                    break;
                 case UI_SW_MODE:
                     sidewalk_remove_mode = !sidewalk_remove_mode;
                     break;
@@ -1878,6 +2276,15 @@ bool TerrainEditor::HandleMenuClick(double xpos, double ypos)
                     break;
                 case UI_PAINT_MAT:
                     paint_channel = b.param;
+                    break;
+                case UI_TL_H_STEP:
+                    treeline_height = std::max(10.0f, std::min(40.0f, treeline_height + 2.0f * b.param));
+                    break;
+                case UI_TL_H_PRESET:
+                    treeline_height = static_cast<float>(b.param);
+                    break;
+                case UI_TL_MODE:
+                    treeline_remove_mode = !treeline_remove_mode;
                     break;
                 case UI_ACTION_UNDO:
                     PopUndo();
@@ -1980,19 +2387,19 @@ void TerrainEditor::OnKey(GLFWwindow*, int key, int action, int mod)
         return;
     }
 
-    if (key >= GLFW_KEY_1 && key <= GLFW_KEY_6)
+    if (key >= GLFW_KEY_1 && key <= GLFW_KEY_9)
     {
         tool = static_cast<TerrainTool>(key - GLFW_KEY_1);
         return;
     }
     if (key == GLFW_KEY_LEFT_BRACKET)
     {
-        tool = static_cast<TerrainTool>((static_cast<int>(tool) + 5) % 6);
+        tool = static_cast<TerrainTool>((static_cast<int>(tool) + 8) % 9);
         return;
     }
     if (key == GLFW_KEY_RIGHT_BRACKET)
     {
-        tool = static_cast<TerrainTool>((static_cast<int>(tool) + 1) % 6);
+        tool = static_cast<TerrainTool>((static_cast<int>(tool) + 1) % 9);
         return;
     }
     if (key == GLFW_KEY_MINUS || key == GLFW_KEY_KP_SUBTRACT) { OnScroll(-1.0); return; }
@@ -2068,37 +2475,45 @@ void TerrainEditor::DrawHUD(GLFWwindow* window)
         }
     };
 
-    // Fundo do painel compacto
-    push_rect(panel_x0, panel_y0, panel_x1, panel_y1, 0.06f, 0.07f, 0.09f, 0.84f);
+    // Fundo do painel escuro de alto contraste
+    push_rect(panel_x0, panel_y0, panel_x1, panel_y1, 0.03f, 0.04f, 0.06f, 0.94f);
     // Barra de título
-    push_rect(panel_x0, panel_y0, panel_x1, panel_y0 + 22.0f, 0.14f, 0.22f, 0.34f, 0.92f);
+    push_rect(panel_x0, panel_y0, panel_x1, panel_y0 + 32.0f, 0.12f, 0.24f, 0.42f, 0.98f);
 
     for (size_t i = 0; i < ui_buttons.size(); ++i)
     {
         const UIButtonRect& b = ui_buttons[i];
         bool hovered = (cursor_x >= b.x0 && cursor_x <= b.x1 && cursor_y >= b.y0 && cursor_y <= b.y1);
-        float r = 0.16f, g = 0.18f, bl = 0.22f, a = 0.90f;
+        float r = 0.13f, g = 0.17f, bl = 0.24f, a = 0.98f;
         if (b.action_id == 0)
         {
-            r = 0.10f; g = 0.11f; bl = 0.14f; a = 0.90f;
+            r = 0.07f; g = 0.09f; bl = 0.12f; a = 0.96f;
         }
         else if (b.selected)
         {
-            r = 0.18f; g = 0.52f; bl = 0.30f; a = 0.95f;
+            r = 0.10f; g = 0.56f; bl = 0.28f; a = 1.00f;
         }
         else if (b.action_id == UI_ACTION_SAVE && dirty)
         {
-            r = 0.55f; g = 0.36f; bl = 0.12f; a = 0.95f;
+            r = 0.78f; g = 0.44f; bl = 0.06f; a = 1.00f;
         }
         else if (b.action_id == UI_ACTION_CLOSE || b.action_id == UI_SW_REMOVE_ALL)
         {
-            r = 0.42f; g = 0.15f; bl = 0.15f; a = 0.92f;
+            r = 0.62f; g = 0.14f; bl = 0.14f; a = 0.98f;
         }
         if (hovered && b.action_id != 0)
         {
-            r = std::min(1.0f, r + 0.12f);
-            g = std::min(1.0f, g + 0.12f);
-            bl = std::min(1.0f, bl + 0.12f);
+            r = std::min(1.0f, r + 0.16f);
+            g = std::min(1.0f, g + 0.16f);
+            bl = std::min(1.0f, bl + 0.16f);
+        }
+        // Borda clara de alto contraste em volta de cada botao
+        if (b.action_id != 0)
+        {
+            float br = b.selected ? 0.65f : 0.44f;
+            float bg = b.selected ? 0.95f : 0.50f;
+            float bb = b.selected ? 0.72f : 0.60f;
+            push_rect(b.x0 - 1.5f, b.y0 - 1.5f, b.x1 + 1.5f, b.y1 + 1.5f, br, bg, bb, 0.98f);
         }
         push_rect(b.x0, b.y0, b.x1, b.y1, r, g, bl, a);
     }
@@ -2127,10 +2542,10 @@ void TerrainEditor::DrawHUD(GLFWwindow* window)
     // Textos do título e dos botões
     const float cw = TextRendering_CharWidth(window);
     const float lh = TextRendering_LineHeight(window);
-    const float text_scale = 0.72f;
+    const float text_scale = 1.02f;
 
     std::string title = dirty ? "EDITOR DE TERRENO [F5] *" : "EDITOR DE TERRENO [F5]";
-    TextRendering_PrintString(window, title, to_ndc_x(panel_x0 + 8.0f), to_ndc_y(panel_y0 + 16.0f), 0.78f);
+    TextRendering_PrintString(window, title, to_ndc_x(panel_x0 + 10.0f), to_ndc_y(panel_y0 + 23.0f), 1.10f);
 
     for (size_t i = 0; i < ui_buttons.size(); ++i)
     {
@@ -2138,18 +2553,18 @@ void TerrainEditor::DrawHUD(GLFWwindow* window)
         float str_ndc_w = static_cast<float>(b.label.size()) * cw * text_scale;
         float bx_center = 0.5f * (to_ndc_x(b.x0) + to_ndc_x(b.x1));
         float by_center = 0.5f * (to_ndc_y(b.y0) + to_ndc_y(b.y1));
-        float tx = std::max(to_ndc_x(b.x0 + 3.0f), bx_center - 0.5f * str_ndc_w);
-        float ty = by_center - 0.35f * lh * text_scale;
+        float tx = std::max(to_ndc_x(b.x0 + 4.0f), bx_center - 0.5f * str_ndc_w);
+        float ty = by_center - 0.36f * lh * text_scale;
         TextRendering_PrintString(window, b.label, tx, ty, text_scale);
     }
 
     // Dica rápida abaixo do painel
     TextRendering_PrintString(
         window,
-        "Dir+Arraste: Aplicar | Esq(fora): Girar Cam | Scroll: Tam | Z: Desfazer",
-        to_ndc_x(panel_x0), to_ndc_y(panel_y1 + 16.0f), 0.72f
+        "Dir:Aplicar | Shift(Rua/Cerca):Reta | Z:Desfazer",
+        to_ndc_x(panel_x0), to_ndc_y(panel_y1 + 20.0f), 0.92f
     );
 
     if (status_timer > 0.0 && !status_msg.empty())
-        TextRendering_PrintString(window, status_msg, to_ndc_x(panel_x0), to_ndc_y(panel_y1 + 36.0f), 0.85f);
+        TextRendering_PrintString(window, status_msg, to_ndc_x(panel_x0), to_ndc_y(panel_y1 + 44.0f), 1.05f);
 }

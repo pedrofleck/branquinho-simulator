@@ -1,0 +1,16 @@
+newmtl thicket_sum_m0_0
+Kd 0.199 0.141 0.103
+Ka 0.200 0.200 0.200
+Ks 0.050 0.050 0.050
+Ns 16.0
+d 1.0
+map_Kd textures/bark_smooth_baseColor.png
+
+newmtl thicket_sum_m1_0
+Kd 0.111 0.221 0.065
+Ka 0.200 0.200 0.200
+Ks 0.050 0.050 0.050
+Ns 16.0
+d 1.0
+map_Kd textures/leaves_small_baseColor.png
+

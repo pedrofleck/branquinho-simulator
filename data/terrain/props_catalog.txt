@@ -30,3 +30,7 @@ ru6               data/ru6/ru6.obj                  1.00   0.00  10.00  +Z  44.1
 iph               data/iph/iph.obj                  1.00   0.00  42.50  +Z  27.50  82.20  #00897B  curb
 lamef             data/lamef/lamef.obj              1.00   0.00  32.00  +Z  67.22  56.56  #FDD835  curb
 zona_parada       data/zona_parada/zona_parada.obj  1.00   0.00   0.00  +X   3.78  18.06  #00E676  road  editor_only
+palmeira          data/trees/models/palm_tree.obj   1.00   0.00   2.00  +Z   4.50   4.50  #4CAF50  curb  random_yaw
+anthurium         data/trees/models/anthurium.obj   1.00   0.00   1.20  +Z   1.40   1.40  #8BC34A  curb  random_yaw
+cerca_concreto    data/cerca_concreto/cerca_3m.obj  1.00   0.00   0.60  +Z   3.00   0.20  #B0BEC5  curb  fence
+mata_fundo        none                              1.00   0.00   0.00  +Z  10.00   0.50  #2E7D32  curb  treeline_strip fence

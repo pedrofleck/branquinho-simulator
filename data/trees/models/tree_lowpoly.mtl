@@ -1,0 +1,8 @@
+newmtl tlp_mat
+Kd 1.000 1.000 1.000
+Ka 0.200 0.200 0.200
+Ks 0.050 0.050 0.050
+Ns 16.0
+d 1.0
+map_Kd textures/tree_lowpoly.png
+

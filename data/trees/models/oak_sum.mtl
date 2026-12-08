@@ -1,0 +1,16 @@
+newmtl oak_sum_m0_0
+Kd 0.314 0.256 0.198
+Ka 0.200 0.200 0.200
+Ks 0.050 0.050 0.050
+Ns 16.0
+d 1.0
+map_Kd textures/bark_furrowed_baseColor.png
+
+newmtl oak_sum_m1_0
+Kd 0.107 0.214 0.058
+Ka 0.200 0.200 0.200
+Ks 0.050 0.050 0.050
+Ns 16.0
+d 1.0
+map_Kd textures/leaves_lobed_baseColor.png
+

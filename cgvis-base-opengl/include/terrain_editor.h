@@ -8,6 +8,8 @@
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
+#include "scene.h"
+
 struct GLFWwindow;
 class Camera;
 
@@ -18,7 +20,10 @@ enum TerrainTool
     TOOL_WIDEN_ROAD = 2, // [3] Alargar / Estreitar Rua existente (offset SDF)
     TOOL_SIDEWALK   = 3, // [4] Calçada no entorno do asfalto (0.6m .. 4.0m)
     TOOL_SCULPT     = 4, // [5] Relevo (Subir/Descer, Aplanar, Suavizar)
-    TOOL_PAINT      = 5  // [6] Pintar Materiais (8 canais)
+    TOOL_PAINT      = 5, // [6] Pintar Materiais (8 canais)
+    TOOL_TREELINE   = 6, // [7] Mata Fundo (paredes de floresta fechada)
+    TOOL_FENCE      = 7, // [8] Cerca de Pedra/Concreto (linha contínua)
+    TOOL_ERASE_TREES = 8 // [9] Spray Removedor de Árvores
 };
 
 enum SculptSubMode
@@ -27,6 +32,13 @@ enum SculptSubMode
     SCULPT_LOWER    = 1,
     SCULPT_FLATTEN  = 2,
     SCULPT_SMOOTH   = 3
+};
+
+struct SidewalkPedZone
+{
+    int                    density = 1; // 0=Pouco, 1=Medio, 2=Muito
+    float                  width   = 1.0f;
+    std::vector<glm::vec2> points;
 };
 
 struct TerrainUndoROI
@@ -41,6 +53,13 @@ struct TerrainUndoROI
     bool has_hm = false;
     bool has_sp = false;
     bool affects_geometry = false;
+    bool affects_props = false;
+    bool has_treelines = false;
+    std::vector<TreelineRibbon> treelines_prev;
+    bool has_sidewalk_ped_zones = false;
+    size_t sidewalk_ped_zones_prev_size = 0;
+    std::vector<SidewalkPedZone> sidewalk_ped_zones_prev;
+    std::vector<TreeEditData> erased_trees;
 };
 
 struct UIButtonRect
@@ -107,10 +126,16 @@ private:
     bool          widen_narrow_mode;
     float         sidewalk_width;  // m [0.6 .. 4.0], padrao 1.0
     int           sidewalk_style;  // 0 = Concreto, 1 = Basalto
+    int           sidewalk_ped_density; // 0 = Pouco, 1 = Medio, 2 = Muito
     bool          sidewalk_remove_mode;
+    std::vector<SidewalkPedZone> sidewalk_ped_zones;
+    bool          trees_dirty;
     float         brush_radius;    // m [3.0 .. 60.0]
     float         sculpt_strength; // m/s [0.5 .. 15.0]
     bool          auto_level_road;
+    bool          dual_avenue_mode;
+    float         treeline_height; // m [10.0 .. 40.0]
+    bool          treeline_remove_mode;
 
     bool       cursor_valid;
     glm::vec4  cursor_hit;

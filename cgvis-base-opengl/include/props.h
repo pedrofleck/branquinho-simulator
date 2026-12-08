@@ -33,7 +33,8 @@ enum EditorSelectionKind
     SEL_NONE = 0,
     SEL_PROP = 1,
     SEL_POLE = 2,
-    SEL_TREE = 3
+    SEL_TREE = 3,
+    SEL_TREELINE = 4
 };
 
 struct PropCatalogEntry
@@ -53,6 +54,9 @@ struct PropCatalogEntry
     float                    pick_radius   = 2.0f;
     bool                     loaded        = false;
     bool                     editor_only   = false;
+    bool                     random_yaw    = false;
+    bool                     fence_mode    = false;
+    bool                     is_treeline_strip = false;
 };
 
 struct PropInstance
@@ -78,6 +82,7 @@ struct EditorUndoEntry
     TreeUndoOp   tree_op    = TREE_MODIFIED;
     int          tree_index = -1;
     TreeEditData prev_tree;
+    std::vector<TreelineRibbon> treelines_snapshot;
 };
 
 class PropManager
@@ -96,6 +101,8 @@ public:
     bool IsEditorActive() const { return editor_active; }
     void SetShowStopZonesInGame(bool show) { show_stop_zones_in_game = show; }
     bool GetShowStopZonesInGame() const { return show_stop_zones_in_game; }
+    int  AddFenceLine(const std::string& prop_type, const std::vector<glm::vec2>& pts, float scale = 1.0f);
+    bool UndoLastAction();
 
     void Update(GLFWwindow* window, double deltaT, const Camera& camera, const Bus& bus);
     void Draw(const glm::vec3& focus_pos, float max_dist) const;
@@ -165,6 +172,8 @@ private:
     bool        left_click_tracking;
     double      left_press_x;
     double      left_press_y;
+    bool                   fence_dragging;
+    std::vector<glm::vec2> fence_pts;
     bool        camera_is_free;
     glm::vec4   cached_cam_pos;
     glm::vec4   cached_cam_view;
@@ -189,6 +198,7 @@ private:
 
     void UpdateGhostFromCursor(GLFWwindow* window, const Camera& camera, const Bus& bus);
     void PlaceAtGhost();
+    void PlaceFenceFromPoints();
     void PlaceBesideBus(const Bus& bus);
     void DeleteSelected();
     void CycleSelectionNearby(const glm::vec3& focus_pos);
