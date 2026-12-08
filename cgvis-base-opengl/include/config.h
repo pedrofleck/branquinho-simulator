@@ -25,7 +25,7 @@ struct GameConfig
     bool  vsync             = true;
     float hud_scale         = 1.0f;  // 1.0f, 1.5f ou 2.0f
     int   aa_mode           = 1;     // 0=Off, 1=FXAA, 2=MSAA2x, 3=MSAA4x, 4=MSAA8x
-    bool  reflections       = true;
+    int   reflections       = 1;     // 0=Desativados, 1=Medio (padrao), 2=Alto
     int   shadows           = 0;     // placeholder: 0=Desligado, 1=Baixo, 2=Alto
     int   view_distance     = 1;     // 0=Baixa, 1=Media, 2=Todas
     bool  audio_muted       = false;

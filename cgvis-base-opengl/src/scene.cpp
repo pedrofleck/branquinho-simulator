@@ -123,6 +123,8 @@ GLint  g_prop_alpha_uniform          = -1;
 GLint  g_clip_plane_uniform          = -1;
 GLint  g_has_water_system_uniform    = -1;
 GLint  g_sidewalk_style_uniform      = -1;
+GLint  g_camera_pos_uniform          = -1;
+GLint  g_has_satellite_texture_uniform = -1;
 static int g_SidewalkStyle           = 0;
 std::vector<SceneMaterial> g_SceneMaterials;
 glm::vec3 g_BusOriginShift = glm::vec3(0.0f);
@@ -1936,16 +1938,212 @@ void DrawRoadCurbs()
 //   - Suaviza asfalto + meio-fio liso sobre a borda e nivela entorno plano;
 //   - Split exato nos quads de borda do asfalto (rebaixado -10 cm).
 // ----------------------------------------------------------------------------
+struct TerrainChunk
+{
+    int       cx0, cz0, cx1, cz1;
+    glm::vec3 bbox_min;
+    glm::vec3 bbox_max;
+    size_t    first_index[3];
+    GLsizei   num_indices[3];
+};
+
+static std::vector<TerrainChunk> g_TerrainChunks;
+
 struct PreparedHeightmapData
 {
     std::string                object_name;
     std::vector<TerrainVertex> vertices;
     std::vector<GLuint>        indices;
+    std::vector<TerrainChunk>  chunks;
+    std::vector<GLuint>        chunk_indices;
     glm::vec3                  bbox_min = glm::vec3(0.0f);
     glm::vec3                  bbox_max = glm::vec3(0.0f);
     PreparedCurbMesh           curbs;
     bool                       valid = false;
 };
+
+static void EmitTerrainLodIndices(
+    std::vector<GLuint>&              out_indices,
+    const std::vector<TerrainVertex>& vertices,
+    const std::vector<unsigned char>& valid_mask,
+    int                               width,
+    int                               cx0,
+    int                               cz0,
+    int                               cx1,
+    int                               cz1,
+    int                               step
+)
+{
+    const int fine = step / 2;
+    auto vid = [width](int x, int z) -> GLuint {
+        return static_cast<GLuint>(static_cast<size_t>(z) * static_cast<size_t>(width) + static_cast<size_t>(x));
+    };
+
+    for (int z = cz0; z < cz1; z += step)
+    {
+        const int z_next = std::min(z + step, cz1);
+        for (int x = cx0; x < cx1; x += step)
+        {
+            const int x_next = std::min(x + step, cx1);
+
+            const GLuint v00 = vid(x, z);
+            const GLuint v10 = vid(x_next, z);
+            const GLuint v01 = vid(x, z_next);
+            const GLuint v11 = vid(x_next, z_next);
+
+            if (valid_mask[v00] == 0 && valid_mask[v10] == 0 &&
+                valid_mask[v01] == 0 && valid_mask[v11] == 0)
+            {
+                continue;
+            }
+
+            const bool on_border = (x == cx0 || x_next == cx1 || z == cz0 || z_next == cz1);
+            if (on_border && (x_next - x == step) && (z_next - z == step) && fine >= 1)
+            {
+                const GLuint v_center = vid(x + fine, z + fine);
+                GLuint ring[8];
+                int    ring_n = 0;
+
+                ring[ring_n++] = v00;
+                if (x == cx0)
+                    ring[ring_n++] = vid(x, z + fine);
+                ring[ring_n++] = v01;
+                if (z_next == cz1)
+                    ring[ring_n++] = vid(x + fine, z_next);
+                ring[ring_n++] = v11;
+                if (x_next == cx1)
+                    ring[ring_n++] = vid(x_next, z + fine);
+                ring[ring_n++] = v10;
+                if (z == cz0)
+                    ring[ring_n++] = vid(x + fine, z);
+
+                for (int k = 0; k < ring_n; ++k)
+                    EmitUpwardTriangle(out_indices, vertices, v_center, ring[k], ring[(k + 1) % ring_n]);
+            }
+            else
+            {
+                EmitUpwardTriangle(out_indices, vertices, v00, v01, v10);
+                EmitUpwardTriangle(out_indices, vertices, v10, v01, v11);
+            }
+        }
+    }
+}
+
+static void BuildTerrainChunksCPU(
+    PreparedHeightmapData&            data,
+    const std::vector<unsigned char>& valid_mask,
+    int                               width,
+    int                               height,
+    float                             grid_spacing
+)
+{
+    data.chunks.clear();
+    data.chunk_indices.clear();
+    if (width < 2 || height < 2 || data.indices.empty())
+        return;
+
+    const int kChunkCells = 64;
+    const int chunksX = (width  - 1 + kChunkCells - 1) / kChunkCells;
+    const int chunksZ = (height - 1 + kChunkCells - 1) / kChunkCells;
+    const int numChunks = chunksX * chunksZ;
+
+    std::vector<std::vector<GLuint>> lod0_per_chunk(static_cast<size_t>(numChunks));
+    const float big = std::numeric_limits<float>::max();
+    std::vector<glm::vec3> bmin(static_cast<size_t>(numChunks), glm::vec3( big));
+    std::vector<glm::vec3> bmax(static_cast<size_t>(numChunks), glm::vec3(-big));
+
+    const float half_w = 0.5f * static_cast<float>(width - 1)  * grid_spacing;
+    const float half_h = 0.5f * static_cast<float>(height - 1) * grid_spacing;
+    const float inv_sp = 1.0f / grid_spacing;
+
+    const size_t num_tris = data.indices.size() / 3;
+    for (size_t t = 0; t < num_tris; ++t)
+    {
+        const GLuint i0 = data.indices[t * 3 + 0];
+        const GLuint i1 = data.indices[t * 3 + 1];
+        const GLuint i2 = data.indices[t * 3 + 2];
+
+        const glm::vec3& p0 = data.vertices[i0].position;
+        const glm::vec3& p1 = data.vertices[i1].position;
+        const glm::vec3& p2 = data.vertices[i2].position;
+
+        const float cx_pos = (p0.x + p1.x + p2.x) * (1.0f / 3.0f);
+        const float cz_pos = (p0.z + p1.z + p2.z) * (1.0f / 3.0f);
+
+        const int gx = static_cast<int>((cx_pos + half_w) * inv_sp);
+        const int gz = static_cast<int>((cz_pos + half_h) * inv_sp);
+        const int cx = std::max(0, std::min(chunksX - 1, gx / kChunkCells));
+        const int cz = std::max(0, std::min(chunksZ - 1, gz / kChunkCells));
+        const size_t c = static_cast<size_t>(cz) * static_cast<size_t>(chunksX) + static_cast<size_t>(cx);
+
+        lod0_per_chunk[c].push_back(i0);
+        lod0_per_chunk[c].push_back(i1);
+        lod0_per_chunk[c].push_back(i2);
+
+        bmin[c] = glm::min(bmin[c], glm::min(p0, glm::min(p1, p2)));
+        bmax[c] = glm::max(bmax[c], glm::max(p0, glm::max(p1, p2)));
+    }
+
+    data.chunks.reserve(static_cast<size_t>(numChunks));
+    data.chunk_indices.reserve(data.indices.size() + data.indices.size() / 3);
+
+    size_t total_lod0 = 0, total_lod1 = 0, total_lod2 = 0;
+    for (int cz = 0; cz < chunksZ; ++cz)
+    {
+        const int z0 = cz * kChunkCells;
+        const int z1 = std::min(height - 1, z0 + kChunkCells);
+        for (int cx = 0; cx < chunksX; ++cx)
+        {
+            const size_t c = static_cast<size_t>(cz) * static_cast<size_t>(chunksX) + static_cast<size_t>(cx);
+            if (lod0_per_chunk[c].empty())
+                continue;
+
+            const int x0 = cx * kChunkCells;
+            const int x1 = std::min(width - 1, x0 + kChunkCells);
+
+            TerrainChunk chunk;
+            chunk.cx0      = x0;
+            chunk.cz0      = z0;
+            chunk.cx1      = x1;
+            chunk.cz1      = z1;
+            chunk.bbox_min = bmin[c] - glm::vec3(0.0f, 0.5f, 0.0f);
+            chunk.bbox_max = bmax[c] + glm::vec3(0.0f, 0.5f, 0.0f);
+
+            // LOD 0 (1 m, com Marching Squares completo)
+            chunk.first_index[0] = data.chunk_indices.size();
+            chunk.num_indices[0] = static_cast<GLsizei>(lod0_per_chunk[c].size());
+            data.chunk_indices.insert(data.chunk_indices.end(), lod0_per_chunk[c].begin(), lod0_per_chunk[c].end());
+            total_lod0 += static_cast<size_t>(chunk.num_indices[0]);
+
+            // LOD 1 (2 m com costura de borda 1 m)
+            chunk.first_index[1] = data.chunk_indices.size();
+            EmitTerrainLodIndices(data.chunk_indices, data.vertices, valid_mask, width, x0, z0, x1, z1, 2);
+            chunk.num_indices[1] = static_cast<GLsizei>(data.chunk_indices.size() - chunk.first_index[1]);
+            if (chunk.num_indices[1] == 0)
+            {
+                chunk.first_index[1] = chunk.first_index[0];
+                chunk.num_indices[1] = chunk.num_indices[0];
+            }
+            total_lod1 += static_cast<size_t>(chunk.num_indices[1]);
+
+            // LOD 2 (4 m com costura de borda 2 m)
+            chunk.first_index[2] = data.chunk_indices.size();
+            EmitTerrainLodIndices(data.chunk_indices, data.vertices, valid_mask, width, x0, z0, x1, z1, 4);
+            chunk.num_indices[2] = static_cast<GLsizei>(data.chunk_indices.size() - chunk.first_index[2]);
+            if (chunk.num_indices[2] == 0)
+            {
+                chunk.first_index[2] = chunk.first_index[1];
+                chunk.num_indices[2] = chunk.num_indices[1];
+            }
+            total_lod2 += static_cast<size_t>(chunk.num_indices[2]);
+
+            data.chunks.push_back(chunk);
+        }
+    }
+
+    printf("Terreno em chunks: %zu blocos ativos (LOD0: %zu tris, LOD1: %zu tris, LOD2: %zu tris).\n",
+           data.chunks.size(), total_lod0 / 3, total_lod1 / 3, total_lod2 / 3);
+}
 
 static PreparedHeightmapData PrepareHeightmapCPU(
     const char*         filename,
@@ -2882,6 +3080,7 @@ static PreparedHeightmapData PrepareHeightmapCPU(
     result.indices  = std::move(indices);
     result.bbox_min = bbox_min;
     result.bbox_max = bbox_max;
+    BuildTerrainChunksCPU(result, valid_mask, width, height, grid_spacing);
     result.curbs    = PrepareRoadCurbsMeshCPU(chains, h_road_extrap, g_TerrainRecessFactor, width, height, grid_spacing);
     result.valid    = true;
 
@@ -2928,10 +3127,11 @@ static void UploadHeightmapGPU(const PreparedHeightmapData& data)
     glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(TerrainVertex), (void*)offsetof(TerrainVertex, zone));
     glEnableVertexAttribArray(3);
 
+    const std::vector<GLuint>& ebo_indices = data.chunk_indices.empty() ? data.indices : data.chunk_indices;
     GLuint ebo_id;
     glGenBuffers(1, &ebo_id);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo_id);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, data.indices.size() * sizeof(GLuint), data.indices.data(), GL_STATIC_DRAW);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, ebo_indices.size() * sizeof(GLuint), ebo_indices.data(), GL_STATIC_DRAW);
 
     glBindVertexArray(0);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -2949,6 +3149,7 @@ static void UploadHeightmapGPU(const PreparedHeightmapData& data)
     g_TerrainVAO = vertex_array_object_id;
     g_TerrainVBO = vbo_id;
     g_TerrainEBO = ebo_id;
+    g_TerrainChunks = data.chunks;
 
     // 5. Envia para a GPU a geometria 3D real do meio-fio sobre a borda interna do asfalto escuro
     UploadRoadCurbsMeshGPU(data.curbs);
@@ -3108,6 +3309,8 @@ void UpdateTerrainHeightPatchGPU(int x0, int z0, int x1, int z1, const std::vect
     if (x0 > x1 || z0 > z1)
         return;
 
+    float min_edited_y = std::numeric_limits<float>::max();
+    float max_edited_y = std::numeric_limits<float>::lowest();
     for (int z = z0; z <= z1; ++z)
     {
         for (int x = x0; x <= x1; ++x)
@@ -3116,8 +3319,20 @@ void UpdateTerrainHeightPatchGPU(int x0, int z0, int x1, int z1, const std::vect
             g_TerrainHeightsBase[idx] = heights_orig[idx];
             bool in_a = (!g_TerrainInAsph.empty() && g_TerrainInAsph[idx] > 0);
             float rf  = (!g_TerrainRecessFactor.empty()) ? g_TerrainRecessFactor[idx] : 1.0f;
-            g_TerrainHeights[idx] = in_a ? (g_TerrainHeightsBase[idx] - kCurbHeight * rf) : g_TerrainHeightsBase[idx];
-            g_TerrainVerticesCache[idx].position.y = g_TerrainHeights[idx];
+            float hy  = in_a ? (g_TerrainHeightsBase[idx] - kCurbHeight * rf) : g_TerrainHeightsBase[idx];
+            g_TerrainHeights[idx] = hy;
+            g_TerrainVerticesCache[idx].position.y = hy;
+            min_edited_y = std::min(min_edited_y, hy);
+            max_edited_y = std::max(max_edited_y, hy);
+        }
+    }
+
+    for (TerrainChunk& chunk : g_TerrainChunks)
+    {
+        if (chunk.cx1 >= x0 && chunk.cx0 <= x1 && chunk.cz1 >= z0 && chunk.cz0 <= z1)
+        {
+            chunk.bbox_min.y = std::min(chunk.bbox_min.y, min_edited_y - 0.5f);
+            chunk.bbox_max.y = std::max(chunk.bbox_max.y, max_edited_y + 0.5f);
         }
     }
 
@@ -3659,9 +3874,121 @@ void RebuildTerrainFromMemory(
 
     result.bbox_min = bbox_min;
     result.bbox_max = bbox_max;
+    BuildTerrainChunksCPU(result, valid_mask, width, height, grid_spacing);
     result.curbs    = PrepareRoadCurbsMeshCPU(chains, h_road_extrap, g_TerrainRecessFactor, width, height, grid_spacing);
     result.valid    = true;
     UploadHeightmapGPU(result);
+}
+
+void DrawTerrain(
+    const glm::mat4& view,
+    const glm::mat4& projection,
+    const glm::vec3& cam_pos,
+    bool             reduced_detail,
+    bool             water_reflection
+)
+{
+    if (g_TerrainVAO == 0 || g_TerrainChunks.empty())
+    {
+        DrawVirtualObject("terrain");
+        return;
+    }
+
+    // Extrai os 6 planos do frustum (Gribb & Hartmann) em aritmética pura sobre VP = projection * view
+    const glm::mat4 vp = projection * view;
+    const glm::vec4 row0(vp[0][0], vp[1][0], vp[2][0], vp[3][0]);
+    const glm::vec4 row1(vp[0][1], vp[1][1], vp[2][1], vp[3][1]);
+    const glm::vec4 row2(vp[0][2], vp[1][2], vp[2][2], vp[3][2]);
+    const glm::vec4 row3(vp[0][3], vp[1][3], vp[2][3], vp[3][3]);
+
+    glm::vec4 planes[6] = {
+        row3 + row0, // Esquerda
+        row3 - row0, // Direita
+        row3 + row1, // Inferior
+        row3 - row1, // Superior
+        row3 + row2, // Near
+        row3 - row2  // Far
+    };
+    for (int p = 0; p < 6; ++p)
+    {
+        const float len = std::sqrt(planes[p].x * planes[p].x + planes[p].y * planes[p].y + planes[p].z * planes[p].z);
+        if (len > 1e-6f)
+            planes[p] /= len;
+    }
+
+    static std::vector<GLsizei>     s_counts;
+    static std::vector<const void*> s_offsets;
+    s_counts.clear();
+    s_offsets.clear();
+
+    const float kMirrorMaxDist2 = 420.0f * 420.0f;
+    const float kWaterLod1Dist2 = 260.0f * 260.0f;
+    const float kLod0Dist2      = 220.0f * 220.0f;
+    const float kLod1Dist2      = 500.0f * 500.0f;
+
+    for (size_t i = 0; i < g_TerrainChunks.size(); ++i)
+    {
+        const TerrainChunk& ch = g_TerrainChunks[i];
+
+        // Frustum culling AABB (p-vertex)
+        bool visible = true;
+        for (int p = 0; p < 6; ++p)
+        {
+            const glm::vec4& pl = planes[p];
+            const float px = (pl.x >= 0.0f) ? ch.bbox_max.x : ch.bbox_min.x;
+            const float py = (pl.y >= 0.0f) ? ch.bbox_max.y : ch.bbox_min.y;
+            const float pz = (pl.z >= 0.0f) ? ch.bbox_max.z : ch.bbox_min.z;
+            if (pl.x * px + pl.y * py + pl.z * pz + pl.w < 0.0f)
+            {
+                visible = false;
+                break;
+            }
+        }
+        if (!visible)
+            continue;
+
+        // Distância horizontal mínima da câmera à AABB do chunk
+        const float dx = std::max(0.0f, std::max(ch.bbox_min.x - cam_pos.x, cam_pos.x - ch.bbox_max.x));
+        const float dz = std::max(0.0f, std::max(ch.bbox_min.z - cam_pos.z, cam_pos.z - ch.bbox_max.z));
+        const float dist2 = dx * dx + dz * dz;
+
+        int lod = 2;
+        if (reduced_detail)
+        {
+            if (dist2 > kMirrorMaxDist2)
+                continue;
+            lod = 2;
+        }
+        else if (water_reflection)
+        {
+            lod = (dist2 < kWaterLod1Dist2) ? 1 : 2;
+        }
+        else
+        {
+            if (dist2 < kLod0Dist2)      lod = 0;
+            else if (dist2 < kLod1Dist2) lod = 1;
+            else                         lod = 2;
+        }
+
+        if (ch.num_indices[lod] <= 0)
+            continue;
+
+        s_counts.push_back(ch.num_indices[lod]);
+        s_offsets.push_back(reinterpret_cast<const void*>(ch.first_index[lod] * sizeof(GLuint)));
+    }
+
+    if (s_counts.empty())
+        return;
+
+    glBindVertexArray(g_TerrainVAO);
+    glMultiDrawElements(
+        GL_TRIANGLES,
+        s_counts.data(),
+        GL_UNSIGNED_INT,
+        s_offsets.data(),
+        static_cast<GLsizei>(s_counts.size())
+    );
+    glBindVertexArray(0);
 }
 
 void BuildHeightmapAndAddToVirtualScene(
@@ -4691,6 +5018,8 @@ void LoadShadersFromFiles()
     g_clip_plane_uniform           = glGetUniformLocation(g_GpuProgramID, "clip_plane");
     g_has_water_system_uniform     = glGetUniformLocation(g_GpuProgramID, "has_water_system");
     g_sidewalk_style_uniform       = glGetUniformLocation(g_GpuProgramID, "sidewalk_style");
+    g_camera_pos_uniform           = glGetUniformLocation(g_GpuProgramID, "camera_position");
+    g_has_satellite_texture_uniform = glGetUniformLocation(g_GpuProgramID, "has_satellite_texture");
 
     {
         std::ifstream cfg("../../../data/terrain/sidewalk_config.txt");

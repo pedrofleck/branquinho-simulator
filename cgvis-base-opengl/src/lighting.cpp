@@ -53,10 +53,16 @@ Lighting::Lighting()
     , bus_high_beams_active(false)
     , bus_rear_lights_active(false)
     , bus_blinker_light_count(0)
+    , uniform_cache_count(0)
     , glare_gl_initialized(false)
     , glare_program_id(0)
     , glare_vao(0)
     , glare_vbo(0)
+    , glare_loc_col(-1)
+    , glare_loc_str(-1)
+    , glare_loc_star(-1)
+    , glare_loc_strk(-1)
+    , glare_loc_mode(-1)
     , sun_angle(1.0f)
     , time_mode(TIME_MODE_NORMAL)
     , time_of_day_hours(6.75) // Começa às 06:45 da manhã
@@ -332,8 +338,65 @@ void Lighting::OnKey(int key, int action)
 // Transfere o estado de iluminação da CPU para a memória da GPU (Fragment Shader)
 // através de variáveis uniformes declaradas em shader_fragment.glsl.
 // ----------------------------------------------------------------------------
+void Lighting::InvalidateUniformCache() const
+{
+    uniform_cache_count = 0;
+}
+
+const Lighting::ProgramUniformCache& Lighting::GetOrBuildUniformCache(GLuint program_id) const
+{
+    for (int i = 0; i < uniform_cache_count; ++i)
+    {
+        if (uniform_cache[i].program_id == program_id)
+            return uniform_cache[i];
+    }
+
+    int slot = uniform_cache_count;
+    if (slot < kMaxCachedPrograms)
+        ++uniform_cache_count;
+    else
+        slot = kMaxCachedPrograms - 1;
+
+    ProgramUniformCache& c = uniform_cache[slot];
+    c.program_id         = program_id;
+    c.sun_direction      = glGetUniformLocation(program_id, "sun_direction");
+    c.sun_color          = glGetUniformLocation(program_id, "sun_color");
+    c.ambient_color      = glGetUniformLocation(program_id, "ambient_color");
+    c.fog_color          = glGetUniformLocation(program_id, "fog_color");
+    c.fog_density        = glGetUniformLocation(program_id, "fog_density");
+    c.street_lamp_factor = glGetUniformLocation(program_id, "street_lamp_factor");
+    c.num_point_lights   = glGetUniformLocation(program_id, "num_point_lights");
+
+    char name_buf[64];
+    for (int i = 0; i < kMaxPointLightsCache; ++i)
+    {
+        PointLightUniformLocs& pl = c.point_lights[i];
+        std::snprintf(name_buf, sizeof(name_buf), "point_lights[%d].position", i);
+        pl.position = glGetUniformLocation(program_id, name_buf);
+        std::snprintf(name_buf, sizeof(name_buf), "point_lights[%d].direction", i);
+        pl.direction = glGetUniformLocation(program_id, name_buf);
+        std::snprintf(name_buf, sizeof(name_buf), "point_lights[%d].color", i);
+        pl.color = glGetUniformLocation(program_id, name_buf);
+        std::snprintf(name_buf, sizeof(name_buf), "point_lights[%d].intensity", i);
+        pl.intensity = glGetUniformLocation(program_id, name_buf);
+        std::snprintf(name_buf, sizeof(name_buf), "point_lights[%d].constant", i);
+        pl.constant = glGetUniformLocation(program_id, name_buf);
+        std::snprintf(name_buf, sizeof(name_buf), "point_lights[%d].linear", i);
+        pl.linear = glGetUniformLocation(program_id, name_buf);
+        std::snprintf(name_buf, sizeof(name_buf), "point_lights[%d].quadratic", i);
+        pl.quadratic = glGetUniformLocation(program_id, name_buf);
+        std::snprintf(name_buf, sizeof(name_buf), "point_lights[%d].inner_cutoff_cos", i);
+        pl.inner_cutoff_cos = glGetUniformLocation(program_id, name_buf);
+        std::snprintf(name_buf, sizeof(name_buf), "point_lights[%d].outer_cutoff_cos", i);
+        pl.outer_cutoff_cos = glGetUniformLocation(program_id, name_buf);
+    }
+    return c;
+}
+
 void Lighting::ApplyUniforms(GLuint gpu_program_id, bool fog_enabled, glm::vec3 focus_pos) const
 {
+    const ProgramUniformCache& uc = GetOrBuildUniformCache(gpu_program_id);
+
     glm::vec4 sun_dir = GetSunDirection();
     glm::vec3 sun_col = GetSunColor();
     glm::vec3 amb_col = GetAmbientColor();
@@ -341,26 +404,26 @@ void Lighting::ApplyUniforms(GLuint gpu_program_id, bool fog_enabled, glm::vec3 
     float effective_fog_density = fog_enabled ? GetEffectiveFogDensity() : 0.0f;
     const float lamp_factor = GetStreetLampFactor();
 
-    glUniform4fv(glGetUniformLocation(gpu_program_id, "sun_direction"), 1, glm::value_ptr(sun_dir));
-    glUniform3fv(glGetUniformLocation(gpu_program_id, "sun_color"),     1, glm::value_ptr(sun_col));
-    glUniform3fv(glGetUniformLocation(gpu_program_id, "ambient_color"), 1, glm::value_ptr(amb_col));
-    glUniform3fv(glGetUniformLocation(gpu_program_id, "fog_color"),     1, glm::value_ptr(fog_col));
-    glUniform1f(glGetUniformLocation(gpu_program_id,  "fog_density"),   effective_fog_density);
-    glUniform1f(glGetUniformLocation(gpu_program_id,  "street_lamp_factor"), lamp_factor);
+    if (uc.sun_direction >= 0)      glUniform4fv(uc.sun_direction, 1, glm::value_ptr(sun_dir));
+    if (uc.sun_color >= 0)          glUniform3fv(uc.sun_color,     1, glm::value_ptr(sun_col));
+    if (uc.ambient_color >= 0)      glUniform3fv(uc.ambient_color, 1, glm::value_ptr(amb_col));
+    if (uc.fog_color >= 0)          glUniform3fv(uc.fog_color,     1, glm::value_ptr(fog_col));
+    if (uc.fog_density >= 0)        glUniform1f(uc.fog_density,   effective_fog_density);
+    if (uc.street_lamp_factor >= 0) glUniform1f(uc.street_lamp_factor, lamp_factor);
 
-    // Helper local para enviar uma única estrutura PointLight ao array do shader
+    // Helper local para enviar uma única estrutura PointLight ao array do shader usando locations cacheadas
     auto UploadPointLight = [&](int idx, const PointLight& pl)
     {
-        std::string prefix = "point_lights[" + std::to_string(idx) + "].";
-        glUniform3fv(glGetUniformLocation(gpu_program_id, (prefix + "position").c_str()),   1, glm::value_ptr(pl.position));
-        glUniform3fv(glGetUniformLocation(gpu_program_id, (prefix + "direction").c_str()),  1, glm::value_ptr(pl.direction));
-        glUniform3fv(glGetUniformLocation(gpu_program_id, (prefix + "color").c_str()),      1, glm::value_ptr(pl.color));
-        glUniform1f(glGetUniformLocation(gpu_program_id,  (prefix + "intensity").c_str()),        pl.intensity);
-        glUniform1f(glGetUniformLocation(gpu_program_id,  (prefix + "constant").c_str()),         pl.constant);
-        glUniform1f(glGetUniformLocation(gpu_program_id,  (prefix + "linear").c_str()),           pl.linear);
-        glUniform1f(glGetUniformLocation(gpu_program_id,  (prefix + "quadratic").c_str()),        pl.quadratic);
-        glUniform1f(glGetUniformLocation(gpu_program_id,  (prefix + "inner_cutoff_cos").c_str()), pl.inner_cutoff_cos);
-        glUniform1f(glGetUniformLocation(gpu_program_id,  (prefix + "outer_cutoff_cos").c_str()), pl.outer_cutoff_cos);
+        const PointLightUniformLocs& loc = uc.point_lights[idx];
+        if (loc.position >= 0)         glUniform3fv(loc.position,   1, glm::value_ptr(pl.position));
+        if (loc.direction >= 0)        glUniform3fv(loc.direction,  1, glm::value_ptr(pl.direction));
+        if (loc.color >= 0)            glUniform3fv(loc.color,      1, glm::value_ptr(pl.color));
+        if (loc.intensity >= 0)        glUniform1f(loc.intensity,        pl.intensity);
+        if (loc.constant >= 0)         glUniform1f(loc.constant,         pl.constant);
+        if (loc.linear >= 0)           glUniform1f(loc.linear,           pl.linear);
+        if (loc.quadratic >= 0)        glUniform1f(loc.quadratic,        pl.quadratic);
+        if (loc.inner_cutoff_cos >= 0) glUniform1f(loc.inner_cutoff_cos, pl.inner_cutoff_cos);
+        if (loc.outer_cutoff_cos >= 0) glUniform1f(loc.outer_cutoff_cos, pl.outer_cutoff_cos);
     };
 
     const int kMaxPointLights = 24;
@@ -439,7 +502,8 @@ void Lighting::ApplyUniforms(GLuint gpu_program_id, bool fog_enabled, glm::vec3 
         }
     }
 
-    glUniform1i(glGetUniformLocation(gpu_program_id, "num_point_lights"), total_sent);
+    if (uc.num_point_lights >= 0)
+        glUniform1i(uc.num_point_lights, total_sent);
 }
 
 // ----------------------------------------------------------------------------
@@ -1003,6 +1067,12 @@ void Lighting::InitGlareResources()
     glDeleteShader(vs);
     glDeleteShader(fs);
 
+    glare_loc_col  = glGetUniformLocation(glare_program_id, "u_color");
+    glare_loc_str  = glGetUniformLocation(glare_program_id, "u_strength");
+    glare_loc_star = glGetUniformLocation(glare_program_id, "u_starburst");
+    glare_loc_strk = glGetUniformLocation(glare_program_id, "u_streak");
+    glare_loc_mode = glGetUniformLocation(glare_program_id, "u_mode");
+
     glGenVertexArrays(1, &glare_vao);
     glGenBuffers(1, &glare_vbo);
     glBindVertexArray(glare_vao);
@@ -1145,11 +1215,11 @@ void Lighting::DrawCameraLightGlare(
     glBlendFunc(GL_ONE, GL_ONE);
 
     glUseProgram(glare_program_id);
-    GLint loc_col   = glGetUniformLocation(glare_program_id, "u_color");
-    GLint loc_str   = glGetUniformLocation(glare_program_id, "u_strength");
-    GLint loc_star  = glGetUniformLocation(glare_program_id, "u_starburst");
-    GLint loc_strk  = glGetUniformLocation(glare_program_id, "u_streak");
-    GLint loc_mode  = glGetUniformLocation(glare_program_id, "u_mode");
+    GLint loc_col   = glare_loc_col;
+    GLint loc_str   = glare_loc_str;
+    GLint loc_star  = glare_loc_star;
+    GLint loc_strk  = glare_loc_strk;
+    GLint loc_mode  = glare_loc_mode;
 
     auto draw_quad = [&](float ndc_x, float ndc_y, float rad_x_px, float rad_y_px)
     {

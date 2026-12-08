@@ -47,6 +47,7 @@ inline glm::vec4 NormalizeVec4Dir(const glm::vec4& v)
 RearViewMirrors::RearViewMirrors()
     : m_InPass(false)
     , m_Enabled(true)
+    , m_MaxFps(30.0f)
 {
     for (int i = 0; i < kMaxMirrors; ++i)
     {
@@ -62,8 +63,9 @@ RearViewMirrors::RearViewMirrors()
         m_Mirrors[i].fbo           = 0;
         m_Mirrors[i].color_tex     = 0;
         m_Mirrors[i].depth_rb      = 0;
-        m_Mirrors[i].valid         = false;
-        m_Mirrors[i].has_content   = false;
+        m_Mirrors[i].valid            = false;
+        m_Mirrors[i].has_content      = false;
+        m_Mirrors[i].last_render_time = -1.0;
     }
 }
 
@@ -254,7 +256,8 @@ bool RearViewMirrors::ShouldRender(
     int              i,
     const glm::mat4& bus_model_matrix,
     const glm::vec3& camera_pos,
-    unsigned int     frame_index
+    unsigned int     frame_index,
+    double           now_time
 ) const
 {
     if (!m_Enabled || i < 0 || i >= kMaxMirrors)
@@ -281,20 +284,37 @@ bool RearViewMirrors::ShouldRender(
     if (facing <= 0.0f)
         return false;
 
-    return (((frame_index + static_cast<unsigned int>(i)) % 2u) == 0u) || !m.has_content;
+    if (!m.has_content)
+        return true;
+
+    if (((frame_index + static_cast<unsigned int>(i)) % 2u) != 0u)
+        return false;
+
+    if (m_MaxFps > 0.0f && m.last_render_time >= 0.0)
+    {
+        const double min_interval = 1.0 / static_cast<double>(m_MaxFps);
+        if ((now_time - m.last_render_time) < min_interval)
+            return false;
+    }
+
+    return true;
 }
 
 void RearViewMirrors::BeginPass(
     int              i,
     const glm::mat4& bus_model_matrix,
     glm::mat4&       out_view,
-    glm::mat4&       out_projection
+    glm::mat4&       out_projection,
+    glm::vec3&       out_cam_pos,
+    double           now_time
 )
 {
-    const Mirror& m = m_Mirrors[i];
+    Mirror& m = m_Mirrors[i];
+    m.last_render_time = now_time;
 
     glm::vec4 pos_w = bus_model_matrix * glm::vec4(m.cam_pos_local, 1.0f);
     pos_w.w = 1.0f;
+    out_cam_pos = glm::vec3(pos_w.x, pos_w.y, pos_w.z);
 
     glm::vec4 dir_w = bus_model_matrix * glm::vec4(m.cam_dir_local, 0.0f);
     dir_w.w = 0.0f;

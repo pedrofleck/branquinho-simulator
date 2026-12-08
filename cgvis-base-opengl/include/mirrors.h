@@ -30,21 +30,26 @@ public:
     bool IsReady() const;
     int  Count() const { return kMaxMirrors; }
 
-    void SetEnabled(bool enabled) { m_Enabled = enabled; }
-    bool IsEnabled() const { return m_Enabled; }
+    void  SetEnabled(bool enabled) { m_Enabled = enabled; }
+    bool  IsEnabled() const { return m_Enabled; }
+    void  SetMaxFps(float fps) { m_MaxFps = fps; }
+    float GetMaxFps() const { return m_MaxFps; }
 
     bool ShouldRender(
         int              i,
         const glm::mat4& bus_model_matrix,
         const glm::vec3& camera_pos,
-        unsigned int     frame_index
+        unsigned int     frame_index,
+        double           now_time = 0.0
     ) const;
 
     void BeginPass(
         int              i,
         const glm::mat4& bus_model_matrix,
         glm::mat4&       out_view,
-        glm::mat4&       out_projection
+        glm::mat4&       out_projection,
+        glm::vec3&       out_cam_pos,
+        double           now_time = 0.0
     );
     void EndPass(int i);
 
@@ -72,11 +77,13 @@ private:
         GLuint      depth_rb;
         bool        valid;
         bool        has_content;
+        double      last_render_time;
     };
 
     Mirror m_Mirrors[kMaxMirrors];
     bool   m_InPass;
     bool   m_Enabled;
+    float  m_MaxFps;
 };
 
 extern RearViewMirrors g_Mirrors;

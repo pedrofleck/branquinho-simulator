@@ -116,6 +116,13 @@ void BuildHeightmapAndAddToVirtualScene(
 );
 float GetTerrainHeight(float world_x, float world_z);
 void DrawVirtualObject(const char* object_name);
+void DrawTerrain(
+    const glm::mat4& view,
+    const glm::mat4& projection,
+    const glm::vec3& cam_pos,
+    bool             reduced_detail   = false,
+    bool             water_reflection = false
+);
 void DrawVirtualObjectInstanced(const char* object_name, GLsizei instance_count);
 void DrawVirtualSubMesh(const SceneObject& obj, const SceneSubMesh& sub);
 const SceneMaterial* GetSceneMaterial(int material_index);
@@ -341,6 +348,8 @@ extern GLint  g_prop_tint_uniform;
 extern GLint  g_prop_alpha_uniform;
 extern GLint  g_clip_plane_uniform;
 extern GLint  g_has_water_system_uniform;
+extern GLint  g_camera_pos_uniform;
+extern GLint  g_has_satellite_texture_uniform;
 extern float  g_TreeDrawRadius;
 const float   kTreeRadiusLow = 180.0f; // F6: círculo menor (maior performance)
 const float   kTreeRadiusMed = 350.0f; // F7: círculo padrão

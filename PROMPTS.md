@@ -415,3 +415,45 @@ PROMPT: Como podemos implementar resolução? E quero também ativar um modo Hi-
 # Dropdown de resolucao por aspect ratio, limpeza das configuracoes e splash inicial de 5s
 
 PROMPT: Faça a resolução ser um dropdown menu e seguir somente o aspecto da tela (16x10, 4x3, 16x9, etc.). Tire o texto dizendo que sombras são placeholder e o aviso que as configurações foram salvas. Aumente o tempo que a tela com o logo do Inf e UFRGS aparece em 2 segundos mas já carregando o jogo de fundo na outra thread
+
+
+---
+
+# Otimizacoes de CPU, GPU e build RelWithDebInfo
+
+PROMPT: Existem otimizações de perfomance que poderiam ser feitas sem mudar o visual do jogo ou dificultar implementações de funções novas? -> Faça a otimização do ganho imediato e as duas de GPU
+
+
+---
+
+# Documentacao de otimizacoes futuras de CPU
+
+PROMPT: Faça um CPU_OPTIMIZATIONS_TODO.md com essas 3 ideias e mais detalhes de implementação para fazermos caso seja necessário futuramente, mas, por hora, o uso de CPU parece baixo o suficiente, GPU que era o maior gargalo
+
+
+---
+
+# Otimizacoes de CPU, GPU e build RelWithDebInfo
+
+PROMPT: Existem otimizações de perfomance que poderiam ser feitas sem mudar o visual do jogo ou dificultar implementações de funções novas? -> Faça a otimização do ganho imediato e as duas de GPU
+
+
+---
+
+# Documentacao de otimizacoes futuras de CPU
+
+PROMPT: Faça um CPU_OPTIMIZATIONS_TODO.md com essas 3 ideias e mais detalhes de implementação para fazermos caso seja necessário futuramente, mas, por hora, o uso de CPU parece baixo o suficiente, GPU que era o maior gargalo
+
+
+---
+
+# Terreno em chunks com frustum culling e LOD
+
+PROMPT: Implemente o 1 (Terreno em Chunks + Frustum Culling + LOD por Index Buffer)
+
+
+---
+
+# Reflexos em 3 niveis (Desativados, Medio a 30 FPS sem interior, Alto)
+
+PROMPT: Implemente o 2 e 3 como opção (reflexo médio, sendo o atual alto, aí o médio fica como padrão), mas creio que faça o espelho renderizar a 30 FPS, não 2 ou 3, que creio que ficaria muito choppy. Ou estou errado?

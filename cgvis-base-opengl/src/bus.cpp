@@ -856,9 +856,9 @@ void Bus::DrawPassengerBadge(
     draw_pair(ndc_x, ndc_y, radius_px);
 }
 
-void Bus::Draw(ObjModel& model)
+void Bus::Draw(ObjModel& model, bool exterior_only)
 {
-    DrawParts(model, false);
+    DrawParts(model, false, exterior_only);
 }
 
 void Bus::DrawGlass(ObjModel& model)
@@ -869,13 +869,25 @@ void Bus::DrawGlass(ObjModel& model)
     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
     glDepthMask(GL_FALSE);
 
-    DrawParts(model, true);
+    DrawParts(model, true, false);
 
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
 }
 
-void Bus::DrawParts(ObjModel& model, bool translucent)
+static bool IsInteriorBusShape(const std::string& shape_name)
+{
+    auto starts_with = [&](const char* prefix) {
+        const size_t n = std::strlen(prefix);
+        return shape_name.size() >= n && shape_name.compare(0, n, prefix) == 0;
+    };
+    return starts_with("17.230\\") ||
+           starts_with("Interno\\") ||
+           starts_with("interior\\") ||
+           starts_with("Money\\");
+}
+
+void Bus::DrawParts(ObjModel& model, bool translucent, bool exterior_only)
 {
     glm::mat4 model_mat = GetModelMatrix();
 
@@ -883,6 +895,8 @@ void Bus::DrawParts(ObjModel& model, bool translucent)
     for (size_t s = 0; s < model.shapes.size(); ++s)
     {
         const std::string& shape_name = model.shapes[s].name;
+        if (exterior_only && IsInteriorBusShape(shape_name))
+            continue;
         glm::mat4 new_model_mat;
 
         // Rodas: sobe/desce pela suspensão, esterça (dianteiras) e gira, em torno do seu centro

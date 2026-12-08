@@ -177,7 +177,16 @@ bool Config_Load(GameConfig& cfg, int desktopW, int desktopH)
         }
         else if (key == "reflections")
         {
-            cfg.reflections = ParseBool(val, cfg.reflections);
+            if (val == "false" || val == "FALSE" || val == "off")
+                cfg.reflections = 0;
+            else if (val == "true" || val == "TRUE" || val == "on")
+                cfg.reflections = 1;
+            else
+            {
+                int v = std::atoi(val.c_str());
+                if (v >= 0 && v <= 2)
+                    cfg.reflections = v;
+            }
         }
         else if (key == "shadows")
         {
@@ -234,7 +243,7 @@ bool Config_Save(const GameConfig& cfg)
     std::fprintf(f, "vsync=%d\n", cfg.vsync ? 1 : 0);
     std::fprintf(f, "hud_scale=%.1f\n", SnapHudScale(cfg.hud_scale));
     std::fprintf(f, "aa_mode=%d\n", cfg.aa_mode);
-    std::fprintf(f, "reflections=%d\n", cfg.reflections ? 1 : 0);
+    std::fprintf(f, "reflections=%d\n", cfg.reflections);
     std::fprintf(f, "shadows=%d\n", cfg.shadows);
     std::fprintf(f, "view_distance=%d\n", cfg.view_distance);
     std::fprintf(f, "audio_muted=%d\n", cfg.audio_muted ? 1 : 0);

@@ -94,6 +94,7 @@ void ScrollCallback(GLFWwindow* window, double xoffset, double yoffset);
 void Correcao_KeyCallback(int key, int action, int mod);
 void ToggleFullscreen(GLFWwindow* window);
 void ApplyVideoMode(GLFWwindow* window, int width, int height, bool fullscreen);
+void ApplyReflectionQuality(int quality);
 void ApplyDebugMode(bool enabled);
 void ClearGameplayInputs();
 void SetWorkingDirectoryToExecutable();
@@ -350,7 +351,6 @@ int main(int argc, char* argv[])
             g_AntiAliasing.SetMode(modes[g_Config.aa_mode]);
     }
     g_Water.Init(curFbW, curFbH);
-    g_Water.config.enable_planar_reflection = g_Config.reflections;
     g_Smoke.Init();
     {
         glm::vec3 body_min(-1.27f, 0.39f, -8.37f), body_max(1.25f, 3.21f, 3.67f);
@@ -361,8 +361,8 @@ int main(int argc, char* argv[])
             body_max = body_it->second.bbox_max;
         }
         g_Mirrors.Init(*branquinhomodel, body_min, body_max);
-        g_Mirrors.SetEnabled(g_Config.reflections);
     }
+    ApplyReflectionQuality(g_Config.reflections);
     splash.PresentLoading(window, 0.96f, 1.0f);
 
     g_Menu.Init(curFbW, curFbH);
@@ -497,18 +497,21 @@ int main(int argc, char* argv[])
         glm::vec3 sky_color = g_Lighting.GetSkyColor();
         const glm::vec4& tree_cull_source = is_free_cam ? g_Camera.free_position : g_Bus.position;
 
-        auto renderOpaqueScene = [&](const glm::mat4& pass_view, const glm::mat4& pass_projection, bool include_ghost, bool reduced_detail) {
+        auto renderOpaqueScene = [&](const glm::mat4& pass_view, const glm::mat4& pass_projection, const glm::vec3& pass_cam_pos, bool include_ghost, bool reduced_detail, bool is_water_refl) {
             glUniformMatrix4fv(g_view_uniform, 1, GL_FALSE, glm::value_ptr(pass_view));
             glUniformMatrix4fv(g_projection_uniform, 1, GL_FALSE, glm::value_ptr(pass_projection));
+            if (g_camera_pos_uniform >= 0)
+                glUniform4f(g_camera_pos_uniform, pass_cam_pos.x, pass_cam_pos.y, pass_cam_pos.z, 1.0f);
 
-            // Renderiza ônibus depois de atualizar a câmera
-            g_Bus.Draw(*branquinhomodel);
+            // Renderiza ônibus depois de atualizar a câmera (em Reflexos = Medio, pula o interior nas passadas de reflexo)
+            const bool exterior_only = (reduced_detail || is_water_refl) && (g_Config.reflections == 1);
+            g_Bus.Draw(*branquinhomodel, exterior_only);
 
-            // Renderiza o terreno multi-material do Campus do Vale
+            // Renderiza o terreno multi-material do Campus do Vale (chunks 64x64 + frustum culling + LOD)
             glm::mat4 model = Matrix_Translate(0.0f, 0.0f, 0.0f);
             glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(model));
             glUniform1i(g_object_id_uniform, PLANE);
-            DrawVirtualObject("terrain");
+            DrawTerrain(pass_view, pass_projection, pass_cam_pos, reduced_detail, is_water_refl);
 
             // Renderiza o meio-fio 3D geométrico apenas no modo jogável (não sobre a foto satélite F10)
             if (!g_SatelliteTerrainMode)
@@ -552,20 +555,22 @@ int main(int argc, char* argv[])
             const glm::mat4 bus_M = g_Bus.GetModelMatrix();
             for (int i = 0; i < g_Mirrors.Count(); ++i)
             {
-                if (!g_Mirrors.ShouldRender(i, bus_M, cam_pos, s_MirrorFrame))
+                if (!g_Mirrors.ShouldRender(i, bus_M, cam_pos, s_MirrorFrame, curTime))
                     continue;
                 glm::mat4 mirror_view, mirror_proj;
-                g_Mirrors.BeginPass(i, bus_M, mirror_view, mirror_proj);
+                glm::vec3 mirror_cam_pos;
+                g_Mirrors.BeginPass(i, bus_M, mirror_view, mirror_proj, mirror_cam_pos, curTime);
                 glClearColor(sky_color.r, sky_color.g, sky_color.b, 1.0f);
                 glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
                 glUseProgram(g_GpuProgramID);
                 g_Lighting.ApplyUniforms(g_GpuProgramID, !is_free_cam, active_focus_pos);
-                glUniform1i(glGetUniformLocation(g_GpuProgramID, "has_satellite_texture"), 0);
+                if (g_has_satellite_texture_uniform >= 0)
+                    glUniform1i(g_has_satellite_texture_uniform, 0);
                 if (g_has_water_system_uniform >= 0)
                     glUniform1i(g_has_water_system_uniform, 0);
                 if (g_clip_plane_uniform >= 0)
                     glUniform4f(g_clip_plane_uniform, 0.0f, 0.0f, 0.0f, 0.0f);
-                renderOpaqueScene(mirror_view, mirror_proj, false, true);
+                renderOpaqueScene(mirror_view, mirror_proj, mirror_cam_pos, false, true, false);
                 g_Mirrors.EndPass(i);
             }
         }
@@ -579,7 +584,8 @@ int main(int argc, char* argv[])
 
             glUseProgram(g_GpuProgramID);
             g_Lighting.ApplyUniforms(g_GpuProgramID, !is_free_cam, active_focus_pos);
-            glUniform1i(glGetUniformLocation(g_GpuProgramID, "has_satellite_texture"), 0);
+            if (g_has_satellite_texture_uniform >= 0)
+                glUniform1i(g_has_satellite_texture_uniform, 0);
             if (g_has_water_system_uniform >= 0)
                 glUniform1i(g_has_water_system_uniform, 1);
             if (g_clip_plane_uniform >= 0)
@@ -587,7 +593,8 @@ int main(int argc, char* argv[])
 
             glEnable(GL_CLIP_DISTANCE0);
             glm::mat4 refl_view = g_Water.ComputeReflectionViewMatrix(g_Camera, g_Bus);
-            renderOpaqueScene(refl_view, projection, false, false);
+            glm::vec3 refl_cam_pos(cam_pos.x, 2.0f * g_Water.GetWaterPlaneY() - cam_pos.y, cam_pos.z);
+            renderOpaqueScene(refl_view, projection, refl_cam_pos, false, false, true);
             glDisable(GL_CLIP_DISTANCE0);
 
             if (g_clip_plane_uniform >= 0)
@@ -603,13 +610,14 @@ int main(int argc, char* argv[])
 
         glUseProgram(g_GpuProgramID);
         g_Lighting.ApplyUniforms(g_GpuProgramID, !is_free_cam && !is_satellite_mode, active_focus_pos);
-        glUniform1i(glGetUniformLocation(g_GpuProgramID, "has_satellite_texture"), is_satellite_mode ? 1 : 0);
+        if (g_has_satellite_texture_uniform >= 0)
+            glUniform1i(g_has_satellite_texture_uniform, is_satellite_mode ? 1 : 0);
         if (g_has_water_system_uniform >= 0)
             glUniform1i(g_has_water_system_uniform, water_active ? 1 : 0);
         if (g_clip_plane_uniform >= 0)
             glUniform4f(g_clip_plane_uniform, 0.0f, 0.0f, 0.0f, 0.0f);
 
-        renderOpaqueScene(view, projection, true, false);
+        renderOpaqueScene(view, projection, cam_pos, true, false, false);
 
         // 3. Captura cor + profundidade da cena opaca e renderiza a superfície da água (estilo Star Fox)
         if (water_active)
@@ -816,6 +824,31 @@ void ClearGameplayInputs()
     g_Camera.keyW = g_Camera.keyA = g_Camera.keyS = g_Camera.keyD = false;
     g_Camera.keySpace = g_Camera.keyX = g_Camera.keyShift = false;
     g_Camera.left_button_pressed = false;
+}
+
+void ApplyReflectionQuality(int quality)
+{
+    if (quality < 0) quality = 0;
+    if (quality > 2) quality = 2;
+    g_Config.reflections = quality;
+
+    if (quality == 0)
+    {
+        g_Mirrors.SetEnabled(false);
+        g_Water.config.enable_planar_reflection = false;
+    }
+    else if (quality == 1)
+    {
+        g_Mirrors.SetEnabled(true);
+        g_Mirrors.SetMaxFps(30.0f);
+        g_Water.config.enable_planar_reflection = true;
+    }
+    else
+    {
+        g_Mirrors.SetEnabled(true);
+        g_Mirrors.SetMaxFps(0.0f);
+        g_Water.config.enable_planar_reflection = true;
+    }
 }
 
 void ApplyDebugMode(bool enabled)
@@ -1034,6 +1067,7 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
         if (key == GLFW_KEY_R && action == GLFW_PRESS)
         {
             LoadShadersFromFiles();
+            g_Lighting.InvalidateUniformCache();
             g_AntiAliasing.ReloadShaders();
             g_Water.ReloadShaders();
             g_Smoke.ReloadShaders();

@@ -30,6 +30,7 @@ extern float g_HudScale;
 extern std::vector<ResolutionOption> g_AvailableResolutions;
 
 void ApplyVideoMode(GLFWwindow* window, int width, int height, bool fullscreen);
+void ApplyReflectionQuality(int quality);
 void ToggleFullscreen(GLFWwindow* window);
 void ApplyDebugMode(bool enabled);
 
@@ -40,6 +41,13 @@ namespace
 {
 
 const GLuint kMenuTextureUnit = 29; // Livre (cena 0..8, AA 14, mat 15, splash 30, texto 31)
+
+const char* const kReflectionLabels[] = {
+    "Desativados",
+    "Medio",
+    "Alto"
+};
+const int kNumReflections = 3;
 
 const char* const kShadowLabels[] = {
     "Desligado",
@@ -291,7 +299,7 @@ MenuSystem::MenuSystem()
     , m_SelectedIndex(0)
     , m_OpenAlpha(0.0f)
     , m_ResolutionIndex(0)
-    , m_ReflectionsEnabled(true)
+    , m_ReflectionQuality(1)
     , m_ShadowQuality(0)
     , m_PanelProgram(0)
     , m_TexProgram(0)
@@ -399,9 +407,9 @@ void MenuSystem::Init(int fbW, int fbH)
     CreateBlurFramebuffers(m_FbW, m_FbH);
 
     // Sincroniza estado inicial a partir de g_Config
-    m_ReflectionsEnabled = g_Config.reflections;
-    m_ShadowQuality      = g_Config.shadows;
-    m_ResolutionIndex    = 0;
+    m_ReflectionQuality = std::max(0, std::min(2, g_Config.reflections));
+    m_ShadowQuality     = g_Config.shadows;
+    m_ResolutionIndex   = 0;
     for (int i = 0; i < static_cast<int>(g_AvailableResolutions.size()); ++i)
     {
         if (g_AvailableResolutions[i].width == g_Config.resolution_width &&
@@ -411,8 +419,7 @@ void MenuSystem::Init(int fbW, int fbH)
             break;
         }
     }
-    g_Mirrors.SetEnabled(m_ReflectionsEnabled);
-    g_Water.config.enable_planar_reflection = m_ReflectionsEnabled;
+    ApplyReflectionQuality(m_ReflectionQuality);
 
     m_Screen        = MenuScreen::MainMenu;
     m_ReturnScreen  = MenuScreen::MainMenu;
@@ -930,7 +937,7 @@ void MenuSystem::Render(GLFWwindow* window)
             g_VsyncEnabled ? "Ativado" : "Desativado",
             hudBuf,
             g_AntiAliasing.GetModeLabel(),
-            m_ReflectionsEnabled ? "Ativados" : "Desativados",
+            kReflectionLabels[m_ReflectionQuality],
             kShadowLabels[m_ShadowQuality],
             treeLabel,
             g_Audio.IsMuted() ? "Mudo" : "Ligado",
@@ -1149,10 +1156,8 @@ void MenuSystem::ActivateItem(GLFWwindow* window, int index, int dir)
             }
 
             case SET_REFLECTIONS:
-                m_ReflectionsEnabled = !m_ReflectionsEnabled;
-                g_Config.reflections = m_ReflectionsEnabled;
-                g_Mirrors.SetEnabled(m_ReflectionsEnabled);
-                g_Water.config.enable_planar_reflection = m_ReflectionsEnabled;
+                m_ReflectionQuality = (m_ReflectionQuality + dir + kNumReflections) % kNumReflections;
+                ApplyReflectionQuality(m_ReflectionQuality);
                 changed = true;
                 break;
 

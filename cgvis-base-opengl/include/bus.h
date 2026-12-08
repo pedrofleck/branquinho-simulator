@@ -174,8 +174,8 @@ public:
     // Ponto central do ônibus em coordenadas de mundo (alvo da câmera orbital)
     glm::vec4 GetCenterGlobal() const;
 
-    // Renderiza as partes opacas do ônibus
-    void Draw(ObjModel& model);
+    // Renderiza as partes opacas do ônibus (exterior_only pula formas internas pesadas em reflexos)
+    void Draw(ObjModel& model, bool exterior_only = false);
 
     // Renderiza os vidros translúcidos (com blending); chamar depois de toda a cena opaca
     void DrawGlass(ObjModel& model);
@@ -203,7 +203,7 @@ public:
 
 private:
     // Desenha os materiais opacos (translucent = false) ou só os translúcidos (true)
-    void DrawParts(ObjModel& model, bool translucent);
+    void DrawParts(ObjModel& model, bool translucent, bool exterior_only = false);
 
     mutable bool  last_badge_valid;
     mutable float last_badge_mid_x;

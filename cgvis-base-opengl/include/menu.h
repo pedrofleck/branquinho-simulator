@@ -13,7 +13,7 @@
 //       * V-Sync (funcional)
 //       * Escala da HUD (Hi-DPI): 1.0x (padrao) / 1.5x / 2.0x (funcional)
 //       * Anti-Aliasing: Desligado / FXAA (padrao) / MSAA 2x / 4x / 8x (funcional)
-//       * Reflexos: Ativados / Desativados (agua planar + retrovisores, funcional)
+//       * Reflexos: Desativados / Medio (padrao) / Alto (agua planar + retrovisores)
 //       * Sombras: Desligado (padrao) / Baixo / Alto (placeholder)
 //       * Distancia de Visao (arvores, postes e predios): Baixa / Media / Todas (funcional)
 //       * Audio: Ligado / Mudo (funcional)
@@ -99,8 +99,8 @@ private:
     float m_OpenAlpha;
 
     // Configurações mantidas pelo menu
-    int  m_ResolutionIndex;      // 0..3 (placeholder)
-    bool m_ReflectionsEnabled;   // true por padrão
+    int  m_ResolutionIndex;      // índice em g_AvailableResolutions
+    int  m_ReflectionQuality;    // 0 = Desativados, 1 = Medio (padrão), 2 = Alto
     int  m_ShadowQuality;        // 0 = Desligado (padrão), 1 = Baixo, 2 = Alto (placeholder)
 
     // Recursos OpenGL

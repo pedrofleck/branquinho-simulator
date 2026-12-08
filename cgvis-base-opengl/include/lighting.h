@@ -167,6 +167,7 @@ public:
     // ativo na GPU (sun_direction, sun_color, ambient_color, fog_color, fog_density,
     // além dos faróis ativos e dos postes mais próximos de focus_pos).
     void ApplyUniforms(GLuint gpu_program_id, bool fog_enabled = true, glm::vec3 focus_pos = glm::vec3(0.0f)) const;
+    void InvalidateUniformCache() const;
 
     // Adiciona um poste de luz (lightpole.obj) na posição de chão especificada (X, Y, Z),
     // calculando sua matriz Model e registrando automaticamente o ponto de luz no topo.
@@ -207,11 +208,49 @@ public:
     void DrawCameraLightGlare(GLFWwindow* window, const glm::mat4& view, const glm::mat4& projection, const glm::vec3& cam_pos);
 
 private:
+    static const int kMaxPointLightsCache = 24;
+    static const int kMaxCachedPrograms   = 8;
+
+    struct PointLightUniformLocs
+    {
+        GLint position;
+        GLint direction;
+        GLint color;
+        GLint intensity;
+        GLint constant;
+        GLint linear;
+        GLint quadratic;
+        GLint inner_cutoff_cos;
+        GLint outer_cutoff_cos;
+    };
+
+    struct ProgramUniformCache
+    {
+        GLuint                program_id;
+        GLint                 sun_direction;
+        GLint                 sun_color;
+        GLint                 ambient_color;
+        GLint                 fog_color;
+        GLint                 fog_density;
+        GLint                 street_lamp_factor;
+        GLint                 num_point_lights;
+        PointLightUniformLocs point_lights[kMaxPointLightsCache];
+    };
+
+    mutable ProgramUniformCache uniform_cache[kMaxCachedPrograms];
+    mutable int                 uniform_cache_count;
+
     bool   glare_gl_initialized;
     GLuint glare_program_id;
     GLuint glare_vao;
     GLuint glare_vbo;
+    GLint  glare_loc_col;
+    GLint  glare_loc_str;
+    GLint  glare_loc_star;
+    GLint  glare_loc_strk;
+    GLint  glare_loc_mode;
 
+    const ProgramUniformCache& GetOrBuildUniformCache(GLuint program_id) const;
     void InitGlareResources();
     void SyncSunAngleFromTime();
     void AdvanceTimeHours(double delta_hours);

@@ -63,6 +63,7 @@ in float v_terrain_zone; // +1.0 = asfalto escuro com meio-fio, -1.0 = entorno c
 uniform mat4 model;       // Matriz Model: coordenadas locais -> coordenadas do mundo
 uniform mat4 view;        // Matriz View: coordenadas do mundo -> coordenadas da câmera
 uniform mat4 projection;  // Matriz Projection: coordenadas da câmera -> NDC
+uniform vec4 camera_position; // Posição da câmera no mundo (evita inverse(view) por pixel)
 
 // ----------------------------------------------------------------------------
 // Identificador do Objeto e Bounding Box
@@ -159,6 +160,12 @@ out vec4 color;  // Cor RGBA final do fragmento enviada para o Framebuffer
 #define M_PI   3.14159265358979323846
 #define M_PI_2 1.57079632679489661923
 
+float Pow5(float x)
+{
+    float x2 = x * x;
+    return x2 * x2 * x;
+}
+
 // ----------------------------------------------------------------------------
 // Calcula a contribuição de uma fonte de luz pontual direcionada (poste ou farol)
 // utilizando os parâmetros do painel de ajuste em tempo real + estado do C++.
@@ -166,15 +173,25 @@ out vec4 color;  // Cor RGBA final do fragmento enviada para o Framebuffer
 vec3 CalcPointLight(PointLight light, vec4 n, vec4 p, vec4 v, vec3 Kd0, vec3 Ks, float q)
 {
     vec3  light_vec = light.position - p.xyz;
-    float dist      = length(light_vec);
-    vec4  l         = vec4(light_vec / dist, 0.0);
+    float dist2     = dot(light_vec, light_vec);
+    if (dist2 < 1e-6 || dist2 > 40000.0)
+        return vec3(0.0);
 
-    // Vetor que vai da fonte de luz até o fragmento
-    vec3  light_to_frag = -l.xyz;
+    bool is_street_lamp = (light.direction.y < -0.9);
+    if (is_street_lamp && light_vec.y <= 0.0)
+        return vec3(0.0);
+
+    float inv_dist = inversesqrt(dist2);
+    vec3  l_xyz    = light_vec * inv_dist;
+    float NdotL    = dot(n.xyz, l_xyz);
+    if (NdotL <= 0.0)
+        return vec3(0.0);
+
+    float dist          = dist2 * inv_dist;
+    vec3  light_to_frag = -l_xyz;
     vec3  spot_dir      = normalize(light.direction);
     float cos_theta     = dot(light_to_frag, spot_dir);
 
-    bool  is_street_lamp = (spot_dir.y < -0.9);
     float spot_intensity = 0.0;
     float attenuation    = 0.0;
     vec3  final_light_color;
@@ -187,7 +204,7 @@ vec3 CalcPointLight(PointLight light, vec4 n, vec4 p, vec4 v, vec3 Kd0, vec3 Ks,
 
         float epsilon  = max(0.0001, LAMP_INNER_COS - LAMP_OUTER_COS);
         spot_intensity = clamp((cos_theta - LAMP_OUTER_COS) / epsilon, 0.0, 1.0);
-        attenuation    = 1.0 / (LAMP_ATT_CONSTANT + LAMP_ATT_LINEAR * dist + LAMP_ATT_QUADRATIC * (dist * dist));
+        attenuation    = 1.0 / (LAMP_ATT_CONSTANT + LAMP_ATT_LINEAR * dist + LAMP_ATT_QUADRATIC * dist2);
         final_light_color = (LAMP_COLOR * light.color) * (LAMP_INTENSITY * light.intensity);
     }
     else if (light.outer_cutoff_cos < 0.0)
@@ -199,7 +216,7 @@ vec3 CalcPointLight(PointLight light, vec4 n, vec4 p, vec4 v, vec3 Kd0, vec3 Ks,
         float eps      = max(0.0001, light.inner_cutoff_cos - light.outer_cutoff_cos);
         spot_intensity = clamp((cos_theta - light.outer_cutoff_cos) / eps, 0.0, 1.0);
         spot_intensity = spot_intensity * (0.5 + 0.5 * spot_intensity);
-        attenuation    = 1.0 / (light.constant + light.linear * dist + light.quadratic * (dist * dist));
+        attenuation    = 1.0 / (light.constant + light.linear * dist + light.quadratic * dist2);
         final_light_color = light.color * (HEADLIGHT_INTENSITY * light.intensity);
     }
     else
@@ -217,16 +234,16 @@ vec3 CalcPointLight(PointLight light, vec4 n, vec4 p, vec4 v, vec3 Kd0, vec3 Ks,
         float spill_beam = clamp((cos_theta - HEADLIGHT_SPILL_COS) / spill_eps, 0.0, 1.0);
 
         spot_intensity    = max(core_beam, spill_beam * HEADLIGHT_SPILL_INTENSITY);
-        attenuation       = 1.0 / (light.constant + light.linear * dist + light.quadratic * (dist * dist));
+        attenuation       = 1.0 / (light.constant + light.linear * dist + light.quadratic * dist2);
         final_light_color = (HEADLIGHT_COLOR * light.color) * (HEADLIGHT_INTENSITY * light.intensity);
     }
 
+    vec4  l     = vec4(l_xyz, 0.0);
     vec4  h     = normalize(l + v);
-    float NdotL = max(0.0, dot(n, l));
     float NdotH = max(0.0, dot(n, h));
     float LdotH = max(0.0, dot(l, h));
 
-    vec3  fresnel  = Ks + (vec3(1.0) - Ks) * pow(1.0 - LdotH, 5.0);
+    vec3  fresnel  = Ks + (vec3(1.0) - Ks) * Pow5(1.0 - LdotH);
     vec3  specular = fresnel * pow(NdotH, q) * NdotL;
 
     return (Kd0 * NdotL + specular) * final_light_color * attenuation * spot_intensity;
@@ -237,9 +254,6 @@ void main()
     // ========================================================================
     // 1. Posição da Câmera e Vetores Geométricos de Iluminação
     // ========================================================================
-    vec4 origin = vec4(0.0, 0.0, 0.0, 1.0);
-    vec4 camera_position = inverse(view) * origin;
-
     vec4 p = position_world;
     vec4 n = normalize(normal);
     vec4 l = normalize(sun_direction);
@@ -401,7 +415,8 @@ void main()
                 w_building  *= inv_w;
             }
 
-            // Amostragem métrica das 8 texturas placeholder no Texture2DArray (sem usar o satélite borrado como piso)
+            // Amostragem métrica condicional das 8 texturas no Texture2DArray
+            // Calcula gradientes antes dos desvios para preservar exatamente o mipmapping
             vec2 world_m = vec2(U, V) * TERRAIN_WORLD_METERS;
 
             vec2 uv_road     = world_m / 4.8;
@@ -410,62 +425,99 @@ void main()
             vec2 uv_org_far  = world_m / 19.0 + vec2(0.37, 0.71);
             vec2 uv_water    = world_m / 11.0;
             vec2 uv_building = world_m / 6.0;
+            vec2 uv_macro    = vec2(U, V);
 
-            vec3 c_asph_main = texture(TerrainMaterials, vec3(uv_road,     0.0)).rgb;
-            vec3 c_asph_sec  = texture(TerrainMaterials, vec3(uv_road,     1.0)).rgb;
-            vec3 c_sidewalk_base = texture(TerrainMaterials, vec3(uv_sidewalk, 2.0)).rgb;
-            vec3 c_sidewalk = c_sidewalk_base;
-            if (sidewalk_style == 1)
+            vec2 dx_road     = dFdx(uv_road);     vec2 dy_road     = dFdy(uv_road);
+            vec2 dx_sidewalk = dFdx(uv_sidewalk); vec2 dy_sidewalk = dFdy(uv_sidewalk);
+            vec2 dx_organic  = dFdx(uv_organic);  vec2 dy_organic  = dFdy(uv_organic);
+            vec2 dx_org_far  = dFdx(uv_org_far);  vec2 dy_org_far  = dFdy(uv_org_far);
+            vec2 dx_water    = dFdx(uv_water);    vec2 dy_water    = dFdy(uv_water);
+            vec2 dx_building = dFdx(uv_building); vec2 dy_building = dFdy(uv_building);
+            vec2 dx_macro    = dFdx(uv_macro);    vec2 dy_macro    = dFdy(uv_macro);
+
+            vec3 mat_color = vec3(0.0);
+
+            if (w_asph_main > 0.001)
+                mat_color += w_asph_main * textureGrad(TerrainMaterials, vec3(uv_road, 0.0), dx_road, dy_road).rgb;
+
+            if (w_asph_sec > 0.001)
+                mat_color += w_asph_sec * textureGrad(TerrainMaterials, vec3(uv_road, 1.0), dx_road, dy_road).rgb;
+
+            if (w_sidewalk > 0.001)
             {
-                // Pedra de Basalto (lajotas irregulares cinza-azuladas com rejunte escuro)
-                vec2 tile_uv = world_m / vec2(0.42, 0.56);
-                float row = floor(tile_uv.y);
-                tile_uv.x += mod(row, 2.0) * 0.5;
-                vec2 cell = floor(tile_uv);
-                vec2 f    = fract(tile_uv);
-                float h_stone = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
-                float seam_x = smoothstep(0.0, 0.06, f.x) * smoothstep(1.0, 0.94, f.x);
-                float seam_y = smoothstep(0.0, 0.05, f.y) * smoothstep(1.0, 0.95, f.y);
-                float seam   = seam_x * seam_y;
-                vec3 basalt  = mix(vec3(0.23, 0.25, 0.28), vec3(0.35, 0.37, 0.41), h_stone);
-                float grain  = dot(c_sidewalk_base, vec3(0.333));
-                basalt *= mix(0.84, 1.16, grain);
-                vec3 mortar  = vec3(0.11, 0.11, 0.12);
-                c_sidewalk   = mix(mortar, basalt, seam);
+                vec3 c_sidewalk_base = textureGrad(TerrainMaterials, vec3(uv_sidewalk, 2.0), dx_sidewalk, dy_sidewalk).rgb;
+                vec3 c_sidewalk = c_sidewalk_base;
+                if (sidewalk_style == 1)
+                {
+                    // Pedra de Basalto (lajotas irregulares cinza-azuladas com rejunte escuro)
+                    vec2 tile_uv = world_m / vec2(0.42, 0.56);
+                    float row = floor(tile_uv.y);
+                    tile_uv.x += mod(row, 2.0) * 0.5;
+                    vec2 cell = floor(tile_uv);
+                    vec2 f    = fract(tile_uv);
+                    float h_stone = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
+                    float seam_x = smoothstep(0.0, 0.06, f.x) * smoothstep(1.0, 0.94, f.x);
+                    float seam_y = smoothstep(0.0, 0.05, f.y) * smoothstep(1.0, 0.95, f.y);
+                    float seam   = seam_x * seam_y;
+                    vec3 basalt  = mix(vec3(0.23, 0.25, 0.28), vec3(0.35, 0.37, 0.41), h_stone);
+                    float grain  = dot(c_sidewalk_base, vec3(0.333));
+                    basalt *= mix(0.84, 1.16, grain);
+                    vec3 mortar  = vec3(0.11, 0.11, 0.12);
+                    c_sidewalk   = mix(mortar, basalt, seam);
+                }
+                else
+                {
+                    // Concreto com juntas sutis de 1.0 m
+                    vec2 jc = abs(fract(world_m) - 0.5);
+                    float joint = smoothstep(0.47, 0.50, max(jc.x, jc.y));
+                    c_sidewalk = mix(c_sidewalk_base, c_sidewalk_base * 0.78, joint * 0.55);
+                }
+                mat_color += w_sidewalk * c_sidewalk;
+            }
+
+            if (w_grass > 0.001)
+            {
+                vec3 c_grass = mix(textureGrad(TerrainMaterials, vec3(uv_organic, 3.0), dx_organic, dy_organic).rgb,
+                                   textureGrad(TerrainMaterials, vec3(uv_org_far, 3.0), dx_org_far, dy_org_far).rgb, 0.28);
+                mat_color += w_grass * c_grass;
+            }
+
+            if (w_forest > 0.001)
+            {
+                vec3 c_forest = mix(textureGrad(TerrainMaterials, vec3(uv_organic, 4.0), dx_organic, dy_organic).rgb,
+                                    textureGrad(TerrainMaterials, vec3(uv_org_far, 4.0), dx_org_far, dy_org_far).rgb, 0.28);
+                mat_color += w_forest * c_forest;
+            }
+
+            if (w_dirt > 0.001 || (w_water > 0.001 && has_water_system == 1))
+            {
+                vec3 c_dirt = mix(textureGrad(TerrainMaterials, vec3(uv_organic, 5.0), dx_organic, dy_organic).rgb,
+                                  textureGrad(TerrainMaterials, vec3(uv_org_far, 5.0), dx_org_far, dy_org_far).rgb, 0.28);
+                if (w_dirt > 0.001)
+                    mat_color += w_dirt * c_dirt;
+                if (w_water > 0.001 && has_water_system == 1)
+                    mat_color += w_water * (c_dirt * vec3(0.22, 0.26, 0.24));
+            }
+
+            if (w_water > 0.001 && has_water_system == 0)
+                mat_color += w_water * textureGrad(TerrainMaterials, vec3(uv_water, 6.0), dx_water, dy_water).rgb;
+
+            if (w_building > 0.001)
+                mat_color += w_building * textureGrad(TerrainMaterials, vec3(uv_building, 7.0), dx_building, dy_building).rgb;
+
+            // Modulação cromática sutil (chroma-only) apenas sobre grama/mata/terra
+            float w_organic = clamp(w_grass + w_forest + w_dirt, 0.0, 1.0);
+            if (w_organic > 0.001)
+            {
+                vec3 macro_col   = textureGrad(TerrainMacroAlbedo, uv_macro, dx_macro, dy_macro).rgb;
+                float macro_lum  = max(dot(macro_col, vec3(0.299, 0.587, 0.114)), 0.015);
+                vec3 chroma_tint = clamp(macro_col / macro_lum, vec3(0.75), vec3(1.25));
+                Kd0 = mat_color * mix(vec3(1.0), chroma_tint, TERRAIN_MACRO_TINT_STRENGTH * w_organic);
             }
             else
             {
-                // Concreto com juntas sutis de 1.0 m
-                vec2 jc = abs(fract(world_m) - 0.5);
-                float joint = smoothstep(0.47, 0.50, max(jc.x, jc.y));
-                c_sidewalk = mix(c_sidewalk_base, c_sidewalk_base * 0.78, joint * 0.55);
+                Kd0 = mat_color;
             }
-            vec3 c_grass     = mix(texture(TerrainMaterials, vec3(uv_organic, 3.0)).rgb,
-                                   texture(TerrainMaterials, vec3(uv_org_far, 3.0)).rgb, 0.28);
-            vec3 c_forest    = mix(texture(TerrainMaterials, vec3(uv_organic, 4.0)).rgb,
-                                   texture(TerrainMaterials, vec3(uv_org_far, 4.0)).rgb, 0.28);
-            vec3 c_dirt      = mix(texture(TerrainMaterials, vec3(uv_organic, 5.0)).rgb,
-                                   texture(TerrainMaterials, vec3(uv_org_far, 5.0)).rgb, 0.28);
-            vec3 c_water     = (has_water_system == 1)
-                             ? (c_dirt * vec3(0.22, 0.26, 0.24))
-                             : texture(TerrainMaterials, vec3(uv_water,    6.0)).rgb;
-            vec3 c_building  = texture(TerrainMaterials, vec3(uv_building, 7.0)).rgb;
-
-            vec3 mat_color = w_asph_main * c_asph_main
-                           + w_asph_sec  * c_asph_sec
-                           + w_sidewalk  * c_sidewalk
-                           + w_grass     * c_grass
-                           + w_forest    * c_forest
-                           + w_dirt      * c_dirt
-                           + w_water     * c_water
-                           + w_building  * c_building;
-
-            // Modulação cromática sutil (chroma-only) apenas sobre grama/mata/terra
-            vec3 macro_col   = texture(TerrainMacroAlbedo, vec2(U, V)).rgb;
-            float macro_lum  = max(dot(macro_col, vec3(0.299, 0.587, 0.114)), 0.015);
-            vec3 chroma_tint = clamp(macro_col / macro_lum, vec3(0.75), vec3(1.25));
-            float w_organic  = clamp(w_grass + w_forest + w_dirt, 0.0, 1.0);
-            Kd0 = mat_color * mix(vec3(1.0), chroma_tint, TERRAIN_MACRO_TINT_STRENGTH * w_organic);
 
             // Propriedades fotométricas padrão de terreno (água com textura estática simples por enquanto)
             float w_asph  = w_asph_main + w_asph_sec;
@@ -663,7 +715,7 @@ void main()
     float NdotH = max(0.0, dot(n, h));
     float LdotH = max(0.0, dot(l, h));
 
-    vec3 fresnel = Ks + (vec3(1.0) - Ks) * pow(1.0 - LdotH, 5.0);
+    vec3 fresnel = Ks + (vec3(1.0) - Ks) * Pow5(1.0 - LdotH);
     vec3 specular_term = fresnel * pow(NdotH, q) * NdotL;
 
     vec3 lit_color = Kd0 * ambient_color + (Kd0 * NdotL + specular_term) * sun_color;
@@ -684,7 +736,7 @@ void main()
         vec3  env    = (r.y >= 0.0) ? mix(hor, zenith, r.y)
                                     : mix(hor, ground, clamp(-r.y * 4.0, 0.0, 1.0));
         float NdotV  = max(0.0, dot(n, v));
-        vec3  F      = Ks + (vec3(1.0) - Ks) * pow(1.0 - NdotV, 5.0);
+        vec3  F      = Ks + (vec3(1.0) - Ks) * Pow5(1.0 - NdotV);
         lit_color   += F * env * 0.8;
 
         // Vidro: a parcela refletida (Fresnel) não deixa passar a luz de trás,
