@@ -35,6 +35,7 @@
 #include "camera.h"
 #include "bus.h"
 #include "lighting.h"
+#include "skybox.h"
 #include "props.h"
 #include "passengers.h"
 #include "terrain_editor.h"
@@ -352,6 +353,7 @@ int main(int argc, char* argv[])
     }
     g_Water.Init(curFbW, curFbH);
     g_Lighting.Resize(curFbW, curFbH);
+    g_Skybox.Init("../../../data/sky/");
     g_Smoke.Init();
     {
         glm::vec3 body_min(-1.27f, 0.39f, -8.37f), body_max(1.25f, 3.21f, 3.67f);
@@ -364,7 +366,164 @@ int main(int argc, char* argv[])
         g_Mirrors.Init(*branquinhomodel, body_min, body_max);
     }
     ApplyReflectionQuality(g_Config.reflections);
+
+    auto renderOpaqueScene = [&](const glm::mat4& pass_view,
+                                 const glm::mat4& pass_projection,
+                                 const glm::vec3& pass_cam_pos,
+                                 const glm::vec4& tree_cull_source,
+                                 const glm::vec3& active_focus_pos,
+                                 bool             is_free_cam,
+                                 bool             include_ghost,
+                                 bool             reduced_detail,
+                                 bool             is_water_refl) {
+        glUniformMatrix4fv(g_view_uniform, 1, GL_FALSE, glm::value_ptr(pass_view));
+        glUniformMatrix4fv(g_projection_uniform, 1, GL_FALSE, glm::value_ptr(pass_projection));
+        if (g_camera_pos_uniform >= 0)
+            glUniform4f(g_camera_pos_uniform, pass_cam_pos.x, pass_cam_pos.y, pass_cam_pos.z, 1.0f);
+
+        // Renderiza ônibus depois de atualizar a câmera (em Reflexos = Medio, pula o interior nas passadas de reflexo)
+        const bool exterior_only = (reduced_detail || is_water_refl) && (g_Config.reflections == 1);
+        g_Bus.Draw(*branquinhomodel, exterior_only);
+
+        // Renderiza o terreno multi-material do Campus do Vale (chunks 64x64 + frustum culling + LOD)
+        glm::mat4 model = Matrix_Translate(0.0f, 0.0f, 0.0f);
+        glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(model));
+        glUniform1i(g_object_id_uniform, PLANE);
+        DrawTerrain(pass_view, pass_projection, pass_cam_pos, reduced_detail, is_water_refl);
+
+        // Renderiza o meio-fio 3D geométrico apenas no modo jogável (não sobre a foto satélite F10)
+        if (!g_SatelliteTerrainMode)
+            DrawRoadCurbs();
+
+        // Alcance de renderização unificado (árvores, postes e prédios/props)
+        float tree_r = g_TreeDrawRadius;
+        float pole_r = 450.0f;
+        float prop_r = 550.0f;
+        if (g_TreeDrawRadius <= 0.0f)
+        {
+            pole_r = 0.0f;
+            prop_r = 0.0f;
+        }
+        else if (g_TreeDrawRadius <= kTreeRadiusLow + 1.0f)
+        {
+            pole_r = 260.0f;
+            prop_r = 320.0f;
+        }
+
+        // Renderiza as árvores 3D conforme o raio configurado (F6/F7/F8 ou Menu); em câmera livre (F11), o círculo acompanha a câmera
+        DrawTreeForest(
+            glm::vec3(tree_cull_source.x, tree_cull_source.y, tree_cull_source.z),
+            reduced_detail ? ((tree_r <= 0.0f) ? 120.0f : std::min(tree_r, 120.0f)) : tree_r
+        );
+
+        // Renderiza os postes de iluminação e suas lâmpadas superiores (com culling de distância no modo normal)
+        g_Lighting.DrawLightPoles(active_focus_pos, reduced_detail ? 220.0f : (is_free_cam ? 0.0f : pole_r));
+
+        // Renderiza os props genéricos do cenário (prédios, paradas, etc.) e o preview do editor 3D
+        g_Props.Draw(active_focus_pos, reduced_detail ? 260.0f : (is_free_cam ? 0.0f : prop_r));
+        if (include_ghost)
+            g_Props.DrawGhostPreview();
+    };
+
+    // Pré-aquecimento silencioso da GPU (shaders solares/glare, FBOs e pipeline states) antes do menu inicial
+    g_Lighting.WarmupGpu(curFbW, curFbH);
     splash.PresentLoading(window, 0.96f, 1.0f);
+    {
+        glDisable(GL_BLEND);
+        glEnable(GL_DEPTH_TEST);
+        glEnable(GL_CULL_FACE);
+        glCullFace(GL_BACK);
+        glFrontFace(GL_CCW);
+
+        g_Bus.UpdatePos(0.0);
+        g_Camera.UpdateOrbitCamera(0.0, g_Bus);
+        g_Lighting.UpdateBusHeadlights(g_Bus.GetModelMatrix(), g_Bus.yaw, g_Bus.headlight_state, g_Bus.IsHighBeamActive());
+        g_Lighting.UpdateBusRearLights(
+            g_Bus.GetModelMatrix(), g_Bus.yaw,
+            false, false, false, false, false
+        );
+
+        glm::vec4 w_cam_pos4, w_cam_dir4, w_cam_up4;
+        g_Camera.GetCameraBasis(g_Bus, w_cam_pos4, w_cam_dir4, w_cam_up4);
+        const glm::vec3 w_cam_pos(w_cam_pos4.x, w_cam_pos4.y, w_cam_pos4.z);
+        const glm::vec3 w_focus_pos(g_Bus.position.x, g_Bus.position.y, g_Bus.position.z);
+        const glm::mat4 w_view       = g_Camera.ComputeViewMatrix(g_Bus);
+        const glm::mat4 w_projection = g_Camera.ComputeProjectionMatrix();
+        const glm::vec3 w_sky_color  = g_Lighting.GetSkyColor();
+
+        if (g_Mirrors.IsReady())
+        {
+            const glm::mat4 bus_M = g_Bus.GetModelMatrix();
+            for (int i = 0; i < g_Mirrors.Count(); ++i)
+            {
+                glm::mat4 m_view, m_proj;
+                glm::vec3 m_cam_pos;
+                g_Mirrors.BeginPass(i, bus_M, m_view, m_proj, m_cam_pos, 0.0);
+                glClearColor(w_sky_color.r, w_sky_color.g, w_sky_color.b, 1.0f);
+                glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+                glUseProgram(g_GpuProgramID);
+                g_Lighting.ApplyUniforms(g_GpuProgramID, true, w_focus_pos);
+                if (g_has_satellite_texture_uniform >= 0) glUniform1i(g_has_satellite_texture_uniform, 0);
+                if (g_has_water_system_uniform >= 0)      glUniform1i(g_has_water_system_uniform, 0);
+                if (g_clip_plane_uniform >= 0)            glUniform4f(g_clip_plane_uniform, 0.0f, 0.0f, 0.0f, 0.0f);
+                renderOpaqueScene(m_view, m_proj, m_cam_pos, g_Bus.position, w_focus_pos, false, false, true, false);
+                g_Skybox.Draw(m_view, m_proj, g_Lighting, true, 0.0f);
+                g_Lighting.DrawSunSkyDisc(m_view, m_proj);
+                g_Mirrors.EndPass(i);
+            }
+        }
+
+        const bool w_water_active = g_Water.IsReady();
+        if (w_water_active && g_Water.config.enable_planar_reflection)
+        {
+            g_Water.BeginReflectionPass();
+            glClearColor(w_sky_color.r, w_sky_color.g, w_sky_color.b, 1.0f);
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+            glUseProgram(g_GpuProgramID);
+            g_Lighting.ApplyUniforms(g_GpuProgramID, true, w_focus_pos);
+            if (g_has_satellite_texture_uniform >= 0) glUniform1i(g_has_satellite_texture_uniform, 0);
+            if (g_has_water_system_uniform >= 0)      glUniform1i(g_has_water_system_uniform, 1);
+            if (g_clip_plane_uniform >= 0)            glUniform4f(g_clip_plane_uniform, 0.0f, 1.0f, 0.0f, -g_Water.GetWaterPlaneY() + 0.12f);
+            glEnable(GL_CLIP_DISTANCE0);
+            const glm::mat4 refl_view = g_Water.ComputeReflectionViewMatrix(g_Camera, g_Bus);
+            const glm::vec3 refl_cam_pos(w_cam_pos.x, 2.0f * g_Water.GetWaterPlaneY() - w_cam_pos.y, w_cam_pos.z);
+            renderOpaqueScene(refl_view, w_projection, refl_cam_pos, g_Bus.position, w_focus_pos, false, false, false, true);
+            glDisable(GL_CLIP_DISTANCE0);
+            g_Skybox.Draw(refl_view, w_projection, g_Lighting, true, 0.0f);
+            g_Lighting.DrawSunSkyDisc(refl_view, w_projection);
+            if (g_clip_plane_uniform >= 0) glUniform4f(g_clip_plane_uniform, 0.0f, 0.0f, 0.0f, 0.0f);
+            g_Water.EndReflectionPass();
+        }
+
+        g_AntiAliasing.BeginScenePass();
+        glClearColor(w_sky_color.r, w_sky_color.g, w_sky_color.b, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        glUseProgram(g_GpuProgramID);
+        g_Lighting.ApplyUniforms(g_GpuProgramID, true, w_focus_pos);
+        if (g_has_satellite_texture_uniform >= 0) glUniform1i(g_has_satellite_texture_uniform, 0);
+        if (g_has_water_system_uniform >= 0)      glUniform1i(g_has_water_system_uniform, w_water_active ? 1 : 0);
+        if (g_clip_plane_uniform >= 0)            glUniform4f(g_clip_plane_uniform, 0.0f, 0.0f, 0.0f, 0.0f);
+        renderOpaqueScene(w_view, w_projection, w_cam_pos, g_Bus.position, w_focus_pos, false, false, false, false);
+        g_Skybox.Draw(w_view, w_projection, g_Lighting, true, 0.0f);
+        g_Lighting.DrawSunSkyDisc(w_view, w_projection);
+        glUseProgram(g_GpuProgramID);
+        if (w_water_active)
+        {
+            g_Water.CaptureSceneRefraction(g_AntiAliasing.GetActiveSceneFbo(), g_AntiAliasing.GetWidth(), g_AntiAliasing.GetHeight());
+            g_AntiAliasing.RebindSceneFbo();
+            g_Water.Draw(w_view, w_projection, w_cam_pos, g_Lighting, true, w_focus_pos,
+                         g_Camera.use_perspective, g_Camera.nearplane, g_Camera.farplane);
+            glUseProgram(g_GpuProgramID);
+        }
+        g_Bus.DrawGlass(*branquinhomodel);
+        g_Smoke.Draw(w_view, w_projection, w_cam_pos, g_Lighting, g_Bus, true, w_focus_pos);
+        g_Lighting.CaptureSunDepth(g_AntiAliasing.GetActiveSceneFbo(), g_AntiAliasing.GetWidth(), g_AntiAliasing.GetHeight(), w_view, w_projection);
+        g_AntiAliasing.EndScenePass();
+        g_Lighting.DrawSunPostEffects(window, w_view, w_projection);
+        g_Lighting.DrawCameraLightGlare(window, w_view, w_projection, w_cam_pos);
+        glUseProgram(0);
+        glFinish();
+    }
 
     g_Menu.Init(curFbW, curFbH);
     splash.PresentLoading(window, 1.0f, 1.0f);
@@ -498,56 +657,6 @@ int main(int argc, char* argv[])
         glm::vec3 sky_color = g_Lighting.GetSkyColor();
         const glm::vec4& tree_cull_source = is_free_cam ? g_Camera.free_position : g_Bus.position;
 
-        auto renderOpaqueScene = [&](const glm::mat4& pass_view, const glm::mat4& pass_projection, const glm::vec3& pass_cam_pos, bool include_ghost, bool reduced_detail, bool is_water_refl) {
-            glUniformMatrix4fv(g_view_uniform, 1, GL_FALSE, glm::value_ptr(pass_view));
-            glUniformMatrix4fv(g_projection_uniform, 1, GL_FALSE, glm::value_ptr(pass_projection));
-            if (g_camera_pos_uniform >= 0)
-                glUniform4f(g_camera_pos_uniform, pass_cam_pos.x, pass_cam_pos.y, pass_cam_pos.z, 1.0f);
-
-            // Renderiza ônibus depois de atualizar a câmera (em Reflexos = Medio, pula o interior nas passadas de reflexo)
-            const bool exterior_only = (reduced_detail || is_water_refl) && (g_Config.reflections == 1);
-            g_Bus.Draw(*branquinhomodel, exterior_only);
-
-            // Renderiza o terreno multi-material do Campus do Vale (chunks 64x64 + frustum culling + LOD)
-            glm::mat4 model = Matrix_Translate(0.0f, 0.0f, 0.0f);
-            glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(model));
-            glUniform1i(g_object_id_uniform, PLANE);
-            DrawTerrain(pass_view, pass_projection, pass_cam_pos, reduced_detail, is_water_refl);
-
-            // Renderiza o meio-fio 3D geométrico apenas no modo jogável (não sobre a foto satélite F10)
-            if (!g_SatelliteTerrainMode)
-                DrawRoadCurbs();
-
-            // Alcance de renderização unificado (árvores, postes e prédios/props)
-            float tree_r = g_TreeDrawRadius;
-            float pole_r = 450.0f;
-            float prop_r = 550.0f;
-            if (g_TreeDrawRadius <= 0.0f)
-            {
-                pole_r = 0.0f;
-                prop_r = 0.0f;
-            }
-            else if (g_TreeDrawRadius <= kTreeRadiusLow + 1.0f)
-            {
-                pole_r = 260.0f;
-                prop_r = 320.0f;
-            }
-
-            // Renderiza as árvores 3D conforme o raio configurado (F6/F7/F8 ou Menu); em câmera livre (F11), o círculo acompanha a câmera
-            DrawTreeForest(
-                glm::vec3(tree_cull_source.x, tree_cull_source.y, tree_cull_source.z),
-                reduced_detail ? ((tree_r <= 0.0f) ? 120.0f : std::min(tree_r, 120.0f)) : tree_r
-            );
-
-            // Renderiza os postes de iluminação e suas lâmpadas superiores (com culling de distância no modo normal)
-            g_Lighting.DrawLightPoles(active_focus_pos, reduced_detail ? 220.0f : (is_free_cam ? 0.0f : pole_r));
-
-            // Renderiza os props genéricos do cenário (prédios, paradas, etc.) e o preview do editor 3D
-            g_Props.Draw(active_focus_pos, reduced_detail ? 260.0f : (is_free_cam ? 0.0f : prop_r));
-            if (include_ghost)
-                g_Props.DrawGhostPreview();
-        };
-
         // 0. Passada dos retrovisores externos em FBO (atualiza alternadamente quando visíveis)
         static unsigned int s_MirrorFrame = 0;
         ++s_MirrorFrame;
@@ -571,7 +680,9 @@ int main(int argc, char* argv[])
                     glUniform1i(g_has_water_system_uniform, 0);
                 if (g_clip_plane_uniform >= 0)
                     glUniform4f(g_clip_plane_uniform, 0.0f, 0.0f, 0.0f, 0.0f);
-                renderOpaqueScene(mirror_view, mirror_proj, mirror_cam_pos, false, true, false);
+                renderOpaqueScene(mirror_view, mirror_proj, mirror_cam_pos, tree_cull_source, active_focus_pos, is_free_cam, false, true, false);
+                g_Skybox.Draw(mirror_view, mirror_proj, g_Lighting, !is_free_cam, static_cast<float>(curTime));
+                g_Lighting.DrawSunSkyDisc(mirror_view, mirror_proj);
                 g_Mirrors.EndPass(i);
             }
         }
@@ -595,11 +706,13 @@ int main(int argc, char* argv[])
             glEnable(GL_CLIP_DISTANCE0);
             glm::mat4 refl_view = g_Water.ComputeReflectionViewMatrix(g_Camera, g_Bus);
             glm::vec3 refl_cam_pos(cam_pos.x, 2.0f * g_Water.GetWaterPlaneY() - cam_pos.y, cam_pos.z);
-            renderOpaqueScene(refl_view, projection, refl_cam_pos, false, false, true);
+            renderOpaqueScene(refl_view, projection, refl_cam_pos, tree_cull_source, active_focus_pos, is_free_cam, false, false, true);
             glDisable(GL_CLIP_DISTANCE0);
 
-            // Desenha o disco solar no céu para aparecer refletido na superfície do lago
+            // Desenha o skybox e o disco solar no céu para aparecerem refletidos na superfície do lago
+            g_Skybox.Draw(refl_view, projection, g_Lighting, !is_free_cam, static_cast<float>(curTime));
             g_Lighting.DrawSunSkyDisc(refl_view, projection);
+            glUseProgram(g_GpuProgramID);
 
             if (g_clip_plane_uniform >= 0)
                 glUniform4f(g_clip_plane_uniform, 0.0f, 0.0f, 0.0f, 0.0f);
@@ -621,9 +734,10 @@ int main(int argc, char* argv[])
         if (g_clip_plane_uniform >= 0)
             glUniform4f(g_clip_plane_uniform, 0.0f, 0.0f, 0.0f, 0.0f);
 
-        renderOpaqueScene(view, projection, cam_pos, true, false, false);
+        renderOpaqueScene(view, projection, cam_pos, tree_cull_source, active_focus_pos, is_free_cam, true, false, false);
 
-        // Sol visual no céu (z = 1.0, ocluído por montanhas/prédios/árvores e visível através dos vidros/água)
+        // Skybox HDR dinâmico + Sol visual no céu (z = 1.0, ocluídos por montanhas/prédios/árvores e visíveis através dos vidros/água)
+        g_Skybox.Draw(view, projection, g_Lighting, !is_free_cam && !is_satellite_mode, static_cast<float>(curTime));
         g_Lighting.DrawSunSkyDisc(view, projection);
         glUseProgram(g_GpuProgramID);
 
@@ -747,6 +861,7 @@ int main(int argc, char* argv[])
 
     // Finalizamos e liberamos recursos de menu, iluminação, áudio, retrovisores, fumaça, água, AA e da GLFW
     g_Menu.Destroy();
+    g_Skybox.Destroy();
     g_Lighting.Destroy();
     g_Audio.Shutdown();
     g_Mirrors.Destroy();
@@ -1091,6 +1206,7 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
             g_AntiAliasing.ReloadShaders();
             g_Water.ReloadShaders();
             g_Smoke.ReloadShaders();
+            g_Skybox.ReloadShaders();
             fprintf(stdout, "Shaders recarregados com sucesso!\n");
             fflush(stdout);
         }

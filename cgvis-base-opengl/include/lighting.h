@@ -210,6 +210,7 @@ public:
 
     // Sol real no céu + God Rays volumétricos + Lens Flare solar ocluídos pelo depth buffer
     void Resize(int fb_width, int fb_height);
+    void WarmupGpu(int fb_width, int fb_height);
     void Destroy();
     void DrawSunSkyDisc(const glm::mat4& view, const glm::mat4& projection);
     void CaptureSunDepth(GLuint src_fbo, int fb_width, int fb_height, const glm::mat4& view, const glm::mat4& projection);

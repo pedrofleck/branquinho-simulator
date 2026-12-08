@@ -471,3 +471,36 @@ PROMPT: Ok, vamos para implementação do Disney BRDF, pode ser o que tu sugeriu
 # Correção do Clearcoat GTR1 no Disney BRDF e Pintura Fosca do Ônibus
 
 PROMPT: O ônibus está quase completamente preto, lembre que o material dele apesar de metálico ainda é pintado por cima, então ele é meio fosco. Parece que tem algo de negativo acontecendo, porque na lataria quando freio, à noite, fica azul ao invés de vermelho nele. O que foi mudado no terreno em si na iluminação? O que posso perceber de diferente?
+
+
+---
+
+# Skybox Equiretangular HDR Dinâmico (Ciclo 24h + Mapa Estelar NASA)
+
+PROMPT: Como podemos implementar skybox do céu? Considerando as variações de horário. Onde consigo baixar sky boxes realistas que seja livres para uso?
+
+PROMPT: Ok, baixei os .exr do Poly Haven e o mapa noturno da NASA que tu mandou, como fazemos agora para a opção 1?
+
+PROMPT: Feito!
+
+
+---
+
+# Correção do Encoding RLE dos HDRs do Skybox para stb_image
+
+PROMPT: Ficou bem estranho, parece que tá muito grande as nuvens, muito próximas do mapa, e também está toda listrada em preto, como se fosse scanlines de uma TV de tubo
+
+
+---
+
+# Céu Noturno Procedural de Alta Definição no Skybox
+
+PROMPT: Ficou incrível, só achei o céu noturno baixa resolução. Talvez dê para implementar o outro método para o céu noturno que tu tinha sugerido? Faça para testarmos, se ficar ruim, baixo da NASA em resolução maior. Tem mais um detalhe também, logo que carregou o jogo, o FPS estava muito baixo, mas logo melhorou. O que pode ser?
+
+
+---
+
+# Estrelas Urbanas Sutis e Pré-Aquecimento da GPU Antes do Menu
+
+PROMPT: Céu está estrelado demais, faça bem mais sutil e pequenas as estrelas, ainda é uma área urbana
+Pré carregue isso que faz o FPS ficar baixo antes mesmo do menu inicial do jogo para que ao iniciar o jogo já esteja no FPS normal

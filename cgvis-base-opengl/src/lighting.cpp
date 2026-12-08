@@ -1441,6 +1441,13 @@ void Lighting::Resize(int fb_width, int fb_height)
     RebuildSunFramebuffers(fb_width, fb_height);
 }
 
+void Lighting::WarmupGpu(int fb_width, int fb_height)
+{
+    InitGlareResources();
+    InitSunResources();
+    Resize(fb_width, fb_height);
+}
+
 void Lighting::Destroy()
 {
     DestroySunFramebuffers();
