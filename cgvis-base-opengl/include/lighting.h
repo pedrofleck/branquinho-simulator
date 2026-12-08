@@ -128,6 +128,9 @@ public:
     // (leve neblina no começo da manhã por volta das 06:45, dissipando à noite).
     float GetEffectiveFogDensity() const;
 
+    // Retorna [0..1] indicando intensidade dos postes (acesos à noite e meia-luz; apagados de dia).
+    float GetStreetLampFactor() const;
+
     // ------------------------------------------------------------------------
     // Controle e Envio para a GPU
     // ------------------------------------------------------------------------

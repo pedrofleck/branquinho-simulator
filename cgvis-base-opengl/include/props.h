@@ -102,7 +102,7 @@ public:
     void DrawGhostPreview() const;
     void SetStopPassengers(int prop_id, int count);
     int  GetStopPassengers(int prop_id) const;
-    bool GetStopZoneGeometry(int zone_prop_id, glm::vec3& out_center, float& out_half_x, float& out_half_z) const;
+    bool GetStopZoneGeometry(int zone_prop_id, glm::vec3& out_center, float& out_half_x, float& out_half_z, float* out_rot_y_deg = nullptr) const;
     const std::vector<PropInstance>& GetInstances() const { return instances; }
 
     void DrawStopPassengerBadges(

@@ -39,7 +39,10 @@ struct BusStopState
     bool                   is_stop_28      = false;
     bool                   is_stop_29      = false;
     glm::vec3              zone_center     = glm::vec3(0.0f);
+    float                  zone_ground_y   = 0.0f;
     float                  zone_min_half_w = 1.89f;
+    glm::vec3              stop_forward    = glm::vec3(0.0f, 0.0f, -1.0f);
+    glm::vec3              stop_right      = glm::vec3(1.0f, 0.0f, 0.0f);
     std::vector<Passenger> waiting;
     double                 arrival_timer   = 0.0;
     float                  random_variance = 1.0f;
@@ -83,6 +86,8 @@ private:
     double door_delay_timer;
     bool   boarding_active;
     bool   stop_serviced_at_active;
+    bool   currently_boarding;
+    bool   currently_alighting;
     double board_timer;
     double alight_timer;
 

@@ -271,3 +271,39 @@ A água deve reproduzir o aspecto denso, "molhado", refrativo e reativo de *Star
 - Breve explicação de onde ajustar os parâmetros de cor/escurecimento e como disparar os ripples reativos a partir da lógica do jogo.
 
 Esse prompt acima foi gerado por uma IA que não teve acesso ao código. Considere que temos apenas textura atualmente para água, faça de forma que não faça diferença a profundidade (ou seja falsa, com textura, ou o fundo não seja visível), visto que não entraremos dentro da água
+
+---
+
+# Editor 2D e 3D extensível de props (catálogo, ponte, postes e árvores)
+
+PROMPT: Implemente um sistema extensível de edição de props em 2D e 3D (com arquitetura modular semelhante a um editor de engine, permitindo cadastrar novos objetos via catálogo) e documente o fluxo de uso em um guia Markdown (`PROP_EDITOR_GUIDE.md`). Configure a ativação do editor 3D na tecla `F4` e o hot-reload de instâncias na tecla `F3`. Adicione suporte ao prop `ponte` com alinhamento padrão pelo centro/interior do asfalto, corrija a movimentação pelas setas direcionais e permita a seleção unificada de qualquer prop, poste de iluminação (`lightpoles.txt`) ou árvore (`trees.txt`) diretamente no editor 3D.
+
+---
+
+# Sistema de hora do dia, persistência temporal e ciclo sutil de névoa
+
+PROMPT: Implemente um sistema de hora do dia integrado à iluminação solar e atmosférica existente, com alternância entre os modos Normal (5 minutos reais = 1 hora simulada), Hora Atual do sistema e Controle Livre (`J`/`K`), armazenando o tempo simulado e a contagem de dias para uso por outros sistemas. Configure o início padrão da simulação às `06:45`, com névoa matinal sutilmente mais densa no começo da manhã e dissipação gradual durante a noite, sem exageros visuais.
+
+---
+
+# Sistema dinâmico de passageiros nas paradas e no ônibus
+
+PROMPT: Implemente um sistema numérico de geração, embarque e desembarque de passageiros nas paradas e no ônibus, variando dinamicamente conforme o horário do dia, o perfil de fluxo de cada parada (`#19` alto, `#21` alto, `#23` baixo, `#24` muito baixo, `#26` baixo, `#27` alto, `#28` médio, `#29` médio, `#32` médio, `#33` médio; futuras Aplicação e IPH dentro com fluxo médio) e uma variância aleatória. Considere os picos horários de subida e descida (`06:30–08:00` subida concentrada no Pórtico e descida distribuída; `08:00–10:00` com maior subida nas demais paradas; `10:00–10:30` e `11:30–12:00` médio distribuído; `12:00–13:00` alto com picos entre Pórtico, RU6 e `#28`; `13:00–13:30` alto distribuído; `15:00–15:30` médio distribuído; `17:00–17:30` alto com mais descidas no Pórtico e `#29`; `18:00–19:00` médio com pico de subida no RU6 e descida no Pórtico e `#29`; `18:30` em diante zero no IPH; `19:00–22:30` baixo; `22:30–06:30` zero em todas as paradas). Utilize inicialmente intervalos de `3–5 s` (média `4 s`) para cada embarque/desembarque simultâneo, iniciando `3–5 s` após o ônibus parar completamente dentro da `zona_parada`.
+
+---
+
+# Ajustes de fluxo de passageiros, rota circular, botão de parada e spawn inicial
+
+PROMPT: Reduza em 1/3 a quantidade média de passageiros nas paradas, reduza em 1 segundo o tempo médio de embarque e desembarque e em 2 segundos o atraso inicial antes do início do embarque/desembarque. Readicione a parada `#129` (e sua respectiva `zona_parada #128`) com perfil de fluxo baixo (`FLOW_LOW`). Impeça o surgimento de novos passageiros na parada atual enquanto o ônibus permanecer nela e até que pare em outra parada. Reduza a distância de visibilidade dos ícones das paradas. Implemente o botão vermelho indicador de parada solicitada, acendendo entre `1` e `4` segundos (média `2 s`) após sair da parada anterior sempre que algum passageiro a bordo desejar descer na próxima parada da rota circular (`27 -> Aplicação -> 26 -> 24 -> 23 -> 21 -> 129 -> 19 -> 33 -> 32 -> 29 -> IPH 2 -> 28 -> 27`, ignorando as futuras até serem adicionadas). Reposicione o spawn inicial do ônibus para iniciar paralelo ao meio-fio um pouco antes da parada `#27`.
+
+---
+
+# Aviso de parada perdida, resiliência de rota e marcadores 3D estilo GTA PS2
+
+PROMPT: Adicione um aviso centralizado na tela (`PARADA PERDIDA!`) em texto branco com contorno preto abaixo dos botões do ônibus, visível por `3` segundos ao perder uma parada com demanda. Torne o rastreamento da rota e o botão vermelho resilientes para casos em que uma parada seja pulada e o ônibus pare diretamente em uma parada seguinte. Implemente uma flecha 3D verde semitransparente na tela (alternável pela tecla `/`) inspirada nos marcadores de GTA de PS2, apontando em linha reta para a próxima parada da rota sem considerar a malha viária. Adicione também no centro da próxima parada um marcador luminoso cilíndrico com feixes verticais no estilo GTA de PS2, com diâmetro igual a `2/3` da menor largura do retângulo da `zona_parada`.
+
+---
+
+# Partida manual, faróis vinculados ao motor, IDs via F9, iluminação dos postes e refino dos marcadores
+
+PROMPT: Altere o ônibus para iniciar com o motor desligado (exigindo partida manual pela tecla `E`) e vincule a luz menor do meio ao estado ligado do veículo sem permitir desligá-la enquanto o motor estiver ativo, fazendo a tecla `L` alternar apenas o farol principal. Oculte os números identificadores (`#ID`) dos postes e props na inicialização, exibindo-os somente após pressionar `F9`. Faça os postes de iluminação acenderem automaticamente ao anoitecer e permanecerem acesos durante a noite e em meia-luz até o amanhecer. Corrija falsos positivos na detecção de parada perdida e no direcionamento da flecha ao realizar retornos próximos a uma parada. Reduza em 1 segundo o tempo médio de embarque/desembarque e aumente em 2 segundos o tempo mínimo e médio para acionamento do botão vermelho após sair da parada. Ajuste o cilindro luminoso da parada para ficar menos brilhante, mais transparente e corretamente ancorado no nível do solo; reduza o tamanho da flecha 3D verde e substitua-a durante o serviço na parada por ícones 3D indicadores de subida (azul), descida (vermelho) ou ambos simultaneamente, retornando à flecha verde assim que embarque e desembarque terminarem.

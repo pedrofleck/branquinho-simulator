@@ -83,7 +83,7 @@ Bus::Bus(){
 
     // Freio, câmbio e gravidade
     gear               = 1;
-    engine_on          = true;
+    engine_on          = false;
     throttle_active    = false;
     brake_force       = 0.0f;
     brake_max          = 6.0f;   // ~0.6 g
@@ -129,6 +129,7 @@ Bus::Bus(){
     keyD = false;
     keySpace = false;
     headlight_state       = 0;
+    main_headlight_on     = false;
     high_beam_held        = false;
     high_beam_latched     = false;
     high_beam_ignore_hold = false;
@@ -161,13 +162,19 @@ void Bus::OnKey(int key, int action){
         keySpace = isPressed;
     }
 
-    // Tecla L alterna em ciclo os estágios do farol frontal:
-    //   0 -> 1 (Luz menor do meio) -> 2 (Farol principal maior) -> 0 (Desligado)
+    // Tecla L alterna apenas o farol principal (a luz menor do meio fica ligada com o motor)
     if (key == GLFW_KEY_L && action == GLFW_PRESS)
     {
-        headlight_state = (headlight_state + 1) % 3;
-        const char* state_names[] = { "DESLIGADOS", "LUZ MENOR DO MEIO", "FAROL PRINCIPAL (MAIOR)" };
-        printf("Farois do onibus (L): %s\n", state_names[headlight_state]);
+        if (!engine_on)
+        {
+            printf("Farois do onibus (L): ligue o motor primeiro (E).\n");
+        }
+        else
+        {
+            main_headlight_on = !main_headlight_on;
+            headlight_state   = main_headlight_on ? 2 : 1;
+            printf("Farol principal (L): %s\n", main_headlight_on ? "LIGADO" : "DESLIGADO");
+        }
     }
 
     // Tecla P controla o farol separado de Luz Alta (emissive_highbeam):

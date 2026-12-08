@@ -109,6 +109,7 @@ public:
     //   Luz alta separada (_tex_high_beam__emissive_, tecla P):
     //     Pisca ao dar um toque rápido em P; se segurar P, trava acesa até apertar P novamente.
     int    headlight_state;
+    bool   main_headlight_on;
     bool   high_beam_held;
     bool   high_beam_latched;
     bool   high_beam_ignore_hold;

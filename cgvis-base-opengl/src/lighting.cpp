@@ -282,6 +282,17 @@ float Lighting::GetEffectiveFogDensity() const
     return fog_density * static_cast<float>(1.0 + 0.45 * morning_gauss + night_clear);
 }
 
+float Lighting::GetStreetLampFactor() const
+{
+    const float height = std::sin(sun_angle);
+    // Acesos à noite e em meia-luz (crepúsculo matinal/vespertino, sin <= 0.22),
+    // apagando suavemente até sin >= 0.32 durante o dia pleno.
+    if (height <= 0.22f) return 1.0f;
+    if (height >= 0.32f) return 0.0f;
+    const float t = (height - 0.22f) / (0.32f - 0.22f);
+    return 1.0f - (t * t * (3.0f - 2.0f * t));
+}
+
 // ----------------------------------------------------------------------------
 // OnKey()
 // Interação em tempo real para controle da hora do dia:
@@ -322,12 +333,14 @@ void Lighting::ApplyUniforms(GLuint gpu_program_id, bool fog_enabled, glm::vec3 
     glm::vec3 amb_col = GetAmbientColor();
     glm::vec3 fog_col = GetSkyColor();
     float effective_fog_density = fog_enabled ? GetEffectiveFogDensity() : 0.0f;
+    const float lamp_factor = GetStreetLampFactor();
 
     glUniform4fv(glGetUniformLocation(gpu_program_id, "sun_direction"), 1, glm::value_ptr(sun_dir));
     glUniform3fv(glGetUniformLocation(gpu_program_id, "sun_color"),     1, glm::value_ptr(sun_col));
     glUniform3fv(glGetUniformLocation(gpu_program_id, "ambient_color"), 1, glm::value_ptr(amb_col));
     glUniform3fv(glGetUniformLocation(gpu_program_id, "fog_color"),     1, glm::value_ptr(fog_col));
     glUniform1f(glGetUniformLocation(gpu_program_id,  "fog_density"),   effective_fog_density);
+    glUniform1f(glGetUniformLocation(gpu_program_id,  "street_lamp_factor"), lamp_factor);
 
     // Helper local para enviar uma única estrutura PointLight ao array do shader
     auto UploadPointLight = [&](int idx, const PointLight& pl)
@@ -361,49 +374,53 @@ void Lighting::ApplyUniforms(GLuint gpu_program_id, bool fog_enabled, glm::vec3 
     }
 
     // 2. Seleciona os postes mais próximos de focus_pos dentro de 200 m (XZ) com fade suave 150..200 m
-    const float kLightMaxDist   = 200.0f;
-    const float kLightFadeStart = 150.0f;
-    const float kLightMaxDist2  = kLightMaxDist * kLightMaxDist;
-
-    struct LampCandidate
-    {
-        size_t idx;
-        float  dist2;
-    };
-    std::vector<LampCandidate> nearby;
-    nearby.reserve(128);
-
-    for (size_t i = 0; i < point_lights.size(); ++i)
-    {
-        float dx = point_lights[i].position.x - focus_pos.x;
-        float dz = point_lights[i].position.z - focus_pos.z;
-        float d2 = dx * dx + dz * dz;
-        if (d2 <= kLightMaxDist2)
-            nearby.push_back({ i, d2 });
-    }
-
     int slots_left = kMaxPointLights - total_sent;
-    if (slots_left > 0 && !nearby.empty())
+    if (lamp_factor > 0.001f && slots_left > 0)
     {
-        size_t take = std::min(static_cast<size_t>(slots_left), nearby.size());
-        std::partial_sort(
-            nearby.begin(),
-            nearby.begin() + take,
-            nearby.end(),
-            [](const LampCandidate& a, const LampCandidate& b) { return a.dist2 < b.dist2; }
-        );
+        const float kLightMaxDist   = 200.0f;
+        const float kLightFadeStart = 150.0f;
+        const float kLightMaxDist2  = kLightMaxDist * kLightMaxDist;
 
-        for (size_t k = 0; k < take; ++k)
+        struct LampCandidate
         {
-            PointLight pl = point_lights[nearby[k].idx];
-            float d = std::sqrt(nearby[k].dist2);
-            if (d > kLightFadeStart)
+            size_t idx;
+            float  dist2;
+        };
+        std::vector<LampCandidate> nearby;
+        nearby.reserve(128);
+
+        for (size_t i = 0; i < point_lights.size(); ++i)
+        {
+            float dx = point_lights[i].position.x - focus_pos.x;
+            float dz = point_lights[i].position.z - focus_pos.z;
+            float d2 = dx * dx + dz * dz;
+            if (d2 <= kLightMaxDist2)
+                nearby.push_back({ i, d2 });
+        }
+
+        if (!nearby.empty())
+        {
+            size_t take = std::min(static_cast<size_t>(slots_left), nearby.size());
+            std::partial_sort(
+                nearby.begin(),
+                nearby.begin() + take,
+                nearby.end(),
+                [](const LampCandidate& a, const LampCandidate& b) { return a.dist2 < b.dist2; }
+            );
+
+            for (size_t k = 0; k < take; ++k)
             {
-                float u = std::min(1.0f, (d - kLightFadeStart) / (kLightMaxDist - kLightFadeStart));
-                float fade = 1.0f - (u * u * (3.0f - 2.0f * u));
-                pl.intensity *= fade;
+                PointLight pl = point_lights[nearby[k].idx];
+                float d = std::sqrt(nearby[k].dist2);
+                if (d > kLightFadeStart)
+                {
+                    float u = std::min(1.0f, (d - kLightFadeStart) / (kLightMaxDist - kLightFadeStart));
+                    float fade = 1.0f - (u * u * (3.0f - 2.0f * u));
+                    pl.intensity *= fade;
+                }
+                pl.intensity *= lamp_factor;
+                UploadPointLight(total_sent++, pl);
             }
-            UploadPointLight(total_sent++, pl);
         }
     }
 

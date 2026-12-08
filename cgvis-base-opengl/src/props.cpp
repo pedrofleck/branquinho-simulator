@@ -1703,7 +1703,7 @@ int PropManager::GetStopPassengers(int prop_id) const
     return 0;
 }
 
-bool PropManager::GetStopZoneGeometry(int zone_prop_id, glm::vec3& out_center, float& out_half_x, float& out_half_z) const
+bool PropManager::GetStopZoneGeometry(int zone_prop_id, glm::vec3& out_center, float& out_half_x, float& out_half_z, float* out_rot_y_deg) const
 {
     for (size_t i = 0; i < instances.size(); ++i)
     {
@@ -1718,6 +1718,8 @@ bool PropManager::GetStopZoneGeometry(int zone_prop_id, glm::vec3& out_center, f
                 out_half_x = 0.5f * catalog[inst.catalog_index].footprint_w * inst.scale;
                 out_half_z = 0.5f * catalog[inst.catalog_index].footprint_d * inst.scale;
             }
+            if (out_rot_y_deg)
+                *out_rot_y_deg = inst.rotation_y_deg;
             return true;
         }
     }

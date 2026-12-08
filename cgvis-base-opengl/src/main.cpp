@@ -45,7 +45,7 @@
 // Variáveis de controle de execução
 bool g_VsyncEnabled = true; // Sincronização vertical (V-Sync) ativa por padrão
 bool g_SplashActive = true; // Bloqueia comandos de gameplay enquanto a splash screen está ativa
-bool g_ShowPoleIDs  = true; // Exibe rótulos "#ID" acima dos postes próximos (alternável com F9)
+bool g_ShowPoleIDs  = false; // Exibe rótulos "#ID" acima dos postes e props próximos (alternável com F9)
 
 // Configuração inicial do ônibus na cena (coordenadas do mapa e orientação em graus)
 constexpr float BUS_INITIAL_X       = -683.8f;
@@ -309,9 +309,6 @@ int main(int argc, char* argv[])
     // ------------------------------------------------------------------------
     double prevTime = glfwGetTime();
 
-    // Dá a partida no motor ao entrar no jogo (engine_start.wav; acelerador liberado quando o motor "pega")
-    g_Audio.StartEngine();
-
     while (!glfwWindowShouldClose(window))
     {
         // Atualização da cinemática baseada no tempo decorrido (Delta T)
@@ -322,6 +319,10 @@ int main(int argc, char* argv[])
         // Atualiza a física/cinemática do ônibus e a câmera livre (se ativa) antes de calcular câmera e faróis.
         // O acelerador só age com o motor ligado (tecla E).
         g_Bus.engine_on = g_Audio.IsEngineRunning();
+        const bool electrical_on = (g_Audio.GetState() == BusAudio::Running || g_Audio.GetState() == BusAudio::Cranking);
+        if (!electrical_on)
+            g_Bus.main_headlight_on = false;
+        g_Bus.headlight_state = electrical_on ? (g_Bus.main_headlight_on ? 2 : 1) : 0;
         g_Bus.UpdatePos(deltaT);
         g_Camera.UpdateFreeCamera(deltaT);
         g_Camera.UpdateOrbitCamera(deltaT, g_Bus);

@@ -11,6 +11,7 @@
 #include "bus.h"
 #include "matrices.h"
 #include "props.h"
+#include "scene.h"
 
 void TextRendering_PrintStringOutlinedCentered(
     GLFWwindow*        window,
@@ -81,6 +82,8 @@ PassengerSystem::PassengerSystem()
     , door_delay_timer(0.0)
     , boarding_active(false)
     , stop_serviced_at_active(false)
+    , currently_boarding(false)
+    , currently_alighting(false)
     , board_timer(0.0)
     , alight_timer(0.0)
     , stop_requested(false)
@@ -121,9 +124,9 @@ double PassengerSystem::RandomRange(double min_val, double max_val)
 
 double PassengerSystem::SampleStopRequestDelay()
 {
-    // Distribuição triangular em [1.0, 4.0] com moda em 1.0 -> média exata (1 + 1 + 4) / 3 = 2.0 s
+    // Distribuição triangular em [3.0, 6.0] com moda em 3.0 -> média exata (3 + 3 + 6) / 3 = 4.0 s
     double u = RandomRange(0.0, 1.0);
-    return 1.0 + 3.0 * (1.0 - std::sqrt(1.0 - u));
+    return 3.0 + 3.0 * (1.0 - std::sqrt(1.0 - u));
 }
 
 int PassengerSystem::GetNextActiveRouteStopId(int current_parada_id) const
@@ -529,6 +532,8 @@ void PassengerSystem::SyncStopsWithProps(PropManager& props, double current_hour
     arrivals_locked_stop_id   = -1;
     boarding_active           = false;
     stop_serviced_at_active   = false;
+    currently_boarding        = false;
+    currently_alighting       = false;
     door_delay_timer          = 0.0;
     stop_requested            = false;
     stop_request_pending      = false;
@@ -555,6 +560,7 @@ void PassengerSystem::SyncStopsWithProps(PropManager& props, double current_hour
         BusStopState s;
         s.parada_prop_id  = all[i].id;
         s.zone_center     = all[i].ground_pos;
+        s.zone_ground_y   = GetTerrainHeight(all[i].ground_pos.x, all[i].ground_pos.z);
         s.zone_min_half_w = 1.89f;
         ConfigureStopMetadata(s);
 
@@ -574,11 +580,24 @@ void PassengerSystem::SyncStopsWithProps(PropManager& props, double current_hour
         if (s.zone_prop_id >= 0)
         {
             glm::vec3 zc(0.0f);
-            float hx = 1.89f, hz = 9.03f;
-            if (props.GetStopZoneGeometry(s.zone_prop_id, zc, hx, hz))
+            float hx = 1.89f, hz = 9.03f, rot_deg = 0.0f;
+            if (props.GetStopZoneGeometry(s.zone_prop_id, zc, hx, hz, &rot_deg))
             {
                 s.zone_center     = zc;
+                s.zone_ground_y   = GetTerrainHeight(zc.x, zc.z);
                 s.zone_min_half_w = std::min(hx, hz);
+
+                const float rad = rot_deg * (kPi / 180.0f);
+                glm::vec3 axis_z(std::sin(rad), 0.0f, std::cos(rad));
+                // Vetor da zona para o abrigo aponta para o lado direito (calçada):
+                // forward = (-to_shelter.z, 0, to_shelter.x) -> ou seja, dot(raw_fwd, axis_z) define o sentido da via
+                const float sx = all[i].ground_pos.x - zc.x;
+                const float sz = all[i].ground_pos.z - zc.z;
+                glm::vec3 raw_fwd(sz, 0.0f, -sx);
+                if (raw_fwd.x * axis_z.x + raw_fwd.z * axis_z.z < 0.0f)
+                    axis_z = -axis_z;
+                s.stop_forward = axis_z;
+                s.stop_right   = glm::vec3(-axis_z.z, 0.0f, axis_z.x);
             }
         }
 
@@ -664,6 +683,9 @@ void PassengerSystem::Update(double deltaT, double current_hour, Bus& bus, PropM
 
     if (stop_idx < 0)
     {
+        currently_boarding  = false;
+        currently_alighting = false;
+
         if (active_stop_index >= 0)
         {
             const int  departed_parada_id = stops[static_cast<size_t>(active_stop_index)].parada_prop_id;
@@ -690,7 +712,8 @@ void PassengerSystem::Update(double deltaT, double current_hour, Bus& bus, PropM
             }
         }
 
-        // Detecta passagem direta pela parada esperada sem parar
+        // Detecta passagem direta pela parada esperada sem parar (apenas na direção/faixa da parada,
+        // evitando falso positivo ao fazer retorno próximo à parada)
         const int exp_idx = FindStopIndexByParadaId(next_expected_stop_id);
         if (exp_idx >= 0)
         {
@@ -700,14 +723,18 @@ void PassengerSystem::Update(double deltaT, double current_hour, Bus& bus, PropM
             const float dz = bus_c.z - exp_stop.zone_center.z;
             const float d  = std::sqrt(dx * dx + dz * dz);
 
+            const float bus_fx = -std::sin(bus.yaw);
+            const float bus_fz = -std::cos(bus.yaw);
+            const float heading_dot = bus_fx * exp_stop.stop_forward.x + bus_fz * exp_stop.stop_forward.z;
+            const float local_fwd   = dx * exp_stop.stop_forward.x + dz * exp_stop.stop_forward.z;
+            const float local_lat   = dx * exp_stop.stop_right.x   + dz * exp_stop.stop_right.z;
+
             if (bus.is_at_bus_stop && bus.stop_status.stop_id == exp_stop.zone_prop_id)
                 approached_expected_stop = true;
-            if (d < min_dist_to_expected_stop)
-                min_dist_to_expected_stop = d;
-            if (d < 24.0f)
+            else if (heading_dot > 0.55f && std::fabs(local_lat) < 5.5f && local_fwd > -14.0f && local_fwd < 14.0f)
                 approached_expected_stop = true;
 
-            if (approached_expected_stop && d > min_dist_to_expected_stop + 14.0f && d > 26.0f)
+            if (approached_expected_stop && local_fwd > 20.0f && d > 22.0f)
             {
                 if (DoesStopNeedService(next_expected_stop_id, closed_hours))
                     TriggerMissedStopWarning();
@@ -771,6 +798,8 @@ void PassengerSystem::Update(double deltaT, double current_hour, Bus& bus, PropM
         active_stop_index       = stop_idx;
         boarding_active         = false;
         stop_serviced_at_active = false;
+        currently_boarding      = false;
+        currently_alighting     = false;
         door_delay_timer        = RandomRange(1.0, 3.0);
         bus.SetStopRequested(stop_requested);
         return;
@@ -778,14 +807,16 @@ void PassengerSystem::Update(double deltaT, double current_hour, Bus& bus, PropM
 
     if (!boarding_active)
     {
+        currently_boarding  = false;
+        currently_alighting = false;
         door_delay_timer -= deltaT;
         if (door_delay_timer <= 0.0)
         {
             boarding_active         = true;
             stop_serviced_at_active = true;
             stop_requested          = false;
-            board_timer             = RandomRange(2.0, 4.0);
-            alight_timer            = RandomRange(2.0, 4.0);
+            board_timer             = RandomRange(1.0, 3.0);
+            alight_timer            = RandomRange(1.0, 3.0);
         }
         bus.SetStopRequested(stop_requested);
         return;
@@ -809,6 +840,7 @@ void PassengerSystem::Update(double deltaT, double current_hour, Bus& bus, PropM
         }
     }
 
+    currently_alighting = (alight_idx >= 0);
     if (alight_idx >= 0)
     {
         alight_timer -= deltaT;
@@ -816,16 +848,17 @@ void PassengerSystem::Update(double deltaT, double current_hour, Bus& bus, PropM
         {
             onboard_passengers.erase(onboard_passengers.begin() + alight_idx);
             bus.SetPassengerCount(static_cast<int>(onboard_passengers.size()));
-            alight_timer = RandomRange(2.0, 4.0);
+            alight_timer = RandomRange(1.0, 3.0);
         }
     }
     else
     {
-        alight_timer = RandomRange(2.0, 4.0);
+        alight_timer = RandomRange(1.0, 3.0);
     }
 
     // Canal de embarque (independente, simultâneo ao desembarque)
-    if (!active_stop.waiting.empty() && static_cast<int>(onboard_passengers.size()) < kBusCapacity)
+    currently_boarding = (!active_stop.waiting.empty() && static_cast<int>(onboard_passengers.size()) < kBusCapacity);
+    if (currently_boarding)
     {
         board_timer -= deltaT;
         if (board_timer <= 0.0)
@@ -836,12 +869,12 @@ void PassengerSystem::Update(double deltaT, double current_hour, Bus& bus, PropM
 
             props.SetStopPassengers(parada_id, static_cast<int>(active_stop.waiting.size()));
             bus.SetPassengerCount(static_cast<int>(onboard_passengers.size()));
-            board_timer = RandomRange(2.0, 4.0);
+            board_timer = RandomRange(1.0, 3.0);
         }
     }
     else
     {
-        board_timer = RandomRange(2.0, 4.0);
+        board_timer = RandomRange(1.0, 3.0);
     }
 }
 
@@ -903,16 +936,16 @@ void PassengerSystem::InitGLResources()
         {
             if (u_mode == 0)
             {
-                // Cilindro de luz GTA PS2: base intensa e raios verticais subindo
+                // Cilindro de luz GTA PS2: base suave e raios verticais subindo
                 float v = clamp(v_uv.y, 0.0, 1.0);
                 float theta = v_uv.x * 6.2831853;
-                float fade_v = pow(1.0 - v, 1.65);
+                float fade_v = pow(1.0 - v, 1.85);
                 float base_glow = exp(-v * 14.0);
                 float rays = 0.55 + 0.45 * sin(theta * 14.0 + sin(v * 3.0));
                 float rise = 0.65 + 0.35 * sin(v * 12.0 - u_time * 4.2);
-                float intensity = fade_v * (0.45 + 0.55 * rays * rise) + 0.85 * base_glow;
-                vec3 col = mix(vec3(0.08, 0.98, 0.28), vec3(0.75, 1.0, 0.82), base_glow);
-                float a = clamp(intensity * u_alpha, 0.0, 0.95);
+                float intensity = fade_v * (0.35 + 0.45 * rays * rise) + 0.45 * base_glow;
+                vec3 col = mix(vec3(0.08, 0.80, 0.24), vec3(0.55, 0.92, 0.62), base_glow);
+                float a = clamp(intensity * u_alpha, 0.0, 0.70);
                 FragColor = vec4(col, a);
             }
             else
@@ -920,10 +953,10 @@ void PassengerSystem::InitGLResources()
                 // Anel luminoso no chão (r em [0, 1])
                 float r = clamp(v_uv.x, 0.0, 1.0);
                 float ring = smoothstep(0.62, 0.94, r) * (1.0 - smoothstep(0.95, 1.0, r));
-                float fill = pow(r, 1.8) * 0.22;
-                float pulse = 0.88 + 0.12 * sin(u_time * 4.5);
-                vec3 col = mix(vec3(0.10, 0.98, 0.30), vec3(0.80, 1.0, 0.85), ring);
-                float a = clamp((ring * 0.85 + fill) * pulse * u_alpha, 0.0, 0.95);
+                float fill = pow(r, 1.8) * 0.14;
+                float pulse = 0.90 + 0.10 * sin(u_time * 4.5);
+                vec3 col = mix(vec3(0.08, 0.82, 0.25), vec3(0.60, 0.94, 0.68), ring);
+                float a = clamp((ring * 0.65 + fill) * pulse * u_alpha, 0.0, 0.70);
                 FragColor = vec4(col, a);
             }
         }
@@ -952,6 +985,7 @@ void PassengerSystem::InitGLResources()
         #version 330 core
         in vec3 v_normal_view;
         in vec3 v_pos_view;
+        uniform vec3 u_color;
         out vec4 FragColor;
         void main()
         {
@@ -960,8 +994,8 @@ void PassengerSystem::InitGLResources()
             vec3 v = normalize(-v_pos_view);
             float diff = max(dot(n, l), 0.0);
             float rim  = pow(1.0 - max(dot(n, v), 0.0), 2.0);
-            vec3 base_col = vec3(0.08, 0.92, 0.26);
-            vec3 lit_col  = base_col * (0.45 + 0.65 * diff) + vec3(0.42, 1.0, 0.55) * (0.35 * rim);
+            vec3 rim_col = mix(u_color, vec3(1.0), 0.45);
+            vec3 lit_col = u_color * (0.45 + 0.65 * diff) + rim_col * (0.35 * rim);
             FragColor = vec4(lit_col, 0.66);
         }
     )glsl";
@@ -1115,15 +1149,19 @@ void PassengerSystem::DrawStopGroundMarker(const glm::mat4& view, const glm::mat
         return;
 
     const BusStopState& s = stops[static_cast<size_t>(exp_idx)];
-    const float radius    = (2.0f / 3.0f) * s.zone_min_half_w;
-    const float height    = 3.0f;
-    const bool  in_target = (bus.is_at_bus_stop && bus.stop_status.stop_id == s.zone_prop_id);
-    const float base_alpha = in_target ? 0.30f : 0.72f;
+    const float radius     = (2.0f / 3.0f) * s.zone_min_half_w;
+    const float height     = 2.3f;
+    const float ground_y   = s.zone_ground_y;
+    const bool  in_target  = (bus.is_at_bus_stop && bus.stop_status.stop_id == s.zone_prop_id);
+    const float base_alpha = in_target ? 0.16f : 0.40f;
 
-    glm::mat4 model_cyl = Matrix_Translate(s.zone_center.x, s.zone_center.y, s.zone_center.z)
+    glm::mat4 model_ring = Matrix_Translate(s.zone_center.x, ground_y + 0.04f, s.zone_center.z)
+                         * Matrix_Scale(radius, 1.0f, radius);
+    glm::mat4 model_cyl = Matrix_Translate(s.zone_center.x, ground_y - 0.12f, s.zone_center.z)
                         * Matrix_Scale(radius, height, radius);
-    glm::mat4 model_inner = Matrix_Translate(s.zone_center.x, s.zone_center.y, s.zone_center.z)
+    glm::mat4 model_inner = Matrix_Translate(s.zone_center.x, ground_y - 0.12f, s.zone_center.z)
                           * Matrix_Scale(radius * 0.94f, height * 0.92f, radius * 0.94f);
+    glm::mat4 mvp_ring  = projection * view * model_ring;
     glm::mat4 mvp_cyl   = projection * view * model_cyl;
     glm::mat4 mvp_inner = projection * view * model_inner;
 
@@ -1143,13 +1181,14 @@ void PassengerSystem::DrawStopGroundMarker(const glm::mat4& view, const glm::mat
 
     // Passada 1: anel luminoso no chão
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    if (loc_mvp >= 0)   glUniformMatrix4fv(loc_mvp, 1, GL_FALSE, glm::value_ptr(mvp_cyl));
+    if (loc_mvp >= 0)   glUniformMatrix4fv(loc_mvp, 1, GL_FALSE, glm::value_ptr(mvp_ring));
     if (loc_alpha >= 0) glUniform1f(loc_alpha, base_alpha);
     if (loc_mode >= 0)  glUniform1i(loc_mode, 1);
     glBindVertexArray(ring_vao);
     glDrawArrays(GL_TRIANGLES, 0, ring_vert_count);
 
     // Passada 2: cilindro externo translúcido
+    if (loc_mvp >= 0)   glUniformMatrix4fv(loc_mvp, 1, GL_FALSE, glm::value_ptr(mvp_cyl));
     if (loc_mode >= 0)  glUniform1i(loc_mode, 0);
     glBindVertexArray(cylinder_vao);
     glDrawArrays(GL_TRIANGLES, 0, cylinder_vert_count);
@@ -1157,7 +1196,7 @@ void PassengerSystem::DrawStopGroundMarker(const glm::mat4& view, const glm::mat
     // Passada 3: brilho aditivo interno com raios subindo
     glBlendFunc(GL_SRC_ALPHA, GL_ONE);
     if (loc_mvp >= 0)   glUniformMatrix4fv(loc_mvp, 1, GL_FALSE, glm::value_ptr(mvp_inner));
-    if (loc_alpha >= 0) glUniform1f(loc_alpha, base_alpha * 0.45f);
+    if (loc_alpha >= 0) glUniform1f(loc_alpha, base_alpha * 0.20f);
     glDrawArrays(GL_TRIANGLES, 0, cylinder_vert_count);
 
     glBindVertexArray(0);
@@ -1170,10 +1209,112 @@ void PassengerSystem::DrawStopGroundMarker(const glm::mat4& view, const glm::mat
 
 void PassengerSystem::DrawNavArrowOverlay(GLFWwindow* window, const glm::mat4& view, const Bus& bus, bool is_bumper_cam)
 {
-    if (!initialized || !show_nav_arrow || next_expected_stop_id <= 0 || !window)
+    if (!initialized || !window)
         return;
 
-    const int exp_idx = FindStopIndexByParadaId(next_expected_stop_id);
+    int win_w = 0, win_h = 0;
+    glfwGetWindowSize(window, &win_w, &win_h);
+    if (win_w <= 0 || win_h <= 0)
+        return;
+
+    const bool show_status_icons = (currently_boarding || currently_alighting);
+    if (!show_status_icons && (!show_nav_arrow || next_expected_stop_id <= 0))
+        return;
+
+    InitGLResources();
+    if (arrow_program_id == 0)
+        return;
+
+    const float aspect  = static_cast<float>(win_w) / static_cast<float>(win_h);
+    const float arrow_y = is_bumper_cam ? 1.00f : 1.26f;
+    const float bob     = 0.03f * static_cast<float>(std::sin(anim_time * 3.2));
+    glm::mat4 proj = Matrix_Perspective(kPi / 4.0f, aspect, -0.1f, -50.0f);
+
+    auto draw_3d_arrow = [&](const glm::mat4& model_mat, float r, float g, float b)
+    {
+        glUseProgram(arrow_program_id);
+        GLint loc_model = glGetUniformLocation(arrow_program_id, "u_model");
+        GLint loc_proj  = glGetUniformLocation(arrow_program_id, "u_proj");
+        GLint loc_col   = glGetUniformLocation(arrow_program_id, "u_color");
+        if (loc_model >= 0) glUniformMatrix4fv(loc_model, 1, GL_FALSE, glm::value_ptr(model_mat));
+        if (loc_proj >= 0)  glUniformMatrix4fv(loc_proj, 1, GL_FALSE, glm::value_ptr(proj));
+        if (loc_col >= 0)   glUniform3f(loc_col, r, g, b);
+
+        glBindVertexArray(arrow_vao);
+
+        // Passada 1 (Depth pre-pass): evita sobreposição interna na transparência
+        glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+        glDepthMask(GL_TRUE);
+        glDepthFunc(GL_LESS);
+        glDisable(GL_BLEND);
+        glDrawArrays(GL_TRIANGLES, 0, arrow_vert_count);
+
+        // Passada 2 (Cor semitransparente)
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glDepthMask(GL_FALSE);
+        glDepthFunc(GL_LEQUAL);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDrawArrays(GL_TRIANGLES, 0, arrow_vert_count);
+
+        glBindVertexArray(0);
+        glUseProgram(0);
+    };
+
+    if (show_status_icons)
+    {
+        glClear(GL_DEPTH_BUFFER_BIT);
+        glEnable(GL_DEPTH_TEST);
+        glEnable(GL_CULL_FACE);
+
+        const float spin = static_cast<float>(anim_time * 1.8);
+        if (currently_boarding && currently_alighting)
+        {
+            // Subida (azul para cima) + descida (vermelho para baixo) simultâneas
+            glm::mat4 m_up = Matrix_Translate(-0.22f, arrow_y + bob, -4.2f)
+                           * Matrix_Rotate_Y(spin)
+                           * Matrix_Rotate_X(kPi * 0.5f)
+                           * Matrix_Scale(0.22f, 0.22f, 0.22f);
+            glm::mat4 m_dn = Matrix_Translate(0.22f, arrow_y - bob, -4.2f)
+                           * Matrix_Rotate_Y(-spin)
+                           * Matrix_Rotate_X(-kPi * 0.5f)
+                           * Matrix_Scale(0.22f, 0.22f, 0.22f);
+            draw_3d_arrow(m_up, 0.14f, 0.56f, 1.00f);
+            draw_3d_arrow(m_dn, 0.96f, 0.16f, 0.14f);
+        }
+        else if (currently_boarding)
+        {
+            glm::mat4 m_up = Matrix_Translate(0.0f, arrow_y + bob, -4.2f)
+                           * Matrix_Rotate_Y(spin)
+                           * Matrix_Rotate_X(kPi * 0.5f)
+                           * Matrix_Scale(0.26f, 0.26f, 0.26f);
+            draw_3d_arrow(m_up, 0.14f, 0.56f, 1.00f);
+        }
+        else
+        {
+            glm::mat4 m_dn = Matrix_Translate(0.0f, arrow_y - bob, -4.2f)
+                           * Matrix_Rotate_Y(spin)
+                           * Matrix_Rotate_X(-kPi * 0.5f)
+                           * Matrix_Scale(0.26f, 0.26f, 0.26f);
+            draw_3d_arrow(m_dn, 0.96f, 0.16f, 0.14f);
+        }
+
+        glDisable(GL_BLEND);
+        glDepthMask(GL_TRUE);
+        glDepthFunc(GL_LESS);
+        return;
+    }
+
+    // Quando o embarque/desembarque na parada atual já terminou, aponta logo para a próxima parada da rota
+    int target_parada_id = next_expected_stop_id;
+    if (active_stop_index >= 0 && boarding_active)
+    {
+        const int next_id = GetNextActiveRouteStopId(stops[static_cast<size_t>(active_stop_index)].parada_prop_id);
+        if (next_id > 0)
+            target_parada_id = next_id;
+    }
+
+    const int exp_idx = FindStopIndexByParadaId(target_parada_id);
     if (exp_idx < 0)
         return;
 
@@ -1185,15 +1326,6 @@ void PassengerSystem::DrawNavArrowOverlay(GLFWwindow* window, const glm::mat4& v
     const float dx = s.zone_center.x - bus_c.x;
     const float dz = s.zone_center.z - bus_c.z;
     if (dx * dx + dz * dz < 25.0f)
-        return;
-
-    int win_w = 0, win_h = 0;
-    glfwGetWindowSize(window, &win_w, &win_h);
-    if (win_w <= 0 || win_h <= 0)
-        return;
-
-    InitGLResources();
-    if (arrow_program_id == 0)
         return;
 
     // Extrai o eixo horizontal "right" da câmera a partir da view matrix (invariante ao pitch)
@@ -1218,45 +1350,17 @@ void PassengerSystem::DrawNavArrowOverlay(GLFWwindow* window, const glm::mat4& v
     const float local_z = -(dx * fx + dz * fz);
     const float rel_yaw = std::atan2(-local_x, -local_z);
 
-    const float aspect  = static_cast<float>(win_w) / static_cast<float>(win_h);
-    const float arrow_y = is_bumper_cam ? 1.00f : 1.26f;
-    const float bob     = 0.035f * static_cast<float>(std::sin(anim_time * 3.2));
-
-    glm::mat4 proj = Matrix_Perspective(kPi / 4.0f, aspect, -0.1f, -50.0f);
     glm::mat4 model = Matrix_Translate(0.0f, arrow_y + bob, -4.2f)
                     * Matrix_Rotate_X(0.48f)
                     * Matrix_Rotate_Y(rel_yaw)
-                    * Matrix_Scale(0.42f, 0.42f, 0.42f);
+                    * Matrix_Scale(0.26f, 0.26f, 0.26f);
 
     glClear(GL_DEPTH_BUFFER_BIT);
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_CULL_FACE);
 
-    glUseProgram(arrow_program_id);
-    GLint loc_model = glGetUniformLocation(arrow_program_id, "u_model");
-    GLint loc_proj  = glGetUniformLocation(arrow_program_id, "u_proj");
-    if (loc_model >= 0) glUniformMatrix4fv(loc_model, 1, GL_FALSE, glm::value_ptr(model));
-    if (loc_proj >= 0)  glUniformMatrix4fv(loc_proj, 1, GL_FALSE, glm::value_ptr(proj));
+    draw_3d_arrow(model, 0.08f, 0.92f, 0.26f);
 
-    glBindVertexArray(arrow_vao);
-
-    // Passada 1 (Depth pre-pass): evita sobreposição interna na transparência
-    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-    glDepthMask(GL_TRUE);
-    glDepthFunc(GL_LESS);
-    glDisable(GL_BLEND);
-    glDrawArrays(GL_TRIANGLES, 0, arrow_vert_count);
-
-    // Passada 2 (Cor semitransparente)
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    glDepthMask(GL_FALSE);
-    glDepthFunc(GL_LEQUAL);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glDrawArrays(GL_TRIANGLES, 0, arrow_vert_count);
-
-    glBindVertexArray(0);
-    glUseProgram(0);
     glDisable(GL_BLEND);
     glDepthMask(GL_TRUE);
     glDepthFunc(GL_LESS);

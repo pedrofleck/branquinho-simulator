@@ -118,6 +118,7 @@ uniform int has_water_system;         // 1 quando o sistema dedicado de água es
 uniform vec4  sun_direction;  // Vetor unitário l que aponta para o Sol (World coordinates)
 uniform vec3  sun_color;      // Cor e intensidade da luz solar direta
 uniform vec3  ambient_color;  // Intensidade da luz ambiente atmosférica
+uniform float street_lamp_factor; // [0..1] intensidade dos postes (acesos à noite e meia-luz)
 uniform vec3  fog_color;      // Cor da névoa no horizonte (sincronizada com o céu)
 uniform float fog_density;    // Coeficiente de densidade da névoa exponencial
 
@@ -491,10 +492,10 @@ void main()
     }
     else if ( object_id == LIGHTBULB )
     {
-        Kd0      = BULB_GLOW_COLOR;
+        Kd0      = mix(vec3(0.45, 0.45, 0.45), BULB_GLOW_COLOR, street_lamp_factor);
         Ks       = vec3(0.8, 0.8, 0.8);
         q        = 64.0;
-        emissive = BULB_GLOW_COLOR * BULB_GLOW_INTENSITY;
+        emissive = BULB_GLOW_COLOR * (BULB_GLOW_INTENSITY * street_lamp_factor);
     }
     else if ( object_id == HEADLIGHT_LENS )
     {
