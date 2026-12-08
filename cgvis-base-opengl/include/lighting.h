@@ -54,6 +54,13 @@ struct PointLight
 class Lighting
 {
 public:
+    enum TimeMode
+    {
+        TIME_MODE_NORMAL   = 0, // 5 minutos reais (300s) = 1 hora no jogo
+        TIME_MODE_REALTIME = 1, // Hora atual do relógio do sistema
+        TIME_MODE_FREE     = 2  // Controle livre manual (teclas J/K)
+    };
+
     Lighting();
 
     // ------------------------------------------------------------------------
@@ -83,6 +90,12 @@ public:
     //   - sun_angle > PI           -> Período noturno (Sol abaixo do horizonte)
     float sun_angle;
 
+    // Estado do relógio / hora do dia (guardado para uso futuro por outros sistemas)
+    TimeMode time_mode;
+    double   time_of_day_hours; // [0.0, 24.0)
+    int      day_count;         // Inicia no dia 1 e incrementa ao passar da meia-noite
+    double   elapsed_sim_hours; // Total acumulado de horas simuladas
+
     // Coeficiente de densidade da névoa exponencial (Beer-Lambert):
     //   fator = exp(-fog_density * distancia_camera)
     //   - 0.00: Sem névoa (visibilidade infinita)
@@ -111,14 +124,35 @@ public:
     // (glClearColor) e como cor de saturação da névoa distante.
     glm::vec3 GetSkyColor() const;
 
+    // Retorna a densidade efetiva da névoa modulada sutilmente pela hora do dia
+    // (leve neblina no começo da manhã por volta das 06:45, dissipando à noite).
+    float GetEffectiveFogDensity() const;
+
     // ------------------------------------------------------------------------
     // Controle e Envio para a GPU
     // ------------------------------------------------------------------------
 
     // Processa teclas de atalho para controle dinâmico da hora do dia:
-    //   - Tecla J: retrocede a posição do Sol (movimento horário / amanhecer)
-    //   - Tecla K: avança a posição do Sol (movimento anti-horário / anoitecer)
+    //   - Tecla T: alterna modo (Normal 5min=1h -> Hora Atual -> Controle Livre J/K)
+    //   - Tecla J: retrocede o horário (no modo Livre)
+    //   - Tecla K: avança o horário (no modo Livre)
     void OnKey(int key, int action);
+
+    // Atualiza o relógio do jogo conforme o modo ativo e sincroniza sun_angle
+    void UpdateTime(double deltaT);
+    void CycleTimeMode();
+    void SetTimeMode(TimeMode mode);
+    void SetTimeOfDayHours(double hours);
+    TimeMode    GetTimeMode() const { return time_mode; }
+    const char* GetTimeModeLabel() const;
+    double      GetTimeOfDayHours() const { return time_of_day_hours; }
+    int         GetHour() const;
+    int         GetMinute() const;
+    int         GetSecond() const;
+    int         GetDayCount() const { return day_count; }
+    double      GetElapsedSimHours() const { return elapsed_sim_hours; }
+    bool        IsNight() const;
+    std::string GetFormattedTime(bool include_seconds = false) const;
 
     // Localiza e envia todos os uniforms de luz e névoa para o programa de shaders
     // ativo na GPU (sun_direction, sun_color, ambient_color, fog_color, fog_density,
@@ -149,6 +183,10 @@ public:
 
     // Renderiza rótulos "#ID" flutuantes acima dos postes próximos a focus_pos.
     void DrawLightPoleIDs(GLFWwindow* window, const glm::mat4& view, const glm::mat4& projection, const glm::vec3& focus_pos, float max_dist = 130.0f) const;
+
+private:
+    void SyncSunAngleFromTime();
+    void AdvanceTimeHours(double delta_hours);
 };
 
 // Instância global do sistema de iluminação

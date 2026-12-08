@@ -324,6 +324,7 @@ int main(int argc, char* argv[])
         g_Camera.UpdateOrbitCamera(deltaT, g_Bus);
         g_Props.Update(window, deltaT, g_Camera, g_Bus);
         g_Water.Update(deltaT);
+        g_Lighting.UpdateTime(deltaT);
 
         // Oculta/captura o cursor nas câmeras Orbit e Bumper e o libera na câmera Livre
         g_Camera.ApplyCursorMode(window);
@@ -769,11 +770,17 @@ void TextRendering_ShowEngineInfo(GLFWwindow* window)
     len = (int)strlen(sound);
     TextRendering_PrintString(window, sound, 1.0f - (len + 1) * charwidth, 1.0f - 4.0f * lineheight, 1.0f);
 
+    char time_buf[64];
+    std::string time_str = g_Lighting.GetFormattedTime();
+    int time_len = snprintf(time_buf, sizeof(time_buf), "Hora: %s [%s] (T)",
+                            time_str.c_str(), g_Lighting.GetTimeModeLabel());
+    TextRendering_PrintString(window, time_buf, 1.0f - (time_len + 1) * charwidth, 1.0f - 5.0f * lineheight, 1.0f);
+
     if (g_Bus.is_at_bus_stop)
     {
         char stop_buf[48];
         int  stop_len = snprintf(stop_buf, sizeof(stop_buf), "Na parada: #%d", g_Bus.stop_status.stop_id);
-        TextRendering_PrintString(window, stop_buf, 1.0f - (stop_len + 1) * charwidth, 1.0f - 5.0f * lineheight, 1.0f);
+        TextRendering_PrintString(window, stop_buf, 1.0f - (stop_len + 1) * charwidth, 1.0f - 6.0f * lineheight, 1.0f);
     }
 }
 

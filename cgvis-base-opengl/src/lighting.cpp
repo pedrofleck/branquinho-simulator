@@ -16,6 +16,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <ctime>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -43,13 +44,143 @@ static glm::vec3 LerpColor(const glm::vec3& a, const glm::vec3& b, float t)
     return a * (1.0f - t) + b * t;
 }
 
+static const double kNormalRealSecondsPerGameHour = 300.0; // 5 minutos reais = 1 hora no jogo
+static const double kTwoPi                        = 6.28318530717958647692;
+
 Lighting::Lighting()
     : selected_pole_index(-1)
     , bus_headlights_active(false)
     , bus_high_beams_active(false)
-    , sun_angle(1.0f)      // Posição inicial: Sol elevado a ~57 graus do horizonte
+    , sun_angle(1.0f)
+    , time_mode(TIME_MODE_NORMAL)
+    , time_of_day_hours(6.75) // Começa às 06:45 da manhã
+    , day_count(1)
+    , elapsed_sim_hours(0.0)
     , fog_density(0.005f)  // Densidade moderada de névoa atmosférica
 {
+    SyncSunAngleFromTime();
+}
+
+void Lighting::SyncSunAngleFromTime()
+{
+    // 06:00 -> 0.0 rad (nascer do sol), 12:00 -> PI/2 (meio-dia), 18:00 -> PI (pôr do sol), 00:00 -> -PI/2
+    sun_angle = static_cast<float>(((time_of_day_hours - 6.0) / 24.0) * kTwoPi);
+}
+
+void Lighting::AdvanceTimeHours(double delta_hours)
+{
+    time_of_day_hours += delta_hours;
+    while (time_of_day_hours >= 24.0)
+    {
+        time_of_day_hours -= 24.0;
+        day_count += 1;
+    }
+    while (time_of_day_hours < 0.0)
+    {
+        time_of_day_hours += 24.0;
+        if (day_count > 1)
+            day_count -= 1;
+    }
+    if (delta_hours > 0.0)
+        elapsed_sim_hours += delta_hours;
+
+    SyncSunAngleFromTime();
+}
+
+void Lighting::SetTimeOfDayHours(double hours)
+{
+    double wrapped = std::fmod(hours, 24.0);
+    if (wrapped < 0.0)
+        wrapped += 24.0;
+    time_of_day_hours = wrapped;
+    SyncSunAngleFromTime();
+}
+
+void Lighting::SetTimeMode(TimeMode mode)
+{
+    time_mode = mode;
+    if (time_mode == TIME_MODE_REALTIME)
+        UpdateTime(0.0);
+    printf("Horario (T): modo %s (%s)\n", GetTimeModeLabel(), GetFormattedTime().c_str());
+}
+
+void Lighting::CycleTimeMode()
+{
+    int next = (static_cast<int>(time_mode) + 1) % 3;
+    SetTimeMode(static_cast<TimeMode>(next));
+}
+
+const char* Lighting::GetTimeModeLabel() const
+{
+    switch (time_mode)
+    {
+        case TIME_MODE_NORMAL:   return "Normal";
+        case TIME_MODE_REALTIME: return "Atual";
+        case TIME_MODE_FREE:     return "Livre J/K";
+    }
+    return "Normal";
+}
+
+int Lighting::GetHour() const
+{
+    int total_sec = static_cast<int>(std::floor(time_of_day_hours * 3600.0 + 1e-6)) % 86400;
+    if (total_sec < 0) total_sec += 86400;
+    return total_sec / 3600;
+}
+
+int Lighting::GetMinute() const
+{
+    int total_sec = static_cast<int>(std::floor(time_of_day_hours * 3600.0 + 1e-6)) % 86400;
+    if (total_sec < 0) total_sec += 86400;
+    return (total_sec % 3600) / 60;
+}
+
+int Lighting::GetSecond() const
+{
+    int total_sec = static_cast<int>(std::floor(time_of_day_hours * 3600.0 + 1e-6)) % 86400;
+    if (total_sec < 0) total_sec += 86400;
+    return total_sec % 60;
+}
+
+bool Lighting::IsNight() const
+{
+    return std::sin(sun_angle) < 0.0f;
+}
+
+std::string Lighting::GetFormattedTime(bool include_seconds) const
+{
+    char buf[16];
+    if (include_seconds)
+        std::snprintf(buf, sizeof(buf), "%02d:%02d:%02d", GetHour(), GetMinute(), GetSecond());
+    else
+        std::snprintf(buf, sizeof(buf), "%02d:%02d", GetHour(), GetMinute());
+    return std::string(buf);
+}
+
+void Lighting::UpdateTime(double deltaT)
+{
+    if (time_mode == TIME_MODE_NORMAL)
+    {
+        if (deltaT > 0.0)
+            AdvanceTimeHours(deltaT / kNormalRealSecondsPerGameHour);
+    }
+    else if (time_mode == TIME_MODE_REALTIME)
+    {
+        std::time_t now = std::time(nullptr);
+        std::tm local_tm{};
+#if defined(_WIN32)
+        if (localtime_s(&local_tm, &now) == 0)
+#else
+        if (localtime_r(&now, &local_tm) != nullptr)
+#endif
+        {
+            double sys_hours = static_cast<double>(local_tm.tm_hour)
+                             + static_cast<double>(local_tm.tm_min) / 60.0
+                             + static_cast<double>(local_tm.tm_sec) / 3600.0;
+            time_of_day_hours = sys_hours;
+            SyncSunAngleFromTime();
+        }
+    }
 }
 
 // ----------------------------------------------------------------------------
@@ -132,6 +263,25 @@ glm::vec3 Lighting::GetAmbientColor() const
     return GetSkyColor() * 0.25f + glm::vec3(0.02f, 0.02f, 0.03f);
 }
 
+float Lighting::GetEffectiveFogDensity() const
+{
+    // Distância circular (em horas) até o pico de neblina matinal às 06:45
+    double d = time_of_day_hours - 6.75;
+    if (d > 12.0)  d -= 24.0;
+    if (d < -12.0) d += 24.0;
+
+    // Leve reforço da névoa no começo da manhã (pico ~1.45x às 06:45, dissipa até ~09:30)
+    const double morning_gauss = std::exp(-(d * d) / (2.0 * 1.6 * 1.6));
+
+    // À noite (Sol abaixo do horizonte), dissipa sutilmente até ~0.72x
+    const float height = std::sin(sun_angle);
+    const float u = std::max(0.0f, std::min(1.0f, (-height) / 0.5f));
+    const float night_t = u * u * (3.0f - 2.0f * u);
+    const double night_clear = -0.28 * static_cast<double>(night_t) * (1.0 - morning_gauss);
+
+    return fog_density * static_cast<float>(1.0 + 0.45 * morning_gauss + night_clear);
+}
+
 // ----------------------------------------------------------------------------
 // OnKey()
 // Interação em tempo real para controle da hora do dia:
@@ -140,12 +290,23 @@ glm::vec3 Lighting::GetAmbientColor() const
 // ----------------------------------------------------------------------------
 void Lighting::OnKey(int key, int action)
 {
-    if (action == GLFW_PRESS || action == GLFW_REPEAT)
+    if (key == GLFW_KEY_T && action == GLFW_PRESS)
     {
-        if (key == GLFW_KEY_J)
-            sun_angle -= 0.08f;
-        if (key == GLFW_KEY_K)
-            sun_angle += 0.08f;
+        CycleTimeMode();
+        return;
+    }
+
+    if ((key == GLFW_KEY_J || key == GLFW_KEY_K) && (action == GLFW_PRESS || action == GLFW_REPEAT))
+    {
+        if (time_mode == TIME_MODE_FREE)
+        {
+            const double step_hours = 0.25; // 15 minutos por toque/repetição
+            AdvanceTimeHours((key == GLFW_KEY_K) ? step_hours : -step_hours);
+        }
+        else if (action == GLFW_PRESS)
+        {
+            printf("Horario: aperte T para alternar para o modo Livre (J/K).\n");
+        }
     }
 }
 
@@ -160,7 +321,7 @@ void Lighting::ApplyUniforms(GLuint gpu_program_id, bool fog_enabled, glm::vec3 
     glm::vec3 sun_col = GetSunColor();
     glm::vec3 amb_col = GetAmbientColor();
     glm::vec3 fog_col = GetSkyColor();
-    float effective_fog_density = fog_enabled ? fog_density : 0.0f;
+    float effective_fog_density = fog_enabled ? GetEffectiveFogDensity() : 0.0f;
 
     glUniform4fv(glGetUniformLocation(gpu_program_id, "sun_direction"), 1, glm::value_ptr(sun_dir));
     glUniform3fv(glGetUniformLocation(gpu_program_id, "sun_color"),     1, glm::value_ptr(sun_col));
