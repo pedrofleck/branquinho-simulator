@@ -46,6 +46,7 @@ inline glm::vec4 NormalizeVec4Dir(const glm::vec4& v)
 
 RearViewMirrors::RearViewMirrors()
     : m_InPass(false)
+    , m_Enabled(true)
 {
     for (int i = 0; i < kMaxMirrors; ++i)
     {
@@ -256,7 +257,7 @@ bool RearViewMirrors::ShouldRender(
     unsigned int     frame_index
 ) const
 {
-    if (i < 0 || i >= kMaxMirrors)
+    if (!m_Enabled || i < 0 || i >= kMaxMirrors)
         return false;
 
     const Mirror& m = m_Mirrors[i];
@@ -327,7 +328,7 @@ void RearViewMirrors::EndPass(int i)
 
 bool RearViewMirrors::BindForMaterial(const std::string& material_name) const
 {
-    if (m_InPass)
+    if (!m_Enabled || m_InPass)
         return false;
 
     const std::string base = BusMaterialBaseName(material_name);

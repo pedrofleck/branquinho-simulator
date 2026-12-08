@@ -30,6 +30,9 @@ public:
     bool IsReady() const;
     int  Count() const { return kMaxMirrors; }
 
+    void SetEnabled(bool enabled) { m_Enabled = enabled; }
+    bool IsEnabled() const { return m_Enabled; }
+
     bool ShouldRender(
         int              i,
         const glm::mat4& bus_model_matrix,
@@ -73,6 +76,7 @@ private:
 
     Mirror m_Mirrors[kMaxMirrors];
     bool   m_InPass;
+    bool   m_Enabled;
 };
 
 extern RearViewMirrors g_Mirrors;

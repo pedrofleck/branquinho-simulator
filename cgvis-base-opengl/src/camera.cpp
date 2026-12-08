@@ -157,9 +157,9 @@ void Camera::OnScroll(double xoffset, double yoffset)
 
     distance -= 0.4f * (float)yoffset;
 
-    const float verysmallnumber = std::numeric_limits<float>::epsilon();
-    if (distance < verysmallnumber)
-        distance = verysmallnumber;
+    const float kMinOrbitDistance = 0.25f;
+    if (distance < kMinOrbitDistance)
+        distance = kMinOrbitDistance;
 }
 
 // Trecho da câmera livre
@@ -260,16 +260,17 @@ void Camera::GetCameraBasis(const Bus& bus, glm::vec4& out_pos, glm::vec4& out_v
 {
     if (mode == Orbit)
     {
-        float r = distance;
-        float y = r * std::sin(phi);
-        float z = r * std::cos(phi) * std::cos(theta);
-        float x = r * std::cos(phi) * std::sin(theta);
+        const float cp = std::cos(phi);
+        const float sp = std::sin(phi);
+        const float ct = std::cos(theta);
+        const float st = std::sin(theta);
 
+        float r = distance;
         out_up = glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);
         glm::vec4 camera_lookat_l = bus.GetCenterGlobal();
-        out_pos = camera_lookat_l + glm::vec4(x, y, z, 0.0f);
+        out_pos = camera_lookat_l + glm::vec4(r * cp * st, r * sp, r * cp * ct, 0.0f);
         out_pos.w = 1.0f;
-        out_view_dir = camera_lookat_l - out_pos;
+        out_view_dir = glm::vec4(-cp * st, -sp, -cp * ct, 0.0f);
     }
     else if (mode == Bumper)
     {
