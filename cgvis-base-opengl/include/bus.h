@@ -24,6 +24,7 @@ public:
     glm::vec4 up_local;
     float direction;
     float wheel_angle;
+    float rear_wheel_angle;
     int turn;
     float air_resistance;
     float rolling_resistance;
@@ -59,6 +60,8 @@ public:
     float gear_change_delay;    // tempo (s) parado segurando o freio até engatar a marcha oposta
     // Freio de mão (Espaço, alternar): trava o veículo parado até apertar Espaço novamente ou acelerar.
     bool  handbrake_engaged;
+    bool  handbrake_active;
+    bool  is_burnout_active;
     float handbrake_force;      // desaceleração atual do freio de mão (m/s²)
     float handbrake_max;        // limite da desaceleração do freio de mão (m/s²)
     float handbrake_rise_rate;  // aumento com a tecla pressionada (m/s³)
@@ -90,6 +93,8 @@ public:
     float wheel_offset_fl, wheel_offset_fr;  // deslocamento Y local de cada roda (aplicado em Draw)
     float wheel_offset_rl, wheel_offset_rr;
     float prev_speed;
+    float longitudinal_accel;
+    float lateral_accel;
     // Alvos do terreno no quadro anterior (para a velocidade do terreno, usada no amortecedor)
     float heave_terrain_prev, pitch_terrain_prev, roll_terrain_prev;
     bool  suspension_initialized;

@@ -41,6 +41,8 @@
 #include "splash.h"
 #include "audio.h"
 #include "water.h"
+#include "particles.h"
+#include "mirrors.h"
 
 // Variáveis de controle de execução
 bool g_VsyncEnabled = true; // Sincronização vertical (V-Sync) ativa por padrão
@@ -289,6 +291,17 @@ int main(int argc, char* argv[])
     glfwGetFramebufferSize(window, &curFbW, &curFbH);
     g_AntiAliasing.Init(curFbW, curFbH);
     g_Water.Init(curFbW, curFbH);
+    g_Smoke.Init();
+    {
+        glm::vec3 body_min(-1.27f, 0.39f, -8.37f), body_max(1.25f, 3.21f, 3.67f);
+        auto body_it = g_VirtualScene.find("Carroceria");
+        if (body_it != g_VirtualScene.end())
+        {
+            body_min = body_it->second.bbox_min;
+            body_max = body_it->second.bbox_max;
+        }
+        g_Mirrors.Init(*branquinhomodel, body_min, body_max);
+    }
 
     // ------------------------------------------------------------------------
     // 3. Configuração de Estado Global do OpenGL
@@ -324,6 +337,7 @@ int main(int argc, char* argv[])
             g_Bus.main_headlight_on = false;
         g_Bus.headlight_state = electrical_on ? (g_Bus.main_headlight_on ? 2 : 1) : 0;
         g_Bus.UpdatePos(deltaT);
+        g_Smoke.Update(deltaT, g_Bus);
         g_Camera.UpdateFreeCamera(deltaT);
         g_Camera.UpdateOrbitCamera(deltaT, g_Bus);
         g_Props.Update(window, deltaT, g_Camera, g_Bus);
@@ -381,9 +395,9 @@ int main(int argc, char* argv[])
         glm::vec3 sky_color = g_Lighting.GetSkyColor();
         const glm::vec4& tree_cull_source = is_free_cam ? g_Camera.free_position : g_Bus.position;
 
-        auto renderOpaqueScene = [&](const glm::mat4& pass_view, bool include_ghost) {
+        auto renderOpaqueScene = [&](const glm::mat4& pass_view, const glm::mat4& pass_projection, bool include_ghost, bool reduced_detail) {
             glUniformMatrix4fv(g_view_uniform, 1, GL_FALSE, glm::value_ptr(pass_view));
-            glUniformMatrix4fv(g_projection_uniform, 1, GL_FALSE, glm::value_ptr(projection));
+            glUniformMatrix4fv(g_projection_uniform, 1, GL_FALSE, glm::value_ptr(pass_projection));
 
             // Renderiza ônibus depois de atualizar a câmera
             g_Bus.Draw(*branquinhomodel);
@@ -399,16 +413,45 @@ int main(int argc, char* argv[])
                 DrawRoadCurbs();
 
             // Renderiza as árvores 3D conforme o raio configurado (F6/F7/F8); em câmera livre (F11), o círculo acompanha a câmera
-            DrawTreeForest(glm::vec3(tree_cull_source.x, tree_cull_source.y, tree_cull_source.z), g_TreeDrawRadius);
+            DrawTreeForest(
+                glm::vec3(tree_cull_source.x, tree_cull_source.y, tree_cull_source.z),
+                reduced_detail ? std::min(g_TreeDrawRadius, 120.0f) : g_TreeDrawRadius
+            );
 
             // Renderiza os postes de iluminação e suas lâmpadas superiores (com culling de distância no modo normal)
-            g_Lighting.DrawLightPoles(active_focus_pos, is_free_cam ? 0.0f : 450.0f);
+            g_Lighting.DrawLightPoles(active_focus_pos, reduced_detail ? 220.0f : (is_free_cam ? 0.0f : 450.0f));
 
             // Renderiza os props genéricos do cenário (paradas de ônibus, etc.) e o preview do editor 3D
-            g_Props.Draw(active_focus_pos, is_free_cam ? 0.0f : 550.0f);
+            g_Props.Draw(active_focus_pos, reduced_detail ? 260.0f : (is_free_cam ? 0.0f : 550.0f));
             if (include_ghost)
                 g_Props.DrawGhostPreview();
         };
+
+        // 0. Passada dos retrovisores externos em FBO (atualiza alternadamente quando visíveis)
+        static unsigned int s_MirrorFrame = 0;
+        ++s_MirrorFrame;
+        if (g_Mirrors.IsReady() && !is_satellite_mode)
+        {
+            const glm::mat4 bus_M = g_Bus.GetModelMatrix();
+            for (int i = 0; i < g_Mirrors.Count(); ++i)
+            {
+                if (!g_Mirrors.ShouldRender(i, bus_M, cam_pos, s_MirrorFrame))
+                    continue;
+                glm::mat4 mirror_view, mirror_proj;
+                g_Mirrors.BeginPass(i, bus_M, mirror_view, mirror_proj);
+                glClearColor(sky_color.r, sky_color.g, sky_color.b, 1.0f);
+                glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+                glUseProgram(g_GpuProgramID);
+                g_Lighting.ApplyUniforms(g_GpuProgramID, !is_free_cam, active_focus_pos);
+                glUniform1i(glGetUniformLocation(g_GpuProgramID, "has_satellite_texture"), 0);
+                if (g_has_water_system_uniform >= 0)
+                    glUniform1i(g_has_water_system_uniform, 0);
+                if (g_clip_plane_uniform >= 0)
+                    glUniform4f(g_clip_plane_uniform, 0.0f, 0.0f, 0.0f, 0.0f);
+                renderOpaqueScene(mirror_view, mirror_proj, false, true);
+                g_Mirrors.EndPass(i);
+            }
+        }
 
         // 1. Passada opcional de reflexo planar em FBO 50% (espelha a câmera no plano do lago)
         if (water_active && g_Water.ShouldRenderPlanarReflection(cam_pos))
@@ -427,7 +470,7 @@ int main(int argc, char* argv[])
 
             glEnable(GL_CLIP_DISTANCE0);
             glm::mat4 refl_view = g_Water.ComputeReflectionViewMatrix(g_Camera, g_Bus);
-            renderOpaqueScene(refl_view, false);
+            renderOpaqueScene(refl_view, projection, false, false);
             glDisable(GL_CLIP_DISTANCE0);
 
             if (g_clip_plane_uniform >= 0)
@@ -449,7 +492,7 @@ int main(int argc, char* argv[])
         if (g_clip_plane_uniform >= 0)
             glUniform4f(g_clip_plane_uniform, 0.0f, 0.0f, 0.0f, 0.0f);
 
-        renderOpaqueScene(view, true);
+        renderOpaqueScene(view, projection, true, false);
 
         // 3. Captura cor + profundidade da cena opaca e renderiza a superfície da água (estilo Star Fox)
         if (water_active)
@@ -478,6 +521,18 @@ int main(int argc, char* argv[])
 
         // Vidros do ônibus por último: são translúcidos e precisam do resto da cena (incluindo água) já desenhado atrás deles
         g_Bus.DrawGlass(*branquinhomodel);
+
+        // Partículas de fumaça dos pneus e escapamento (Option A + C)
+        g_Smoke.Draw(
+            view,
+            projection,
+            glm::vec3(cam_pos.x, cam_pos.y, cam_pos.z),
+            g_Lighting,
+            g_Bus,
+            !is_free_cam && !is_satellite_mode,
+            active_focus_pos
+        );
+        glUseProgram(g_GpuProgramID);
 
         // Marcador 3D luminoso estilo GTA PS2 no centro da próxima parada da rota
         g_Passengers.DrawStopGroundMarker(view, projection, g_Bus);
@@ -519,8 +574,10 @@ int main(int argc, char* argv[])
         glfwPollEvents();
     }
 
-    // Finalizamos e liberamos recursos de áudio, água, AA e da GLFW
+    // Finalizamos e liberamos recursos de áudio, retrovisores, fumaça, água, AA e da GLFW
     g_Audio.Shutdown();
+    g_Mirrors.Destroy();
+    g_Smoke.Destroy();
     g_Water.Destroy();
     g_AntiAliasing.Destroy();
     glfwTerminate();
@@ -771,6 +828,7 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
         LoadShadersFromFiles();
         g_AntiAliasing.ReloadShaders();
         g_Water.ReloadShaders();
+        g_Smoke.ReloadShaders();
         fprintf(stdout, "Shaders recarregados com sucesso!\n");
         fflush(stdout);
     }

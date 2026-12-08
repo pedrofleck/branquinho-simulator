@@ -21,6 +21,8 @@ set(SOURCES
   src/passengers.cpp    # Sistema de fluxo, embarque e desembarque de passageiros nas paradas
   src/terrain_editor.cpp # Editor de terreno e ruas in-game (F5)
   src/water.cpp         # Renderização de água estilo Star Fox Adventures (refração, Beer-Lambert, reflexo, ripples)
+  src/particles.cpp     # Sistema de partículas de fumaça dos pneus e escapamento (Option A + C)
+  src/mirrors.cpp       # Retrovisores externos com câmera traseira fixa renderizada em FBO (opção B)
 
   # Infraestrutura da disciplina e utilitários
   src/correcao.cpp      # Callback mandatório para testes automatizados da disciplina (não alterar)

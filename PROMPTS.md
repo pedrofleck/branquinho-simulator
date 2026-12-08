@@ -343,3 +343,15 @@ PROMPT: Aumente um pouco a emissividade do letreiro do ônibus e implemente um e
 # Refinamento do letreiro, remoção de emissão do prefixo LCV 42 e ajuste do lens flare
 
 PROMPT: Aumente um pouco mais a emissividade do letreiro (`Letreiros\M_Matrix_Z`) e remova a emissão do adesivo de prefixo `LCV 42` (`Letreiros\M_Matrix_L`) para que permaneça escuro à noite. Reduza os raios de abertura e a intensidade geral do efeito de lens flare e ofuscamento na câmera, e alinhe a origem da iluminação e do flare das luzes de freio, ré e piscas exatamente ao centro geométrico de suas lentes 3D.
+
+---
+
+# Sistema de partículas de fumaça dos pneus e escapamento (Option A + C)
+
+PROMPT: Implemente um sistema de partículas de fumaça para as rodas e escapamento do ônibus respeitando as restrições da disciplina (`matrices.h` para álgebra linear, atualização por $\Delta t$ e OpenGL 3.3 Core). Utilize billboards instanciados com textura procedural fBm com *domain-warping*, normal esférica reconstruída no fragment shader para receber iluminação do Sol e das `point_lights[]` (com *soft-fade* de contato com o solo e hook para futuro Shadow Mapping). Acione a fumaça dos pneus em *burnout* (acelerando enquanto segura `Espaço` no freio de mão), frenagem com freio de mão, frenagem brusca no pedal, arrancada/aclive forte e curvas em alta velocidade, além de emissão sutil no escapamento traseiro esquerdo sob o para-choque (chassi VW 17-230 EOD) com o motor ligado. Ajuste a densidade, cor cinza translúcida e relevo da fumaça para aparência orgânica e impeça que as partículas atravessem o interior da carroceria (por deflexão física e *soft-fade* no shader).
+
+---
+
+# Retrovisores externos com câmera traseira fixa renderizada em FBO (opção B)
+
+PROMPT: Implemente os retrovisores externos do ônibus com reflexo usando uma câmera virtual fixa ao veículo em cada espelho (`reflexion0.bmp` esquerdo e `reflexion1.bmp` direito), renderizando a cena em um FBO de baixa resolução exibido no vidro com UV espelhado horizontalmente, FOV maior no espelho direito para simular espelho convexo, culling reduzido e atualização alternada por quadro, respeitando as restrições da disciplina (`matrices.h` e OpenGL 3.3). Garanta funcionamento em qualquer câmera quando o espelho estiver visível e atualize `CHECKLIST.md`, `AGENTS.md` e `PROMPTS.md`.

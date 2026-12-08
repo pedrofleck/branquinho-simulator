@@ -85,6 +85,7 @@ uniform mat4 projection;  // Matriz Projection: coordenadas da câmera -> NDC
 #define REVERSE_LIGHT            17
 #define HEADLIGHT_LENS_WITH_REAR 18
 #define BUS_SIGN_LIGHT           19
+#define MIRROR                   20
 uniform int object_id;
 
 uniform vec4 bbox_min;  // Menor coordenada XYZ da caixa delimitadora do objeto
@@ -113,6 +114,8 @@ uniform int   material_clearcoat; // 1 = soma o reflexo do céu (verniz)
 uniform int   material_alpha_mode; // Uso do alfa da textura: 0 = ignora, 1 = recorte, 2 = translúcido (vidro)
 uniform vec3  prop_tint;           // Multiplicador/destaque do editor para props
 uniform float prop_alpha;          // Opacidade do prop (0.55 para preview fantasma)
+uniform vec3  mirror_uv_min;       // Bbox mínima do retrovisor no espaço do modelo
+uniform vec3  mirror_uv_max;       // Bbox máxima do retrovisor no espaço do modelo
 
 uniform int has_satellite_texture;    // 1 quando o modo de satélite (F10) está ativo
 uniform int has_terrain_splatmaps;    // 1 quando os ativos de terreno multi-material foram carregados
@@ -621,6 +624,21 @@ void main()
         Ks       = vec3(0.40, 0.40, 0.40);
         q        = 64.0;
         emissive = vec3(1.0, 0.10, 0.06) * 3.5;
+    }
+    else if ( object_id == MIRROR )
+    {
+        // Retrovisor (opção B): textura da câmera traseira fixa, espelhada horizontalmente.
+        // O FBO guarda cor já em sRGB (com névoa); converte para linear e usa como emissão.
+        vec2 ext = max(mirror_uv_max.xy - mirror_uv_min.xy, vec2(1e-4));
+        vec2 uv  = clamp((position_model.xy - mirror_uv_min.xy) / ext, 0.0, 1.0);
+        vec3 refl = texture(MaterialDiffuseTex, vec2(1.0 - uv.x, uv.y)).rgb;
+        vec2 e = min(uv, 1.0 - uv);
+        float vignette = smoothstep(0.0, 0.06, min(e.x, e.y));
+        Kd0 = vec3(0.0);
+        Ks  = vec3(0.04);
+        q   = 512.0;
+        is_clearcoat = false;
+        emissive = pow(refl, vec3(2.2)) * 0.85 * mix(0.55, 1.0, vignette);
     }
     else if ( object_id == PROP )
     {

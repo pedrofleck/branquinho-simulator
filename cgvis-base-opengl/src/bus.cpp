@@ -29,6 +29,7 @@
 #include "bus_materials.h"
 #include "matrices.h"
 #include "collisions.h"
+#include "mirrors.h"
 
 void TextRendering_DrawPassengerBadge(
     GLFWwindow* window,
@@ -62,6 +63,7 @@ Bus::Bus(){
     up_local = glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);
     direction = 0.0f;
     wheel_angle = 0.0f;
+    rear_wheel_angle = 0.0f;
     turn = 0;
     air_resistance = 0.002f;
     rolling_resistance = 0.5f;
@@ -93,6 +95,8 @@ Bus::Bus(){
     brake_hold_time    = 0.0f;
     gear_change_delay  = 0.25f;  // breve pausa parado antes de engatar a marcha oposta
     handbrake_engaged      = true;
+    handbrake_active       = true;
+    is_burnout_active      = false;
     handbrake_force        = 0.0f;
     handbrake_max          = 12.0f;  // trava firme em qualquer rampa
     handbrake_rise_rate    = 20.0f;  // atinge o máximo em ~0.35 s
@@ -120,6 +124,8 @@ Bus::Bus(){
     wheel_offset_fl = wheel_offset_fr = 0.0f;
     wheel_offset_rl = wheel_offset_rr = 0.0f;
     prev_speed   = 0.0f;
+    longitudinal_accel = 0.0f;
+    lateral_accel      = 0.0f;
     heave_terrain_prev = pitch_terrain_prev = roll_terrain_prev = 0.0f;
     suspension_initialized = false;
 
@@ -332,6 +338,8 @@ void Bus::UpdateSuspension(double deltaT){
     // a carroceria inclina para fora da curva (lado direito desce => roll -)
     const float yaw_rate = speed * std::tan(steering_angle) / wheel_base;
     const float lat_acc  = speed * yaw_rate;
+    longitudinal_accel   = accel;
+    lateral_accel        = lat_acc;
 
     // Parte que vem do terreno (o que as rodas "carregam") ...
     const float pitch_terrain = std::atan2(h_front - h_rear, wheel_base);
@@ -455,24 +463,28 @@ void Bus::UpdatePos(double deltaT){
     // Motor desligado (tecla E): o pedal do acelerador não tem efeito
     throttle_active = throttle_pedal && engine_on;
 
-    // Freio de mão solta automaticamente quando o motorista acelera
-    if (handbrake_engaged && throttle_active)
+    // Freio de mão solta automaticamente quando o motorista acelera,
+    // exceto se Espaço estiver segurado (permite burnout)
+    if (handbrake_engaged && throttle_active && !keySpace)
     {
         handbrake_engaged = false;
         handbrake_force   = 0.0f;
         printf("Freio de mao: SOLTO automaticamente ao acelerar\n");
     }
 
+    handbrake_active  = handbrake_engaged || keySpace;
+    is_burnout_active = engine_on && throttle_active && handbrake_active && std::fabs(speed) < 0.8f;
+
     // --- Força do freio: sobe devagar até o limite, cai rápido ao soltar ---
     if (brake_pedal) brake_force = std::min(brake_max, brake_force + brake_rise_rate * dt);
     else             brake_force = std::max(0.0f,      brake_force - brake_release_rate * dt);
 
     // --- Freio de mão: trava enquanto engatado ---
-    if (handbrake_engaged) handbrake_force = std::min(handbrake_max, handbrake_force + handbrake_rise_rate * dt);
-    else                   handbrake_force = std::max(0.0f,          handbrake_force - handbrake_release_rate * dt);
+    if (handbrake_active) handbrake_force = std::min(handbrake_max, handbrake_force + handbrake_rise_rate * dt);
+    else                  handbrake_force = std::max(0.0f,          handbrake_force - handbrake_release_rate * dt);
 
     // --- Dinâmica longitudinal (acelerações em m/s², + = para frente do ônibus) ---
-    if (brake_hold || (handbrake_engaged && std::fabs(speed) < 0.05f))
+    if (brake_hold || (handbrake_active && std::fabs(speed) < 0.05f))
     {
         // Parado com o freio pressionado ou freio de mão puxado: não se move nem desce em rampa
         speed = 0.0f;
@@ -492,7 +504,7 @@ void Bus::UpdatePos(double deltaT){
         if (speed == 0.0f)
         {
             // Parado: o atrito (e o freio de mão) segura o ônibus
-            if (!handbrake_engaged && std::abs(a_applied) > a_friction)
+            if (!handbrake_active && std::abs(a_applied) > a_friction)
                 speed = (a_applied > 0.0f ? 1.0f : -1.0f) * (std::abs(a_applied) - a_friction) * dt;
         }
         else
@@ -633,7 +645,14 @@ void Bus::UpdatePos(double deltaT){
     }
 
     // Update wheel rotation
-    wheel_angle += (speed * deltaT) / (WheelRadius(wheel_rr) * scale.y);
+    const float wheel_r = WheelRadius(wheel_rr) * scale.y;
+    wheel_angle += (speed * dt) / wheel_r;
+    if (is_burnout_active)
+        rear_wheel_angle += (gear * 14.0f * dt) / wheel_r;
+    else if (handbrake_active && std::fabs(speed) > 0.5f)
+        ; // Rodas traseiras travadas arrastando no asfalto
+    else
+        rear_wheel_angle += (speed * dt) / wheel_r;
 
     // Body height, pitch, roll and wheel contact
     UpdateSuspension(deltaT);
@@ -797,11 +816,12 @@ void Bus::DrawParts(ObjModel& model, bool translucent)
 
             const glm::vec3 wheel_c = WheelCenter(g_VirtualScene[shape_name]);
             const float steer = is_front ? steering_angle : 0.0f;
+            const float spin  = is_rear  ? rear_wheel_angle : wheel_angle;
 
             new_model_mat = model_mat
                           * Matrix_Translate(wheel_c.x, wheel_c.y + susp_offset, wheel_c.z)
                           * Matrix_Rotate_Y(steer)
-                          * Matrix_Rotate_X(-wheel_angle)
+                          * Matrix_Rotate_X(-spin)
                           * Matrix_Translate(-wheel_c.x, -wheel_c.y, -wheel_c.z);
         }
         else new_model_mat = model_mat;
@@ -859,6 +879,13 @@ void Bus::DrawParts(ObjModel& model, bool translucent)
             if (bus_mat.hidden || (bus_mat.alpha_mode == BUS_ALPHA_BLEND) != translucent)
                 continue;
             ApplyBusMaterial(bus_mat, scene_mat);
+            if (!translucent && scene_mat && g_Mirrors.BindForMaterial(scene_mat->name))
+            {
+                glUniform1i(g_object_id_uniform, MIRROR);
+                DrawVirtualSubMesh(obj, sub);
+                glUniform1i(g_object_id_uniform, object_id);
+                continue;
+            }
             DrawVirtualSubMesh(obj, sub);
         }
     }

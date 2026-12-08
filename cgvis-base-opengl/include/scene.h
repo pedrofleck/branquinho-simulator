@@ -35,6 +35,7 @@
 #define REVERSE_LIGHT          17 // Luz de ré branca
 #define HEADLIGHT_LENS_WITH_REAR 18 // Farol dianteiro + luzes traseiras superiores (tecla L)
 #define BUS_SIGN_LIGHT           19 // Emissividade fraca do letreiro quando o ônibus está ligado
+#define MIRROR                   20 // Vidro dos retrovisores externos (textura da câmera traseira em FBO)
 
 // Estrutura que representa um modelo geométrico carregado a partir de um arquivo .obj
 struct ObjModel

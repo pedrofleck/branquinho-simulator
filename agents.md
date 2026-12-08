@@ -35,6 +35,8 @@ Contexto do projeto: Simulador do ônibus circular da UFRGS ("Branquinho") desen
 - `tools/normalize_asphalt.py`: Script offline de retificação geométrica do asfalto principal (`splatmap_0.r`), normalização de largura e filtragem de árvores sobre a pista.
 - `cgvis-base-opengl/src/audio.cpp` / `include/audio.h`: Som do motor (amostras `data/branquinho_v2/sound/engine_rpm_N_{loaded,unloaded}.wav`, `engine_start`/`engine_stop`), câmbio automático virtual para o RPM e mixagem própria sobre o dispositivo do miniaudio (`include/miniaudio.h`, implementação em `src/miniaudio.c`). Teclas **E** (liga/desliga motor) e **M** (mudo).
 - `tools/generate_lightpoles.py` e `data/terrain/lightpoles.txt`: Gerador offline e arquivo editável de postes com IDs estáveis ao longo do asfalto principal.
+- `cgvis-base-opengl/src/particles.cpp` / `include/particles.h` + `shader_smoke_{vertex,fragment}.glsl`: Sistema de partículas de fumaça dos pneus e escapamento (`SmokeSystem` / `g_Smoke`).
+- `cgvis-base-opengl/src/mirrors.cpp` / `include/mirrors.h`: Retrovisores externos com câmera traseira fixa renderizada em FBO (`RearViewMirrors` / `g_Mirrors`).
 
 ---
 
@@ -130,3 +132,27 @@ Contexto do projeto: Simulador do ônibus circular da UFRGS ("Branquinho") desen
   - `ApplyUniforms` envia primeiro os faróis ativos do ônibus (`L`/`P`) e preenche os demais slots até `MAX_POINT_LIGHTS = 24` com os postes mais próximos de `focus_pos` dentro de `200 m` XZ (com *fade* suave entre `150 m` e `200 m`).
   - `DrawLightPoles` aplica *culling* de geometria (`450 m` no modo normal; sem limite no modo câmera livre `F11`).
   - `DrawLightPoleIDs` projeta rótulos `#ID` acima dos postes próximos (`130 m` normal / `220 m` câmera livre), alternáveis em tempo real pela tecla **`F9`**.
+
+---
+
+## 6. Sistema de Partículas de Fumaça (`particles.cpp` e `shader_smoke_*.glsl`)
+
+- **Renderização Instanciada (Option A + C)**: `SmokeSystem` (`g_Smoke`) mantém um *pool* fixo de `512` partículas sem alocações por frame, ordenadas *back-to-front* e desenhadas em 1 chamada `glDrawArraysInstanced` após `Bus::DrawGlass` (com `GL_BLEND`, `glDepthMask(GL_FALSE)` e `glDisable(GL_CULL_FACE)`).
+- **Textura Procedural (`256×256` RGBA)**: Gerada em `SmokeSystem::Init()` com fBm *domain-warped* (`R` = densidade em fiapos, `G/B` = gradiente 2D empacotado para relevo volumétrico, `A` = detalhe fino).
+- **Shaders (`shader_smoke_vertex.glsl` / `shader_smoke_fragment.glsl`)**:
+  - Extraem `cam_right`, `cam_up` e `cam_forward` diretamente da matriz `view` (sem helpers proibidos do GLM) e aplicam rotação individual no *quad*.
+  - Aplicam *soft-fade* de contato com o solo (`smoothstep(-0.04, 0.28, v_world_pos.y - v_ground_y)`) e *soft-fade* contra o interior da carroceria (`bus_inv_model` + AABB de `Carroceria`), descartando fragmentos com `alpha < 0.008` antes do loop de luzes.
+  - Reconstroem normal esférica 3D perturbada pelo gradiente `G/B`, calculam *wrap diffuse* + *back-scattering* solar (com hook `shadow_visibility = 1.0` para futuro Shadow Mapping), somam até `24` `point_lights[]` (postes, faróis, freio, ré e piscas), e aplicam correção gamma + névoa exponencial. Recarregáveis via tecla **`R`** (`g_Smoke.ReloadShaders()`).
+- **Deflexão Física e Gatilhos (`bus.h` / `bus.cpp` / `particles.cpp`)**:
+  - `ComputeBusInverseModel` (via `matrices.h`) deflete partículas que invadam a AABB da `Carroceria` para fora das faces laterais/traseira.
+  - `Bus` expõe `rear_wheel_angle`, `handbrake_active`, `is_burnout_active`, `longitudinal_accel` e `lateral_accel`. Segurar `Espaço` + acelerar mantém o freio de mão travado para *burnout* (rodas traseiras giram rápido); em movimento com freio de mão, as rodas traseiras travam.
+  - **6 gatilhos**: (1) *burnout* nas rodas traseiras, (2) frenagem com freio de mão em movimento (`|speed| > 3.0`), (3) frenagem brusca no pedal nas 4 rodas (`brake_force > 0.72 * brake_max && |speed| > 6.5`), (4) arrancada brusca / aclive forte (`terrain_pitch > 0.07`), (5) curva em alta velocidade nas rodas externas (`|lateral_accel| > 4.2 && |speed| > 5.0`), e (6) emissão sutil de escapamento na traseira esquerda sob o para-choque (`VW 17-230 EOD`) quando `engine_on`.
+
+---
+
+## 7. Retrovisores Externos (`mirrors.cpp`)
+
+- **Descoberta e Geometria (`RearViewMirrors::Init`)**: Localiza no `ObjModel` em CPU (já deslocado por `MoveBusOriginToRearAxle`) os subconjuntos de vidro dos retrovisores externos pelos nomes-base de material via `BusMaterialBaseName`: `reflexion0.bmp` (esquerdo) e `reflexion1.bmp` (direito), computando `bbox_min`/`bbox_max` individuais. Os espelhos internos `reflexion2.bmp` e `reflexion5.bmp` não são renderizados dinamicamente.
+- **Câmeras Virtuais e FBOs (Opção B)**: Cada espelho usa uma câmera fixa no referencial do ônibus (`Matrix_Camera_View` e `Matrix_Perspective` com near `-0.05` e far `-400.0` via `matrices.h`), posicionada fora da carroceria (`body_min.x - 0.10` no esquerdo; `body_max.x + 0.10` no direito, `z = bbox_max.z + 0.05`) com leve guinada externa e inclinação para baixo (`(-0.10, -0.06, 1.0)` e `(0.13, -0.06, 1.0)`). O FOV vertical é `28°` no esquerdo e `38°` no direito (simulando espelho convexo). Cada espelho possui FBO `256 × round(256/aspect)` (`GL_RGBA8` com mipmaps + `GL_DEPTH_COMPONENT24`).
+- **Passadas, Culling e Prevenção de Feedback**: Antes da passada de reflexo da água e da cena principal em `main.cpp`, `ShouldRender` verifica distância `< 70 m`, orientação do vidro voltada à câmera (`dot(normal_w, camera_pos - center_w) > 0`) e alternância entre espelhos por quadro (`(frame_index + i) % 2 == 0`). A cena opaca é desenhada com `reduced_detail = true` (árvores `120 m`, postes `220 m`, props `260 m`, sem água/fumaça/HUD). Durante a passada (`IsRenderingPass()`), `BindForMaterial` retorna `false` para evitar leitura da textura do próprio FBO em escrita.
+- **Shader (`MIRROR = 20`)**: Em `Bus::DrawParts`, os materiais dos retrovisores ligam a textura do FBO na unidade `kMaterialTextureUnit` (15) e enviam `mirror_uv_min`/`mirror_uv_max`. Em `shader_fragment.glsl`, o ramo `MIRROR` projeta `position_model.xy` na bbox, inverte `U` (`1.0 - uv.x`), aplica vinheta nas bordas e converte a cor do FBO de sRGB para linear (`pow(refl, 2.2) * 0.85`) via `emissive` com `Kd0 = 0`.
