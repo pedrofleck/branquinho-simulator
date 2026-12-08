@@ -14,7 +14,16 @@
 // Amostras (data/branquinho_v2/sound):
 //   engine_rpm_1..14_{loaded,unloaded}.wav : loops do motor em RPM crescente
 //   engine_start.wav / engine_stop.wav     : partida e desligamento
-//   (engine_rpm_1_unloaded.wav é idêntico a D_2566UHx@575.wav: marcha lenta = 575 rpm)
+//   (engine_rpm_1_unloaded.wav: marcha lenta = 575 rpm)
+//
+// Efeitos (canais SfxChannel, mixados junto com o motor; ver kSfxInfo):
+//   pt1_abre / pt1_fecha       : porta dianteira abrindo / fechando
+//   pt2_abre / pt2_fecha       : porta traseira abrindo / fechando
+//   freando                    : loop enquanto o pedal de freio está pressionado em movimento
+//   freiosolta                 : ao soltar o freio; toque curto => mais curto e mais baixo
+//   reverse                    : loop (bipe) com a marcha à ré engatada
+//   freiodemao_on / _off       : ao puxar / soltar o freio de mão
+//   balao                      : descarga do secador de ar, de 1 a 4 min, com o ônibus parado
 // ============================================================================
 
 #include "audio.h"
@@ -24,6 +33,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <random>
 #include <vector>
 
 #include <GLFW/glfw3.h>
@@ -100,6 +110,45 @@ namespace
     const float kOneShotMaxPeak  = 0.95f; // pico máximo dos one-shots na saída (folga contra clipping)
     const int   kMixBlock      = 256;     // quadros por bloco de mixagem (rampas de ganho)
 
+    // ------------------------------------------------------------------------
+    // Efeitos sonoros (portas, freios, ré, secador de ar)
+    // ------------------------------------------------------------------------
+    enum SfxId
+    {
+        SfxFrontDoorOpen, SfxFrontDoorClose, SfxRearDoorOpen, SfxRearDoorClose,
+        SfxBraking, SfxBrakeRelease, SfxReverse, SfxHandbrakeOn, SfxHandbrakeOff, SfxAirDryer,
+        kNumSfx
+    };
+    struct SfxInfo
+    {
+        const char* file;
+        bool        loop;     // loop contínuo (volume controlado a cada quadro) ou disparo único
+        float       level;    // volume relativo após a normalização (1 = nível dos loops do motor)
+        float       attack;   // s: rampa de entrada
+        float       release;  // s: rampa de saída (ao parar o loop ou interromper o disparo)
+    };
+    const SfxInfo kSfxInfo[kNumSfx] = {
+        { "pt1_abre.wav",       false, 0.70f, 0.005f, 0.10f },
+        { "pt1_fecha.wav",      false, 0.70f, 0.005f, 0.10f },
+        { "pt2_abre.wav",       false, 0.70f, 0.005f, 0.10f },
+        { "pt2_fecha.wav",      false, 0.70f, 0.005f, 0.10f },
+        { "freando.wav",        true,  0.45f, 0.100f, 0.20f },
+        { "freiosolta.wav",     false, 0.80f, 0.005f, 0.05f },
+        { "reverse.wav",        true,  0.40f, 0.005f, 0.03f },
+        { "freiodemao_on.wav",  false, 0.75f, 0.005f, 0.05f },
+        { "freiodemao_off.wav", false, 0.75f, 0.005f, 0.05f },
+        { "balao.wav",          false, 0.85f, 0.005f, 0.05f },
+    };
+
+    const float kBrakingFullSpeed     = 2.5f;   // m/s: abaixo disto o som de frenagem diminui até sumir ao parar
+    const float kBrakeReleaseFullHold = 2.0f;   // s segurando o freio para freiosolta tocar inteiro e no volume normal
+    const float kBrakeReleaseMinLevel = 0.35f;  // volume de freiosolta num toque rápido no freio
+    const float kBrakeReleaseMinLen   = 0.30f;  // fração de freiosolta tocada num toque rápido
+    const float kBrakeReleaseFadeFrac = 0.40f;  // fração final do trecho tocado que recebe fade-out
+    const float kAirDryerMinInterval  = 60.0f;  // s entre descargas do secador de ar (balao)...
+    const float kAirDryerMaxInterval  = 240.0f; // ...sorteado neste intervalo
+    const float kAirDryerStoppedDelay = 1.5f;   // s parado antes da descarga
+
     typedef BusAudioClip Clip;
 
     // Decodifica um .wav para float mono na taxa original
@@ -127,10 +176,9 @@ namespace
         return !clip.data.empty();
     }
 
-    // Transforma uma gravação em um loop sem emenda: os últimos N quadros são
-    // misturados (crossfade de potência constante) com os N primeiros e removidos.
-    // Também normaliza o volume (RMS) para que todas as amostras tenham o mesmo nível.
-    void MakeSeamlessLoop(Clip& clip)
+    // Emenda sem estalo: os últimos N quadros são misturados (crossfade de potência
+    // constante) com os N primeiros e removidos.
+    void CrossfadeLoopEnds(Clip& clip)
     {
         const size_t len = clip.data.size();
         const size_t n   = std::min((size_t)(kLoopCrossfade * clip.rate), len / 3);
@@ -144,6 +192,13 @@ namespace
             }
             clip.data.resize(out_len);
         }
+    }
+
+    // Transforma uma gravação em um loop sem emenda e normaliza o volume (RMS)
+    // para que todas as amostras do motor tenham o mesmo nível.
+    void MakeSeamlessLoop(Clip& clip)
+    {
+        CrossfadeLoopEnds(clip);
 
         double sum = 0.0;
         for (float s : clip.data) sum += (double)s * s;
@@ -251,6 +306,25 @@ namespace
     }
 }
 
+// Canal de efeito sonoro: parâmetros publicados pela thread principal + estado da thread de áudio
+struct BusAudioSfxChannel
+{
+    BusAudioClip clip;
+
+    // Thread principal -> thread de áudio
+    std::atomic<int>   p_trigger{0};   // incrementado para (re)iniciar o som
+    std::atomic<float> p_level{0.0f};  // volume alvo (0 = parar com fade-out)
+    std::atomic<float> p_length{1.0f}; // fração do som a tocar (disparos únicos)
+
+    // Estado exclusivo da thread de áudio
+    int    seen_trigger = 0;
+    bool   playing      = false;
+    double pos          = 0.0;
+    double end          = 0.0;         // posição final (quadros) do trecho tocado
+    double fade_len     = 0.0;         // quadros de fade-out antes de 'end' (som encurtado)
+    float  gain         = 0.0f;
+};
+
 // ============================================================================
 // Estado compartilhado com a thread de áudio
 // ============================================================================
@@ -278,13 +352,27 @@ struct BusAudio::Impl
     float  start_gain;                // < 1 quando a partida é interrompida (fade-out)
     bool   start_cancel;
 
+    // Efeitos sonoros
+    BusAudioSfxChannel sfx[kNumSfx];
+
+    // Estado da thread principal para disparar os efeitos (bordas de portas, freios, etc.)
+    bool  fx_seeded;
+    bool  prev_front_door, prev_rear_door, prev_handbrake, prev_brake, prev_braking, prev_reverse;
+    float brake_time;                 // s com o pedal de freio pressionado
+    float air_dryer_timer;            // s até a próxima descarga do secador de ar
+    float stopped_time;               // s com o ônibus parado
+    std::mt19937 rng;
+
     Impl()
         : log_step(0.0f), dev_rate(48000.0f),
           p_rpm(kIdleRpm), p_load(0.0f), p_level(0.0f), p_gain_l(0.0f), p_gain_r(0.0f),
           p_start_req(0), p_stop_req(0),
           gain_l(0.0f), gain_r(0.0f), seen_start(0), seen_stop(0),
           start_playing(false), stop_playing(false), start_pos(0.0), stop_pos(0.0),
-          start_gain(1.0f), start_cancel(false)
+          start_gain(1.0f), start_cancel(false),
+          fx_seeded(false), prev_front_door(false), prev_rear_door(false), prev_handbrake(false),
+          prev_brake(false), prev_braking(false), prev_reverse(false),
+          brake_time(0.0f), air_dryer_timer(0.0f), stopped_time(0.0f), rng(std::random_device{}())
     {
         std::memset(loop_pos, 0, sizeof(loop_pos));
         std::memset(loop_gain, 0, sizeof(loop_gain));
@@ -293,7 +381,174 @@ struct BusAudio::Impl
     }
 
     void MixBlock(float* out, ma_uint32 frames);
+    void MixSfx(float* mono, ma_uint32 frames);
+
+    // Thread principal: dispara / controla os efeitos a partir do estado do ônibus
+    void UpdateEffects(float dt, const Bus& bus, BusAudio::EngineState engine);
+    void PlaySfx(int id, float level = 1.0f, float length = 1.0f);
+    void SetSfxLevel(int id, float level);
+    float RandomRange(float a, float b) { return std::uniform_real_distribution<float>(a, b)(rng); }
 };
+
+// Mistura os efeitos sonoros ativos (pitch original) no buffer mono
+void BusAudio::Impl::MixSfx(float* mono, ma_uint32 frames)
+{
+    const float inv_frames = 1.0f / (float)frames;
+    for (int id = 0; id < kNumSfx; ++id)
+    {
+        BusAudioSfxChannel& ch   = sfx[id];
+        const SfxInfo&      info = kSfxInfo[id];
+        if (ch.clip.Empty())
+            continue;
+
+        const double len     = (double)ch.clip.data.size();
+        const int    trigger = ch.p_trigger.load();
+        if (trigger != ch.seen_trigger)
+        {
+            ch.seen_trigger = trigger;
+            // Disparo único recomeça do início; loop já tocando (em fade-out) apenas continua
+            if (!info.loop || !ch.playing)
+            {
+                ch.pos  = 0.0;
+                ch.gain = 0.0f;
+            }
+            ch.playing = true;
+            const float frac = std::min(1.0f, std::max(0.05f, ch.p_length.load()));
+            ch.end      = info.loop ? len : std::max(2.0, len * (double)frac);
+            ch.fade_len = (!info.loop && frac < 1.0f) ? ch.end * (double)kBrakeReleaseFadeFrac : 0.0;
+        }
+        if (!ch.playing)
+            continue;
+
+        // Rampa de volume por bloco (entrada / saída com tempos próprios)
+        const float target   = ch.p_level.load();
+        const float ramp     = (target > ch.gain) ? info.attack : info.release;
+        const float max_step = (float)frames / (std::max(1e-3f, ramp) * dev_rate);
+        const float g1       = ch.gain + std::min(max_step, std::max(-max_step, target - ch.gain));
+        const float dg       = (g1 - ch.gain) * inv_frames;
+
+        const double step = (double)(ch.clip.rate / dev_rate);
+        double pos = ch.pos;
+        for (ma_uint32 n = 0; n < frames; ++n)
+        {
+            float env = 1.0f;
+            if (ch.fade_len > 0.0)
+                env = (float)std::min(1.0, std::max(0.0, (ch.end - pos) / ch.fade_len));
+            mono[n] += SampleAt(ch.clip, pos) * (ch.gain + dg * (float)n) * env;
+            pos += step;
+            if (info.loop)
+            {
+                if (pos >= len) pos -= len;
+            }
+            else if (pos >= ch.end - 1.0)
+            {
+                ch.playing = false;
+                break;
+            }
+        }
+        ch.pos  = pos;
+        ch.gain = g1;
+        if (target <= 0.0f && g1 <= 0.0f)
+            ch.playing = false;
+    }
+}
+
+void BusAudio::Impl::PlaySfx(int id, float level, float length)
+{
+    sfx[id].p_level.store(level * kSfxInfo[id].level);
+    sfx[id].p_length.store(length);
+    sfx[id].p_trigger.fetch_add(1);
+}
+
+void BusAudio::Impl::SetSfxLevel(int id, float level)
+{
+    sfx[id].p_level.store(level * kSfxInfo[id].level);
+}
+
+void BusAudio::Impl::UpdateEffects(float dt, const Bus& bus, BusAudio::EngineState engine)
+{
+    const float v          = std::abs(bus.speed);
+    const bool  electrical = (engine == BusAudio::Running || engine == BusAudio::Cranking);
+    const bool  brake      = bus.brake_pedal_active;
+    const bool  reverse    = (bus.gear < 0) && electrical; // bipe de ré precisa do sistema elétrico
+
+    // Primeiro quadro: só registra o estado inicial (sem disparar sons de portas/freio de mão)
+    if (!fx_seeded)
+    {
+        fx_seeded       = true;
+        prev_front_door = bus.front_door_target;
+        prev_rear_door  = bus.rear_door_target;
+        prev_handbrake  = bus.handbrake_engaged;
+        prev_brake      = brake;
+        air_dryer_timer = RandomRange(kAirDryerMinInterval, kAirDryerMaxInterval);
+    }
+
+    // --- Portas: som ao mudar o alvo; o som do sentido oposto sai com fade ---
+    if (bus.front_door_target != prev_front_door)
+    {
+        prev_front_door = bus.front_door_target;
+        PlaySfx(prev_front_door ? SfxFrontDoorOpen : SfxFrontDoorClose);
+        SetSfxLevel(prev_front_door ? SfxFrontDoorClose : SfxFrontDoorOpen, 0.0f);
+    }
+    if (bus.rear_door_target != prev_rear_door)
+    {
+        prev_rear_door = bus.rear_door_target;
+        PlaySfx(prev_rear_door ? SfxRearDoorOpen : SfxRearDoorClose);
+        SetSfxLevel(prev_rear_door ? SfxRearDoorClose : SfxRearDoorOpen, 0.0f);
+    }
+
+    // --- Frenagem: loop enquanto o pedal está pressionado com o ônibus em movimento ---
+    const float braking_level = brake ? std::min(1.0f, v / kBrakingFullSpeed) : 0.0f;
+    const bool  braking       = braking_level > 0.0f;
+    if (braking && !prev_braking) PlaySfx(SfxBraking, braking_level);
+    else                          SetSfxLevel(SfxBraking, braking_level);
+    prev_braking = braking;
+
+    // --- Soltura do freio: duração e volume proporcionais ao tempo segurando o pedal ---
+    if (brake)
+    {
+        if (!prev_brake) brake_time = 0.0f;
+        brake_time += dt;
+    }
+    else if (prev_brake)
+    {
+        const float k = std::min(1.0f, brake_time / kBrakeReleaseFullHold);
+        PlaySfx(SfxBrakeRelease,
+                kBrakeReleaseMinLevel + (1.0f - kBrakeReleaseMinLevel) * k,
+                kBrakeReleaseMinLen   + (1.0f - kBrakeReleaseMinLen)   * k);
+        brake_time = 0.0f;
+    }
+    prev_brake = brake;
+
+    // --- Marcha à ré: bipe em loop ---
+    if (reverse != prev_reverse)
+    {
+        prev_reverse = reverse;
+        if (reverse) PlaySfx(SfxReverse);
+        else         SetSfxLevel(SfxReverse, 0.0f);
+    }
+
+    // --- Freio de mão ---
+    if (bus.handbrake_engaged != prev_handbrake)
+    {
+        prev_handbrake = bus.handbrake_engaged;
+        PlaySfx(prev_handbrake ? SfxHandbrakeOn : SfxHandbrakeOff);
+        SetSfxLevel(prev_handbrake ? SfxHandbrakeOff : SfxHandbrakeOn, 0.0f);
+    }
+
+    // --- Secador de ar (balao): o compressor só trabalha com o motor ligado; a descarga
+    //     acontece na próxima vez que o ônibus estiver parado depois do intervalo sorteado ---
+    stopped_time = (v < 0.05f) ? stopped_time + dt : 0.0f;
+    if (engine == BusAudio::Running)
+    {
+        air_dryer_timer -= dt;
+        if (air_dryer_timer <= 0.0f && stopped_time >= kAirDryerStoppedDelay)
+        {
+            PlaySfx(SfxAirDryer);
+            air_dryer_timer = RandomRange(kAirDryerMinInterval, kAirDryerMaxInterval);
+        }
+    }
+}
 
 // Mistura um bloco de até kMixBlock quadros (estéreo intercalado)
 void BusAudio::Impl::MixBlock(float* out, ma_uint32 frames)
@@ -400,6 +655,9 @@ void BusAudio::Impl::MixBlock(float* out, ma_uint32 frames)
         if (stop_pos >= len - 1.0) stop_playing = false;
     }
 
+    // --- Efeitos (portas, freios, ré, secador de ar) ---
+    MixSfx(mono, frames);
+
     // --- Volume (distância/mudo) e panorâmica estéreo com rampa ---
     const float gl1 = p_gain_l.load(std::memory_order_relaxed);
     const float gr1 = p_gain_r.load(std::memory_order_relaxed);
@@ -472,6 +730,18 @@ bool BusAudio::Init(const std::string& sound_dir)
     }
     if (LoadClip(sound_dir + "engine_start.wav", impl->start_clip)) NormalizeOneShot(impl->start_clip);
     if (LoadClip(sound_dir + "engine_stop.wav",  impl->stop_clip))  NormalizeOneShot(impl->stop_clip);
+
+    // Efeitos: arquivos ausentes apenas silenciam aquele efeito
+    for (int id = 0; id < kNumSfx; ++id)
+    {
+        Clip& clip = impl->sfx[id].clip;
+        if (!LoadClip(sound_dir + kSfxInfo[id].file, clip))
+            continue;
+        NormalizeOneShot(clip);
+        // O bipe de ré já é um ciclo completo (bipe + silêncio); os demais loops precisam de emenda
+        if (kSfxInfo[id].loop && id != SfxReverse)
+            CrossfadeLoopEnds(clip);
+    }
 
     if (!ok)
     {
@@ -686,5 +956,7 @@ void BusAudio::Update(double deltaT, const Bus& bus, const glm::mat4& view)
         impl->p_level.store(loop_level * engine_vol, std::memory_order_relaxed);
         impl->p_gain_l.store(master_gain * pan_l, std::memory_order_relaxed);
         impl->p_gain_r.store(master_gain * pan_r, std::memory_order_relaxed);
+
+        impl->UpdateEffects(dt, bus, state);
     }
 }

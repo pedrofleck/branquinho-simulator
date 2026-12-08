@@ -361,3 +361,15 @@ PROMPT: Implemente os retrovisores externos do ônibus com reflexo usando uma c�
 # Portas do ônibus abrindo no embarque (dianteira) e desembarque (traseira)
 
 PROMPT: Implemente a porta da frente do branquinho abrindo quando tiverem passageiros embarcando e a traseira quando tiverem passageiros desembarcando.
+
+---
+
+# Efeitos sonoros: portas, freio, ré, freio de mão e balão de ar
+
+PROMPT: Novos sons foram adicionados, implemente eles:
+- Portas abrindo e fechando (pt1_abre.wav e derivados)
+- Enquanto o jogador está freando, toque freando.wav em loop
+- Quando o jogador solta o freio (solta a tecla S), toque freiosolta.wav uma vez. Faça com que se o jogador apertar brevemente o S, o freiosolta.wav toca mais curto e mais baixo. Somente quando o jogador segura a tecla S por mais de 2 segundos ele toca por completo no volume normal.
+- Quando a marcha ré está engatada, toque reverse.wav em loop
+- Quando o freio de mão é engatado, toca freiodemao_on.wav uma vez. Quando o freio de mão é solto, toca freiodemao_off.wav uma vez.
+- De tempos em tempos (tipo de 1~4 minutos), quando o ônibus tiver parado, toque balao.wav uma vez.

@@ -87,6 +87,7 @@ Bus::Bus(){
     gear               = 1;
     engine_on          = false;
     throttle_active    = false;
+    brake_pedal_active = false;
     brake_force       = 0.0f;
     brake_max          = 6.0f;   // ~0.6 g
     brake_rise_rate    = 10.0f;   // Velocidade para atingir o máximo
@@ -469,6 +470,8 @@ void Bus::UpdatePos(double deltaT){
 
     // Motor desligado (tecla E): o pedal do acelerador não tem efeito
     throttle_active = throttle_pedal && engine_on;
+    // Pedal de freio após a troca automática de marcha (ao engatar a ré segurando S, o freio é solto)
+    brake_pedal_active = brake_pedal;
 
     // Freio de mão solta automaticamente quando o motorista acelera,
     // exceto se Espaço estiver segurado (permite burnout)

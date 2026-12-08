@@ -14,7 +14,10 @@
 //   - a carga do motor (acelerador) mistura as versões loaded/unloaded;
 //   - engine_start / engine_stop tocam ao ligar / desligar o motor (tecla E);
 //   - o RPM vem de um câmbio automático virtual a partir da velocidade do ônibus;
-//   - volume e panorâmica (estéreo) dependem da posição da câmera.
+//   - volume e panorâmica (estéreo) dependem da posição da câmera;
+//   - efeitos: portas abrindo/fechando, frenagem (loop), soltura do freio (duração e
+//     volume conforme o tempo segurando o pedal), bipe de ré (loop), freio de mão
+//     puxado/solto e descarga do secador de ar ("balao") de tempos em tempos parado.
 //
 // Toda a dinâmica (RPM, carga, câmbio, envelopes) é atualizada com Delta T.
 // ============================================================================

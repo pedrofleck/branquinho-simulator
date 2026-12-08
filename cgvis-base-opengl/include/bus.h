@@ -51,6 +51,7 @@ public:
     int   gear;
     bool  engine_on;            // motor ligado (tecla E, controlado por audio.cpp); desligado, o acelerador não age
     bool  throttle_active;      // acelerador efetivamente pressionado neste quadro (usado pelo som do motor)
+    bool  brake_pedal_active;   // pedal de freio pressionado neste quadro (S à frente, W em ré; usado pelos sons de freio)
     float brake_force;         // desaceleração atual do freio (m/s²)
     float brake_max;            // limite da desaceleração do freio (m/s²)
     float brake_rise_rate;      // aumento do freio com o pedal pressionado (m/s³)
