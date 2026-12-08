@@ -66,6 +66,7 @@ enum SettingsRow
     SET_REFLECTIONS,
     SET_SHADOWS,
     SET_TREES,
+    SET_TERRAIN_PBR,
     SET_AUDIO,
     SET_DEBUG,
     SET_BACK,
@@ -650,9 +651,9 @@ void MenuSystem::ComputeLayout(int fbW, int fbH)
     {
         m_ItemCount = SET_COUNT;
         const float rowW    = 620.0f;
-        const float rowH    = 34.0f;
-        const float gap     = 5.0f;
-        const float startCy = 182.0f;
+        const float rowH    = 32.0f;
+        const float gap     = 4.0f;
+        const float startCy = 186.0f;
 
         for (int i = 0; i < SET_BACK; ++i)
         {
@@ -927,6 +928,7 @@ void MenuSystem::Render(GLFWwindow* window)
             "Reflexos",
             "Sombras",
             "Distancia de Visao",
+            "Detalhes do Terreno",
             "Audio",
             "Modo Debug"
         };
@@ -940,6 +942,7 @@ void MenuSystem::Render(GLFWwindow* window)
             kReflectionLabels[m_ReflectionQuality],
             kShadowLabels[m_ShadowQuality],
             treeLabel,
+            g_TerrainPbrEnabled ? "Detalhado" : "Simples",
             g_Audio.IsMuted() ? "Mudo" : "Ligado",
             g_DebugMode ? "Ativado" : "Desativado"
         };
@@ -949,7 +952,7 @@ void MenuSystem::Render(GLFWwindow* window)
             const float h = m_HoverAnim[i];
             const ItemHitRect& r = m_HitRects[i];
             const float pxW = 620.0f * uiScale;
-            const float pxH = 34.0f * uiScale;
+            const float pxH = 32.0f * uiScale;
 
             glEnable(GL_BLEND);
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -1179,6 +1182,12 @@ void MenuSystem::ActivateItem(GLFWwindow* window, int index, int dir)
                 changed = true;
                 break;
             }
+
+            case SET_TERRAIN_PBR:
+                SetTerrainPbrEnabled(!g_TerrainPbrEnabled);
+                g_Config.terrain_pbr = g_TerrainPbrEnabled;
+                changed = true;
+                break;
 
             case SET_AUDIO:
                 g_Audio.SetMuted(!g_Audio.IsMuted());

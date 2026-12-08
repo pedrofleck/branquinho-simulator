@@ -93,7 +93,9 @@ extern glm::vec3 g_BusOriginShift;
 
 // Unidade de textura reservada para a textura difusa do material sendo desenhado.
 // Fica abaixo de 16 (mínimo garantido de GL_MAX_TEXTURE_IMAGE_UNITS) e acima das unidades 0-8 do terreno.
-const GLuint kMaterialTextureUnit = 15;
+const GLuint kMaterialTextureUnit       = 15;
+const GLuint kTerrainNormalsTextureUnit = 16;
+const GLuint kTerrainArmTextureUnit     = 17;
 
 // Pilha de matrizes de modelagem
 extern std::stack<glm::mat4> g_MatrixStack;
@@ -361,6 +363,9 @@ extern GLuint g_NumLoadedTextures;
 extern bool   g_HasSatelliteTexture;
 extern bool   g_SatelliteTerrainMode;
 extern bool   g_HasTerrainSplatmaps;
+extern bool   g_HasTerrainPbrMaps;
+extern bool   g_TerrainPbrEnabled;
+void SetTerrainPbrEnabled(bool enabled);
 
 // Carregamento assíncrono em duas fases (CPU em thread secundária + upload fatiado na GPU)
 class SceneAsyncLoader

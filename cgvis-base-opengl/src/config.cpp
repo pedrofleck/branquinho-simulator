@@ -200,6 +200,10 @@ bool Config_Load(GameConfig& cfg, int desktopW, int desktopH)
             if (v >= 0 && v <= 2)
                 cfg.view_distance = v;
         }
+        else if (key == "terrain_pbr")
+        {
+            cfg.terrain_pbr = ParseBool(val, cfg.terrain_pbr);
+        }
         else if (key == "audio_muted")
         {
             cfg.audio_muted = ParseBool(val, cfg.audio_muted);
@@ -246,6 +250,7 @@ bool Config_Save(const GameConfig& cfg)
     std::fprintf(f, "reflections=%d\n", cfg.reflections);
     std::fprintf(f, "shadows=%d\n", cfg.shadows);
     std::fprintf(f, "view_distance=%d\n", cfg.view_distance);
+    std::fprintf(f, "terrain_pbr=%d\n", cfg.terrain_pbr ? 1 : 0);
     std::fprintf(f, "audio_muted=%d\n", cfg.audio_muted ? 1 : 0);
     std::fprintf(f, "debug_mode=%d\n", cfg.debug_mode ? 1 : 0);
 

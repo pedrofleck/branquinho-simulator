@@ -128,6 +128,8 @@ GLint  g_has_water_system_uniform    = -1;
 GLint  g_sidewalk_style_uniform      = -1;
 GLint  g_camera_pos_uniform          = -1;
 GLint  g_has_satellite_texture_uniform = -1;
+static GLint  g_has_terrain_pbr_maps_uniform = -1;
+static GLuint g_TerrainMaterialsSamplerID  = 0;
 static int g_SidewalkStyle           = 0;
 std::vector<SceneMaterial> g_SceneMaterials;
 glm::vec3 g_BusOriginShift = glm::vec3(0.0f);
@@ -136,6 +138,8 @@ GLuint g_NumLoadedTextures   = 0;
 bool   g_HasSatelliteTexture = false;
 bool   g_SatelliteTerrainMode = false;
 bool   g_HasTerrainSplatmaps = false;
+bool   g_HasTerrainPbrMaps   = false;
+bool   g_TerrainPbrEnabled   = true;
 
 // Construtor do ObjModel
 ObjModel::ObjModel(const char* filename, const char* basepath, bool triangulate)
@@ -3891,6 +3895,12 @@ void DrawTerrain(
     bool             water_reflection
 )
 {
+    if (g_has_terrain_pbr_maps_uniform >= 0)
+    {
+        const bool use_pbr = g_HasTerrainPbrMaps && g_TerrainPbrEnabled && !reduced_detail && !water_reflection;
+        glUniform1i(g_has_terrain_pbr_maps_uniform, use_pbr ? 1 : 0);
+    }
+
     if (g_TerrainVAO == 0 || g_TerrainChunks.empty())
     {
         DrawVirtualObject("terrain");
@@ -4709,12 +4719,78 @@ bool LoadTextureImageRGBA(const char* filename, bool flip_vertically, GLint wrap
     return UploadTexture2DGPU(tex);
 }
 
+static float GetTerrainAnisotropyLevel()
+{
+    static bool  checked    = false;
+    static float aniso_val  = 1.0f;
+    if (checked)
+        return aniso_val;
+    checked = true;
+
+    GLint num_ext = 0;
+    glGetIntegerv(GL_NUM_EXTENSIONS, &num_ext);
+    bool has_aniso = false;
+    for (GLint i = 0; i < num_ext; ++i)
+    {
+        const char* ext = reinterpret_cast<const char*>(glGetStringi(GL_EXTENSIONS, static_cast<GLuint>(i)));
+        if (ext && (std::strcmp(ext, "GL_EXT_texture_filter_anisotropic") == 0 ||
+                    std::strcmp(ext, "GL_ARB_texture_filter_anisotropic") == 0))
+        {
+            has_aniso = true;
+            break;
+        }
+    }
+    if (has_aniso)
+    {
+        GLfloat max_aniso = 1.0f;
+        glGetFloatv(0x84FF, &max_aniso); // GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT
+        aniso_val = std::max(1.0f, std::min(static_cast<float>(max_aniso), 2.0f));
+    }
+    return aniso_val;
+}
+
+void SetTerrainPbrEnabled(bool enabled)
+{
+    g_TerrainPbrEnabled = enabled;
+    if (g_TerrainMaterialsSamplerID != 0)
+    {
+        const float max_aniso = GetTerrainAnisotropyLevel();
+        if (max_aniso > 1.0f)
+            glSamplerParameterf(g_TerrainMaterialsSamplerID, 0x84FE, enabled ? max_aniso : 1.0f);
+    }
+    if (g_GpuProgramID != 0 && g_has_terrain_pbr_maps_uniform >= 0)
+    {
+        GLint prev_prog = 0;
+        glGetIntegerv(GL_CURRENT_PROGRAM, &prev_prog);
+        glUseProgram(g_GpuProgramID);
+        glUniform1i(g_has_terrain_pbr_maps_uniform, (g_HasTerrainPbrMaps && g_TerrainPbrEnabled) ? 1 : 0);
+        glUseProgram(static_cast<GLuint>(prev_prog));
+    }
+}
+
+static std::vector<std::string> GetTerrainMaterialLayerPaths(const char* suffix)
+{
+    const std::string sfx = suffix ? suffix : "";
+    return {
+        "../../../data/terrain/mat_0_asphalt_main" + sfx + ".png",
+        "../../../data/terrain/mat_1_asphalt_sec" + sfx + ".png",
+        "../../../data/terrain/mat_2_sidewalk" + sfx + ".png",
+        "../../../data/terrain/mat_3_grass" + sfx + ".png",
+        "../../../data/terrain/mat_4_forest" + sfx + ".png",
+        "../../../data/terrain/mat_5_dirt" + sfx + ".png",
+        "../../../data/terrain/mat_6_water" + sfx + ".png",
+        "../../../data/terrain/mat_7_building" + sfx + ".png"
+    };
+}
+
 struct PreparedTexture2DArray
 {
-    int                                     layer_w   = 0;
-    int                                     layer_h   = 0;
-    GLint                                   wrap_mode = GL_REPEAT;
-    bool                                    valid     = false;
+    int                                     layer_w    = 0;
+    int                                     layer_h    = 0;
+    GLint                                   wrap_mode  = GL_REPEAT;
+    bool                                    is_srgb    = true;
+    GLint                                   fixed_unit = -1;
+    bool                                    valid      = false;
     std::vector<std::vector<unsigned char>> layers;
 };
 
@@ -4724,11 +4800,15 @@ static PreparedTexture2DArray PrepareTextureArrayCPU(
     GLint                           wrap_mode,
     bool                            optional,
     int                             max_tex_size,
-    std::string*                    error_out = nullptr
+    std::string*                    error_out = nullptr,
+    bool                            is_srgb = true,
+    GLint                           fixed_unit = -1
 )
 {
     PreparedTexture2DArray arr;
-    arr.wrap_mode = wrap_mode;
+    arr.wrap_mode  = wrap_mode;
+    arr.is_srgb    = is_srgb;
+    arr.fixed_unit = fixed_unit;
     if (filenames.empty())
         return arr;
 
@@ -4822,16 +4902,22 @@ static bool UploadTextureArrayGPU(const PreparedTexture2DArray& arr)
     glSamplerParameteri(sampler_id, GL_TEXTURE_WRAP_T, arr.wrap_mode);
     glSamplerParameteri(sampler_id, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glSamplerParameteri(sampler_id, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    const float aniso = (arr.is_srgb && arr.fixed_unit < 0 && g_TerrainPbrEnabled) ? GetTerrainAnisotropyLevel() : 1.0f;
+    if (aniso > 1.0f)
+        glSamplerParameterf(sampler_id, 0x84FE, aniso); // GL_TEXTURE_MAX_ANISOTROPY_EXT
+    if (arr.is_srgb && arr.fixed_unit < 0)
+        g_TerrainMaterialsSamplerID = sampler_id;
 
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
     glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
     glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
 
-    GLuint textureunit = g_NumLoadedTextures;
+    const GLuint textureunit = (arr.fixed_unit >= 0) ? static_cast<GLuint>(arr.fixed_unit) : g_NumLoadedTextures;
+    const GLint internal_format = arr.is_srgb ? GL_SRGB8 : GL_RGB8;
     glActiveTexture(GL_TEXTURE0 + textureunit);
     glBindTexture(GL_TEXTURE_2D_ARRAY, texture_id);
-    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_SRGB8, arr.layer_w, arr.layer_h, (GLsizei)arr.layers.size(), 0, GL_RGB, GL_UNSIGNED_BYTE, nullptr);
+    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, internal_format, arr.layer_w, arr.layer_h, (GLsizei)arr.layers.size(), 0, GL_RGB, GL_UNSIGNED_BYTE, nullptr);
 
     for (size_t i = 0; i < arr.layers.size(); ++i)
     {
@@ -4840,21 +4926,30 @@ static bool UploadTextureArrayGPU(const PreparedTexture2DArray& arr)
 
     glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
     glBindSampler(textureunit, sampler_id);
+    glActiveTexture(GL_TEXTURE0);
 
-    g_NumLoadedTextures += 1;
+    if (arr.fixed_unit < 0)
+        g_NumLoadedTextures += 1;
     return true;
 }
 
 // ----------------------------------------------------------------------------
 // LoadTextureArray()
-// Carrega N imagens RGB (sRGB) como camadas de um único GL_TEXTURE_2D_ARRAY,
+// Carrega N imagens RGB (sRGB ou linear) como camadas de um único GL_TEXTURE_2D_ARRAY,
 // garantindo o mesmo tamanho de camada via reamostragem quando necessário.
 // ----------------------------------------------------------------------------
-static bool LoadTextureArray(const std::vector<std::string>& filenames, bool flip_vertically, GLint wrap_mode, bool optional)
+static bool LoadTextureArray(
+    const std::vector<std::string>& filenames,
+    bool                            flip_vertically,
+    GLint                           wrap_mode,
+    bool                            optional,
+    bool                            is_srgb = true,
+    GLint                           fixed_unit = -1
+)
 {
     GLint max_tex_size = 8192;
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_tex_size);
-    PreparedTexture2DArray arr = PrepareTextureArrayCPU(filenames, flip_vertically, wrap_mode, optional, max_tex_size);
+    PreparedTexture2DArray arr = PrepareTextureArrayCPU(filenames, flip_vertically, wrap_mode, optional, max_tex_size, nullptr, is_srgb, fixed_unit);
     return UploadTextureArrayGPU(arr);
 }
 
@@ -4869,25 +4964,22 @@ void LoadTerrainTextures()
     bool ok1 = LoadTextureImageRGBA("../../../data/terrain/splatmap_1.png", false, GL_CLAMP_TO_EDGE, true); // Unit 4
     bool ok2 = LoadTextureImage("../../../data/terrain/macro_albedo.png",   false, GL_CLAMP_TO_EDGE, true); // Unit 5
 
-    std::vector<std::string> material_layers = {
-        "../../../data/terrain/mat_0_asphalt_main.png", // Layer 0: Asfalto Principal
-        "../../../data/terrain/mat_1_asphalt_sec.png",  // Layer 1: Asfalto Secundário / Concreto
-        "../../../data/terrain/mat_2_sidewalk.png",     // Layer 2: Calçadas / Meio-fio
-        "../../../data/terrain/mat_3_grass.png",        // Layer 3: Grama Aberta
-        "../../../data/terrain/mat_4_forest.png",       // Layer 4: Solo de Mata
-        "../../../data/terrain/mat_5_dirt.png",         // Layer 5: Terra Exposta / Taludes
-        "../../../data/terrain/mat_6_water.png",        // Layer 6: Água (textura estática placeholder)
-        "../../../data/terrain/mat_7_building.png"      // Layer 7: Fundação / Base de Prédios
-    };
+    std::vector<std::string> material_layers = GetTerrainMaterialLayerPaths("");
     bool ok3 = LoadTextureArray(material_layers, true, GL_REPEAT, true); // Unit 6
 
     bool ok4 = LoadTextureImage("../../../data/terrain/tree_bark.png",    true, GL_REPEAT, true); // Unit 7
     bool ok5 = LoadTextureImage("../../../data/terrain/tree_foliage.png", true, GL_REPEAT, true); // Unit 8
 
+    bool ok_nor = LoadTextureArray(GetTerrainMaterialLayerPaths("_nor"), true, GL_REPEAT, true, false, static_cast<GLint>(kTerrainNormalsTextureUnit));
+    bool ok_arm = LoadTextureArray(GetTerrainMaterialLayerPaths("_arm"), true, GL_REPEAT, true, false, static_cast<GLint>(kTerrainArmTextureUnit));
+
     g_HasTerrainSplatmaps = (ok0 && ok1 && ok2 && ok3 && ok4 && ok5);
+    g_HasTerrainPbrMaps   = (ok_nor && ok_arm);
 
     glUseProgram(g_GpuProgramID);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "has_terrain_splatmaps"), g_HasTerrainSplatmaps ? 1 : 0);
+    if (g_has_terrain_pbr_maps_uniform >= 0)
+        glUniform1i(g_has_terrain_pbr_maps_uniform, (g_HasTerrainPbrMaps && g_TerrainPbrEnabled) ? 1 : 0);
     glUseProgram(0);
 }
 
@@ -5026,6 +5118,7 @@ void LoadShadersFromFiles()
     g_sidewalk_style_uniform       = glGetUniformLocation(g_GpuProgramID, "sidewalk_style");
     g_camera_pos_uniform           = glGetUniformLocation(g_GpuProgramID, "camera_position");
     g_has_satellite_texture_uniform = glGetUniformLocation(g_GpuProgramID, "has_satellite_texture");
+    g_has_terrain_pbr_maps_uniform  = glGetUniformLocation(g_GpuProgramID, "has_terrain_pbr_maps");
 
     {
         std::ifstream cfg("../../../data/terrain/sidewalk_config.txt");
@@ -5064,8 +5157,11 @@ void LoadShadersFromFiles()
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TerrainMaterials"),   6);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TreeBarkTex"),        7);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TreeFoliageTex"),     8);
+    glUniform1i(glGetUniformLocation(g_GpuProgramID, "TerrainNormals"),       static_cast<GLint>(kTerrainNormalsTextureUnit));
+    glUniform1i(glGetUniformLocation(g_GpuProgramID, "TerrainARM"),           static_cast<GLint>(kTerrainArmTextureUnit));
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "has_satellite_texture"), (g_HasSatelliteTexture && g_SatelliteTerrainMode) ? 1 : 0);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "has_terrain_splatmaps"), g_HasTerrainSplatmaps ? 1 : 0);
+    glUniform1i(glGetUniformLocation(g_GpuProgramID, "has_terrain_pbr_maps"),  (g_HasTerrainPbrMaps && g_TerrainPbrEnabled) ? 1 : 0);
     glUseProgram(0);
 }
 
@@ -5095,15 +5191,19 @@ struct SceneAsyncLoader::Impl
     PreparedTexture2D      tex_splat1;
     PreparedTexture2D      tex_macro;
     PreparedTexture2DArray tex_materials;
+    PreparedTexture2DArray tex_materials_nor;
+    PreparedTexture2DArray tex_materials_arm;
     PreparedTexture2D      tex_bark;
     PreparedTexture2D      tex_foliage;
 
-    bool ok_splat0    = false;
-    bool ok_splat1    = false;
-    bool ok_macro     = false;
-    bool ok_materials = false;
-    bool ok_bark      = false;
-    bool ok_foliage   = false;
+    bool ok_splat0        = false;
+    bool ok_splat1        = false;
+    bool ok_macro         = false;
+    bool ok_materials     = false;
+    bool ok_materials_nor = false;
+    bool ok_materials_arm = false;
+    bool ok_bark          = false;
+    bool ok_foliage       = false;
 
     // Staging de malhas
     PreparedHeightmapData     terrain_data;
@@ -5159,17 +5259,12 @@ struct SceneAsyncLoader::Impl
             progress.store(0.28f);
             if (cancelled()) { cpu_done.store(true); return; }
 
-            std::vector<std::string> material_layers = {
-                "../../../data/terrain/mat_0_asphalt_main.png",
-                "../../../data/terrain/mat_1_asphalt_sec.png",
-                "../../../data/terrain/mat_2_sidewalk.png",
-                "../../../data/terrain/mat_3_grass.png",
-                "../../../data/terrain/mat_4_forest.png",
-                "../../../data/terrain/mat_5_dirt.png",
-                "../../../data/terrain/mat_6_water.png",
-                "../../../data/terrain/mat_7_building.png"
-            };
+            std::vector<std::string> material_layers = GetTerrainMaterialLayerPaths("");
             tex_materials = PrepareTextureArrayCPU(material_layers, true, GL_REPEAT, true, max_tex_size, &err);
+            if (!err.empty()) { error_message = err; has_error.store(true); cpu_done.store(true); return; }
+            tex_materials_nor = PrepareTextureArrayCPU(GetTerrainMaterialLayerPaths("_nor"), true, GL_REPEAT, true, max_tex_size, &err, false, static_cast<GLint>(kTerrainNormalsTextureUnit));
+            if (!err.empty()) { error_message = err; has_error.store(true); cpu_done.store(true); return; }
+            tex_materials_arm = PrepareTextureArrayCPU(GetTerrainMaterialLayerPaths("_arm"), true, GL_REPEAT, true, max_tex_size, &err, false, static_cast<GLint>(kTerrainArmTextureUnit));
             if (!err.empty()) { error_message = err; has_error.store(true); cpu_done.store(true); return; }
             progress.store(0.34f);
             if (cancelled()) { cpu_done.store(true); return; }
@@ -5308,6 +5403,10 @@ bool SceneAsyncLoader::PumpGpuUploadStep()
         case 4:
             m_Impl->ok_materials = UploadTextureArrayGPU(m_Impl->tex_materials);
             m_Impl->tex_materials = PreparedTexture2DArray();
+            m_Impl->ok_materials_nor = UploadTextureArrayGPU(m_Impl->tex_materials_nor);
+            m_Impl->tex_materials_nor = PreparedTexture2DArray();
+            m_Impl->ok_materials_arm = UploadTextureArrayGPU(m_Impl->tex_materials_arm);
+            m_Impl->tex_materials_arm = PreparedTexture2DArray();
             m_Impl->ok_bark = UploadTexture2DGPU(m_Impl->tex_bark);
             m_Impl->tex_bark = PreparedTexture2D();
             m_Impl->ok_foliage = UploadTexture2DGPU(m_Impl->tex_foliage);
@@ -5316,9 +5415,12 @@ bool SceneAsyncLoader::PumpGpuUploadStep()
             g_HasTerrainSplatmaps = (m_Impl->ok_splat0 && m_Impl->ok_splat1 &&
                                      m_Impl->ok_macro && m_Impl->ok_materials &&
                                      m_Impl->ok_bark && m_Impl->ok_foliage);
+            g_HasTerrainPbrMaps   = (m_Impl->ok_materials_nor && m_Impl->ok_materials_arm);
             glUseProgram(g_GpuProgramID);
             glUniform1i(glGetUniformLocation(g_GpuProgramID, "has_terrain_splatmaps"),
                         g_HasTerrainSplatmaps ? 1 : 0);
+            glUniform1i(glGetUniformLocation(g_GpuProgramID, "has_terrain_pbr_maps"),
+                        (g_HasTerrainPbrMaps && g_TerrainPbrEnabled) ? 1 : 0);
             glUseProgram(0);
             m_Impl->progress.store(0.95f);
             break;

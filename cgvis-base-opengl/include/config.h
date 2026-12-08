@@ -28,6 +28,7 @@ struct GameConfig
     int   reflections       = 1;     // 0=Desativados, 1=Medio (padrao), 2=Alto
     int   shadows           = 0;     // placeholder: 0=Desligado, 1=Baixo, 2=Alto
     int   view_distance     = 1;     // 0=Baixa, 1=Media, 2=Todas
+    bool  terrain_pbr       = true;  // true=Detalhado (PBR), false=Simples
     bool  audio_muted       = false;
     bool  debug_mode        = true;
 };

@@ -174,8 +174,9 @@ int main(int argc, char* argv[])
     Config_Load(g_Config, g_DesktopWidth, g_DesktopHeight);
     g_IsFullscreen = g_Config.fullscreen;
     g_VsyncEnabled = g_Config.vsync;
-    g_DebugMode    = g_Config.debug_mode;
-    g_HudScale     = g_Config.hud_scale;
+    g_DebugMode         = g_Config.debug_mode;
+    g_HudScale          = g_Config.hud_scale;
+    g_TerrainPbrEnabled = g_Config.terrain_pbr;
     if (g_Config.view_distance == 0)      g_TreeDrawRadius = kTreeRadiusLow;
     else if (g_Config.view_distance == 2) g_TreeDrawRadius = kTreeRadiusAll;
     else                                  g_TreeDrawRadius = kTreeRadiusMed;
@@ -850,6 +851,7 @@ int main(int argc, char* argv[])
     g_Config.debug_mode  = g_DebugMode;
     g_Config.audio_muted = g_Audio.IsMuted();
     g_Config.hud_scale   = g_HudScale;
+    g_Config.terrain_pbr = g_TerrainPbrEnabled;
     g_Config.aa_mode     = static_cast<int>(g_AntiAliasing.GetMode() == AAMode::Off ? 0 :
                            g_AntiAliasing.GetMode() == AAMode::FXAA ? 1 :
                            g_AntiAliasing.GetMode() == AAMode::MSAA2x ? 2 :

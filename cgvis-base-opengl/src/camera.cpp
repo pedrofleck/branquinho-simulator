@@ -34,7 +34,7 @@ Camera g_Camera;
 
 Camera::Camera(){
     theta = 0.0f;
-    phi = 0.35f;
+    phi = 0.22f;
     distance = 12.0f;
     use_perspective = true;
     screen_ratio = 1.0f;

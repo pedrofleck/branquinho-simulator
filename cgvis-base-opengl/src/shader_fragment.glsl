@@ -46,6 +46,9 @@ const float BULB_GLOW_INTENSITY = 1.8;
 // --- 4. Textura do Terreno (8 Materiais Placeholder via Texture2DArray) ---
 const vec2  TERRAIN_WORLD_METERS        = vec2(1930.0, 1703.0); // 1 pixel = 1.0 metro em vale_processed.png
 const float TERRAIN_MACRO_TINT_STRENGTH = 0.30;                 // Modulação cromática suave apenas em áreas naturais
+const float TERRAIN_NORMAL_STRENGTH     = 0.85;                 // Força do relevo dos normal maps no terreno
+const float TERRAIN_AO_STRENGTH         = 0.75;                 // Intensidade do Ambient Occlusion nos sulcos
+const float TERRAIN_SPECULAR_SCALE      = 0.38;                 // Reduz brilho especular artificial em superfícies secas/porosas
 // ============================================================================
 
 // ----------------------------------------------------------------------------
@@ -104,6 +107,8 @@ uniform sampler2D      TerrainMacroAlbedo; // Unit 5: Macro Albedo (sutil varia�
 uniform sampler2DArray TerrainMaterials;   // Unit 6: 8 texturas seamless placeholder (mat_0..mat_7)
 uniform sampler2D      TreeBarkTex;        // Unit 7: Textura placeholder de casca de tronco
 uniform sampler2D      TreeFoliageTex;     // Unit 8: Textura placeholder de folhagem de árvore
+uniform sampler2DArray TerrainNormals;     // Unit 16: Normal Maps OpenGL lineares (mat_0..mat_7_nor)
+uniform sampler2DArray TerrainARM;         // Unit 17: ARM lineares (R=AO, G=Roughness, B=Metallic)
 uniform sampler2D      MaterialDiffuseTex; // Unit 15: textura difusa do material do .obj sendo desenhado (sRGB + alfa)
 uniform int            use_material_texture; // 1 quando o material atual tem textura ligada em MaterialDiffuseTex
 
@@ -121,6 +126,7 @@ uniform vec3  mirror_uv_max;       // Bbox máxima do retrovisor no espaço do m
 
 uniform int has_satellite_texture;    // 1 quando o modo de satélite (F10) está ativo
 uniform int has_terrain_splatmaps;    // 1 quando os ativos de terreno multi-material foram carregados
+uniform int has_terrain_pbr_maps;     // 1 quando TerrainNormals e TerrainARM foram carregados
 uniform int has_water_system;         // 1 quando o sistema dedicado de água está ativo
 uniform int sidewalk_style;           // 0 = Concreto, 1 = Pedra de Basalto
 
@@ -184,7 +190,8 @@ vec3 EvalDisneyBRDF(
     float metallic,
     float roughness,
     float clearcoat,
-    float clearcoatGloss
+    float clearcoatGloss,
+    float specularScale
 )
 {
     float NdotL = max(dot(N, L), 0.0);
@@ -214,7 +221,7 @@ vec3 EvalDisneyBRDF(
 
     vec3 F0   = mix(vec3(0.04), baseColor, metallic);
     vec3 F    = F0 + (vec3(1.0) - F0) * Pow5(1.0 - LdotH);
-    vec3 spec = (D * G * F) / max(4.0 * NdotL * NdotV, 0.0001);
+    vec3 spec = ((D * G * F) / max(4.0 * NdotL * NdotV, 0.0001)) * specularScale;
 
     // 3. Lóbulo de verniz isotrópico (Clearcoat GTR1)
     vec3 coat = vec3(0.0);
@@ -244,7 +251,8 @@ vec3 CalcPointLight(
     float      metallic,
     float      roughness,
     float      clearcoat,
-    float      clearcoatGloss
+    float      clearcoatGloss,
+    float      specularScale
 )
 {
     vec3  light_vec = light.position - p.xyz;
@@ -313,7 +321,7 @@ vec3 CalcPointLight(
         final_light_color = (HEADLIGHT_COLOR * light.color) * (HEADLIGHT_INTENSITY * light.intensity);
     }
 
-    vec3 brdf = EvalDisneyBRDF(n.xyz, v.xyz, l_xyz, Kd0, metallic, roughness, clearcoat, clearcoatGloss);
+    vec3 brdf = EvalDisneyBRDF(n.xyz, v.xyz, l_xyz, Kd0, metallic, roughness, clearcoat, clearcoatGloss, specularScale);
     return brdf * final_light_color * attenuation * spot_intensity;
 }
 
@@ -338,6 +346,8 @@ void main()
     float roughness       = 0.65;
     float clearcoat       = 0.0;
     float clearcoat_gloss = 0.5;
+    float surface_ao      = 1.0;
+    float specular_scale  = 1.0;
     vec3  emissive        = vec3(0.0, 0.0, 0.0);
     float alpha           = 1.0; // Opacidade final (< 1 só nos materiais translúcidos do ônibus)
 
@@ -485,37 +495,38 @@ void main()
             }
 
             // Amostragem métrica condicional das 8 texturas no Texture2DArray
-            // Calcula gradientes antes dos desvios para preservar exatamente o mipmapping
+            // Apenas 1 par de derivadas (dx_m, dy_m) para evitar register spilling na GPU
             vec2 world_m = vec2(U, V) * TERRAIN_WORLD_METERS;
+            vec2 dx_m    = dFdx(world_m);
+            vec2 dy_m    = dFdy(world_m);
 
-            vec2 uv_road     = world_m / 4.8;
-            vec2 uv_sidewalk = world_m / 3.6;
-            vec2 uv_organic  = world_m / 5.5;
-            vec2 uv_org_far  = world_m / 19.0 + vec2(0.37, 0.71);
-            vec2 uv_water    = world_m / 11.0;
-            vec2 uv_building = world_m / 6.0;
-            vec2 uv_macro    = vec2(U, V);
+            const float inv_road = 1.0 / 4.8;
+            const float inv_sw   = 1.0 / 3.6;
+            const float inv_org  = 1.0 / 5.5;
+            const float inv_wat  = 1.0 / 11.0;
+            const float inv_bld  = 1.0 / 6.0;
 
-            vec2 dx_road     = dFdx(uv_road);     vec2 dy_road     = dFdy(uv_road);
-            vec2 dx_sidewalk = dFdx(uv_sidewalk); vec2 dy_sidewalk = dFdy(uv_sidewalk);
-            vec2 dx_organic  = dFdx(uv_organic);  vec2 dy_organic  = dFdy(uv_organic);
-            vec2 dx_org_far  = dFdx(uv_org_far);  vec2 dy_org_far  = dFdy(uv_org_far);
-            vec2 dx_water    = dFdx(uv_water);    vec2 dy_water    = dFdy(uv_water);
-            vec2 dx_building = dFdx(uv_building); vec2 dy_building = dFdy(uv_building);
-            vec2 dx_macro    = dFdx(uv_macro);    vec2 dy_macro    = dFdy(uv_macro);
+            vec3  mat_color   = vec3(0.0);
+            float w_accum     = 0.0;
+            float basalt_seam = 1.0;
+            float sw_joint    = 0.0;
 
-            vec3 mat_color = vec3(0.0);
-
-            if (w_asph_main > 0.001)
-                mat_color += w_asph_main * textureGrad(TerrainMaterials, vec3(uv_road, 0.0), dx_road, dy_road).rgb;
-
-            if (w_asph_sec > 0.001)
-                mat_color += w_asph_sec * textureGrad(TerrainMaterials, vec3(uv_road, 1.0), dx_road, dy_road).rgb;
-
-            if (w_sidewalk > 0.001)
+            if (w_asph_main > 0.02)
             {
-                vec3 c_sidewalk_base = textureGrad(TerrainMaterials, vec3(uv_sidewalk, 2.0), dx_sidewalk, dy_sidewalk).rgb;
-                vec3 c_sidewalk = c_sidewalk_base;
+                mat_color += w_asph_main * textureGrad(TerrainMaterials, vec3(world_m * inv_road, 0.0), dx_m * inv_road, dy_m * inv_road).rgb;
+                w_accum   += w_asph_main;
+            }
+
+            if (w_asph_sec > 0.02)
+            {
+                mat_color += w_asph_sec * textureGrad(TerrainMaterials, vec3(world_m * inv_road, 1.0), dx_m * inv_road, dy_m * inv_road).rgb;
+                w_accum   += w_asph_sec;
+            }
+
+            if (w_sidewalk > 0.02)
+            {
+                vec3 c_sidewalk_base = textureGrad(TerrainMaterials, vec3(world_m * inv_sw, 2.0), dx_m * inv_sw, dy_m * inv_sw).rgb;
+                vec3 c_sidewalk      = c_sidewalk_base;
                 if (sidewalk_style == 1)
                 {
                     // Pedra de Basalto (lajotas irregulares cinza-azuladas com rejunte escuro)
@@ -525,60 +536,74 @@ void main()
                     vec2 cell = floor(tile_uv);
                     vec2 f    = fract(tile_uv);
                     float h_stone = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
-                    float seam_x = smoothstep(0.0, 0.06, f.x) * smoothstep(1.0, 0.94, f.x);
-                    float seam_y = smoothstep(0.0, 0.05, f.y) * smoothstep(1.0, 0.95, f.y);
-                    float seam   = seam_x * seam_y;
-                    vec3 basalt  = mix(vec3(0.23, 0.25, 0.28), vec3(0.35, 0.37, 0.41), h_stone);
-                    float grain  = dot(c_sidewalk_base, vec3(0.333));
+                    float seam_x  = smoothstep(0.0, 0.06, f.x) * smoothstep(1.0, 0.94, f.x);
+                    float seam_y  = smoothstep(0.0, 0.05, f.y) * smoothstep(1.0, 0.95, f.y);
+                    basalt_seam   = seam_x * seam_y;
+                    vec3 basalt   = mix(vec3(0.23, 0.25, 0.28), vec3(0.35, 0.37, 0.41), h_stone);
+                    float grain   = dot(c_sidewalk_base, vec3(0.333));
                     basalt *= mix(0.84, 1.16, grain);
-                    vec3 mortar  = vec3(0.11, 0.11, 0.12);
-                    c_sidewalk   = mix(mortar, basalt, seam);
+                    vec3 mortar   = vec3(0.11, 0.11, 0.12);
+                    c_sidewalk    = mix(mortar, basalt, basalt_seam);
                 }
                 else
                 {
                     // Concreto com juntas sutis de 1.0 m
-                    vec2 jc = abs(fract(world_m) - 0.5);
-                    float joint = smoothstep(0.47, 0.50, max(jc.x, jc.y));
-                    c_sidewalk = mix(c_sidewalk_base, c_sidewalk_base * 0.78, joint * 0.55);
+                    vec2 jc  = abs(fract(world_m) - 0.5);
+                    sw_joint = smoothstep(0.47, 0.50, max(jc.x, jc.y));
+                    c_sidewalk = mix(c_sidewalk_base, c_sidewalk_base * 0.78, sw_joint * 0.55);
                 }
                 mat_color += w_sidewalk * c_sidewalk;
+                w_accum   += w_sidewalk;
             }
 
-            if (w_grass > 0.001)
+            if (w_grass > 0.02)
             {
-                vec3 c_grass = mix(textureGrad(TerrainMaterials, vec3(uv_organic, 3.0), dx_organic, dy_organic).rgb,
-                                   textureGrad(TerrainMaterials, vec3(uv_org_far, 3.0), dx_org_far, dy_org_far).rgb, 0.28);
-                mat_color += w_grass * c_grass;
+                mat_color += w_grass * textureGrad(TerrainMaterials, vec3(world_m * inv_org, 3.0), dx_m * inv_org, dy_m * inv_org).rgb;
+                w_accum   += w_grass;
             }
 
-            if (w_forest > 0.001)
+            if (w_forest > 0.02)
             {
-                vec3 c_forest = mix(textureGrad(TerrainMaterials, vec3(uv_organic, 4.0), dx_organic, dy_organic).rgb,
-                                    textureGrad(TerrainMaterials, vec3(uv_org_far, 4.0), dx_org_far, dy_org_far).rgb, 0.28);
-                mat_color += w_forest * c_forest;
+                mat_color += w_forest * textureGrad(TerrainMaterials, vec3(world_m * inv_org, 4.0), dx_m * inv_org, dy_m * inv_org).rgb;
+                w_accum   += w_forest;
             }
 
-            if (w_dirt > 0.001 || (w_water > 0.001 && has_water_system == 1))
+            if (w_dirt > 0.02 || (w_water > 0.02 && has_water_system == 1))
             {
-                vec3 c_dirt = mix(textureGrad(TerrainMaterials, vec3(uv_organic, 5.0), dx_organic, dy_organic).rgb,
-                                  textureGrad(TerrainMaterials, vec3(uv_org_far, 5.0), dx_org_far, dy_org_far).rgb, 0.28);
-                if (w_dirt > 0.001)
+                vec3 c_dirt = textureGrad(TerrainMaterials, vec3(world_m * inv_org, 5.0), dx_m * inv_org, dy_m * inv_org).rgb;
+                if (w_dirt > 0.02)
+                {
                     mat_color += w_dirt * c_dirt;
-                if (w_water > 0.001 && has_water_system == 1)
+                    w_accum   += w_dirt;
+                }
+                if (w_water > 0.02 && has_water_system == 1)
+                {
                     mat_color += w_water * (c_dirt * vec3(0.22, 0.26, 0.24));
+                    w_accum   += w_water;
+                }
             }
 
-            if (w_water > 0.001 && has_water_system == 0)
-                mat_color += w_water * textureGrad(TerrainMaterials, vec3(uv_water, 6.0), dx_water, dy_water).rgb;
+            if (w_water > 0.02 && has_water_system == 0)
+            {
+                mat_color += w_water * textureGrad(TerrainMaterials, vec3(world_m * inv_wat, 6.0), dx_m * inv_wat, dy_m * inv_wat).rgb;
+                w_accum   += w_water;
+            }
 
-            if (w_building > 0.001)
-                mat_color += w_building * textureGrad(TerrainMaterials, vec3(uv_building, 7.0), dx_building, dy_building).rgb;
+            if (w_building > 0.02)
+            {
+                mat_color += w_building * textureGrad(TerrainMaterials, vec3(world_m * inv_bld, 7.0), dx_m * inv_bld, dy_m * inv_bld).rgb;
+                w_accum   += w_building;
+            }
+
+            if (w_accum > 0.001)
+                mat_color /= w_accum;
 
             // Modulação cromática sutil (chroma-only) apenas sobre grama/mata/terra
             float w_organic = clamp(w_grass + w_forest + w_dirt, 0.0, 1.0);
-            if (w_organic > 0.001)
+            if (w_organic > 0.02)
             {
-                vec3 macro_col   = textureGrad(TerrainMacroAlbedo, uv_macro, dx_macro, dy_macro).rgb;
+                vec2 inv_world   = vec2(1.0) / TERRAIN_WORLD_METERS;
+                vec3 macro_col   = textureGrad(TerrainMacroAlbedo, vec2(U, V), dx_m * inv_world, dy_m * inv_world).rgb;
                 float macro_lum  = max(dot(macro_col, vec3(0.299, 0.587, 0.114)), 0.015);
                 vec3 chroma_tint = clamp(macro_col / macro_lum, vec3(0.75), vec3(1.25));
                 Kd0 = mat_color * mix(vec3(1.0), chroma_tint, TERRAIN_MACRO_TINT_STRENGTH * w_organic);
@@ -588,13 +613,70 @@ void main()
                 Kd0 = mat_color;
             }
 
-            // Propriedades físicas Disney PBR para o terreno
+            // Determina a camada dominante para amostragem única de Normal e ARM (máximo 1 fetch cada)
+            int   dom_layer     = 0;
+            float dom_w         = w_asph_main;
+            float dom_inv_scale = inv_road;
+            if (w_asph_sec > dom_w) { dom_w = w_asph_sec; dom_layer = 1; dom_inv_scale = inv_road; }
+            if (w_sidewalk > dom_w) { dom_w = w_sidewalk; dom_layer = 2; dom_inv_scale = inv_sw; }
+            if (w_grass    > dom_w) { dom_w = w_grass;    dom_layer = 3; dom_inv_scale = inv_org; }
+            if (w_forest   > dom_w) { dom_w = w_forest;   dom_layer = 4; dom_inv_scale = inv_org; }
+            if (w_dirt     > dom_w) { dom_w = w_dirt;     dom_layer = 5; dom_inv_scale = inv_org; }
+            if (w_water    > dom_w)
+            {
+                dom_w         = w_water;
+                dom_layer     = (has_water_system == 1) ? 5 : 6;
+                dom_inv_scale = (has_water_system == 1) ? inv_org : inv_wat;
+            }
+            if (w_building > dom_w) { dom_w = w_building; dom_layer = 7; dom_inv_scale = inv_bld; }
+
+            // Propriedades físicas Disney PBR para o terreno (Normal Map + ARM com corte de distância)
             float w_asph  = w_asph_main + w_asph_sec;
             float w_paved = w_sidewalk + w_building;
             float w_wat   = (has_water_system == 1) ? 0.0 : w_water;
             float w_org   = max(0.0, 1.0 - w_asph - w_paved - w_wat);
-            metallic  = 0.0;
-            roughness = clamp(w_asph * 0.58 + w_paved * 0.80 + w_org * 0.92 + w_wat * 0.12, 0.12, 0.96);
+            metallic       = 0.0;
+            specular_scale = mix(TERRAIN_SPECULAR_SCALE, 1.0, w_wat);
+            float min_rough = w_asph * 0.84 + w_paved * 0.76 + w_org * 0.85 + w_wat * 0.12;
+            roughness      = clamp(min_rough, 0.12, 0.98);
+
+            if (has_terrain_pbr_maps == 1)
+            {
+                float cam_dist = length(camera_position.xyz - p.xyz);
+                if (cam_dist < 75.0)
+                {
+                    vec2 dom_uv = world_m * dom_inv_scale;
+                    vec2 dom_dx = dx_m * dom_inv_scale;
+                    vec2 dom_dy = dy_m * dom_inv_scale;
+
+                    vec3 nor_ts = textureGrad(TerrainNormals, vec3(dom_uv, float(dom_layer)), dom_dx, dom_dy).xyz * 2.0 - 1.0;
+                    if (dom_layer == 2 && sidewalk_style == 1)
+                        nor_ts = mix(vec3(0.0, 0.0, 1.0), nor_ts, 0.35 * basalt_seam);
+                    if (dot(nor_ts, nor_ts) > 1e-6)
+                    {
+                        nor_ts = normalize(nor_ts);
+                        vec3 N_geom = n.xyz;
+                        vec3 T_terr = normalize(vec3(1.0, 0.0, 0.0) - N_geom * N_geom.x);
+                        vec3 B_terr = normalize(cross(T_terr, N_geom));
+                        float n_str = TERRAIN_NORMAL_STRENGTH * smoothstep(75.0, 15.0, cam_dist);
+                        n.xyz = normalize(T_terr * (nor_ts.x * n_str)
+                                        + B_terr * (nor_ts.y * n_str)
+                                        + N_geom * max(nor_ts.z, 0.05));
+                    }
+
+                    vec3 arm = textureGrad(TerrainARM, vec3(dom_uv, float(dom_layer)), dom_dx, dom_dy).rgb;
+                    if (dom_layer == 2)
+                    {
+                        if (sidewalk_style == 1)
+                            arm = vec3(mix(0.55, 1.0, basalt_seam), mix(0.95, 0.84, basalt_seam), 0.0);
+                        else
+                            arm.r *= (1.0 - 0.35 * sw_joint);
+                    }
+                    float ao_fade = TERRAIN_AO_STRENGTH * smoothstep(75.0, 20.0, cam_dist);
+                    surface_ao    = clamp(mix(1.0, arm.r, ao_fade), 0.25, 1.0);
+                    roughness     = clamp(max(arm.g, min_rough), 0.12, 0.98);
+                }
+            }
         }
         else
         {
@@ -790,12 +872,12 @@ void main()
     // ========================================================================
     // 3. Equação de Iluminação Disney Principled BRDF + Ambiente Analítico
     // ========================================================================
-    vec3 lit_color = Kd0 * (1.0 - metallic) * ambient_color;
-    lit_color     += EvalDisneyBRDF(n.xyz, v.xyz, l.xyz, Kd0, metallic, roughness, clearcoat, clearcoat_gloss) * sun_color;
+    vec3 lit_color = Kd0 * (1.0 - metallic) * ambient_color * surface_ao;
+    lit_color     += EvalDisneyBRDF(n.xyz, v.xyz, l.xyz, Kd0, metallic, roughness, clearcoat, clearcoat_gloss, specular_scale) * sun_color * mix(1.0, surface_ao, 0.30);
 
     for (int i = 0; i < num_point_lights; ++i)
     {
-        lit_color += CalcPointLight(point_lights[i], n, p, v, Kd0, metallic, roughness, clearcoat, clearcoat_gloss);
+        lit_color += CalcPointLight(point_lights[i], n, p, v, Kd0, metallic, roughness, clearcoat, clearcoat_gloss, specular_scale);
     }
 
     lit_color += emissive;
@@ -813,10 +895,11 @@ void main()
         // Reflexo ambiente para metais e superfícies lisas (metais têm difusa zero)
         if (metallic > 0.01 || roughness < 0.55)
         {
-            vec3 F0_env   = mix(vec3(0.04), Kd0, metallic);
-            vec3 F_env    = F0_env + (vec3(1.0) - F0_env) * Pow5(1.0 - NdotV);
-            float env_str = (1.0 - roughness * 0.85) * (metallic * 0.85 + 0.18);
-            lit_color    += F_env * env * env_str;
+            vec3 F0_env    = mix(vec3(0.04), Kd0, metallic);
+            vec3 F_env     = F0_env + (vec3(1.0) - F0_env) * Pow5(1.0 - NdotV);
+            float dielec_env = (metallic > 0.01) ? 1.0 : smoothstep(0.55, 0.15, roughness);
+            float env_str  = (1.0 - roughness * 0.85) * (metallic * 0.85 + 0.18) * dielec_env * surface_ao * specular_scale;
+            lit_color     += F_env * env * env_str;
         }
 
         // Reflexo do verniz / vidro

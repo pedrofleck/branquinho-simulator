@@ -504,3 +504,10 @@ PROMPT: Ficou incrível, só achei o céu noturno baixa resolução. Talvez dê 
 
 PROMPT: Céu está estrelado demais, faça bem mais sutil e pequenas as estrelas, ainda é uma área urbana
 Pré carregue isso que faz o FPS ficar baixo antes mesmo do menu inicial do jogo para que ao iniciar o jogo já esteja no FPS normal
+
+
+---
+
+# Ajuste do Ângulo Padrão da Câmera Orbit
+
+PROMPT: Pode baixar um pouco a altura do ângulo da câmera que segue o ônibus?
