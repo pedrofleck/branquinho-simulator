@@ -34,7 +34,7 @@ Camera g_Camera;
 
 Camera::Camera(){
     theta = 0.0f;
-    phi = 0.22f;
+    phi = 0.30f;
     distance = 12.0f;
     use_perspective = true;
     screen_ratio = 1.0f;
@@ -214,6 +214,10 @@ void Camera::UpdateFreeCamera(double deltaT)
 void Camera::UpdateOrbitCamera(double deltaT, const Bus& bus)
 {
     if (mode != Orbit) return;
+
+    // Se o ônibus estiver parado, não retorna automaticamente após mexer o mouse
+    if (std::fabs(bus.speed) < 0.5f)
+        return;
 
     const float dt = (float)deltaT;
     orbit_idle_time += dt;
