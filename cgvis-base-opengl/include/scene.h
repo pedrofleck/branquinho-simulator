@@ -36,6 +36,8 @@
 #define HEADLIGHT_LENS_WITH_REAR 18 // Farol dianteiro + luzes traseiras superiores (tecla L)
 #define BUS_SIGN_LIGHT           19 // Emissividade fraca do letreiro quando o ônibus está ligado
 #define MIRROR                   20 // Vidro dos retrovisores externos (textura da câmera traseira em FBO)
+#define BRIDGE_ASPHALT           23 // Topo asfaltado de pontes (ponte, ponte_sem_guarda)
+#define BRIDGE_CONCRETE          24 // Base, laterais e guarda-corpo em concreto de pontes
 
 // Estrutura que representa um modelo geométrico carregado a partir de um arquivo .obj
 struct ObjModel

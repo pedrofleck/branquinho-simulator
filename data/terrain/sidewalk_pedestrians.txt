@@ -1,0 +1,1 @@
+# Zonas de densidade de pedestres em calcadas (0=Pouco, 1=Medio, 2=Muito)

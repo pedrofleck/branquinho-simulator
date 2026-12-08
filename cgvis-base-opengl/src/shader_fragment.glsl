@@ -92,6 +92,8 @@ uniform vec4 camera_position; // Posição da câmera no mundo (evita inverse(vi
 #define MIRROR                   20
 #define TREELINE                 21
 #define TREE_FOLIAGE             22
+#define BRIDGE_ASPHALT           23
+#define BRIDGE_CONCRETE          24
 uniform int object_id;
 
 uniform vec4 bbox_min;  // Menor coordenada XYZ da caixa delimitadora do objeto
@@ -888,6 +890,74 @@ void main()
         clearcoat_gloss = 0.5;
         emissive = pow(refl, vec3(2.2)) * 0.85 * mix(0.55, 1.0, vignette);
     }
+    else if ( object_id == BRIDGE_ASPHALT )
+    {
+        if (!gl_FrontFacing)
+            n = -n;
+
+        if (has_terrain_splatmaps == 1)
+        {
+            vec2 asph_uv = p.xz * (1.0 / 4.8);
+            Kd0 = texture(TerrainMaterials, vec3(asph_uv, 0.0)).rgb;
+            if (has_terrain_pbr_maps == 1)
+            {
+                vec3 arm = texture(TerrainARM, vec3(asph_uv, 0.0)).rgb;
+                surface_ao = mix(1.0, arm.r, TERRAIN_AO_STRENGTH);
+                roughness  = max(0.84, arm.g);
+            }
+            else
+            {
+                roughness = 0.88;
+            }
+        }
+        else
+        {
+            Kd0       = vec3(0.08);
+            roughness = 0.88;
+        }
+        metallic        = 0.0;
+        clearcoat       = 0.0;
+        clearcoat_gloss = 0.5;
+        specular_scale  = TERRAIN_SPECULAR_SCALE;
+    }
+    else if ( object_id == BRIDGE_CONCRETE )
+    {
+        if (!gl_FrontFacing)
+            n = -n;
+
+        if (has_terrain_splatmaps == 1)
+        {
+            const float inv_conc = 1.0 / 3.8;
+            vec3 tw = pow(abs(n.xyz), vec3(4.0));
+            tw /= max(tw.x + tw.y + tw.z, 1e-4);
+            vec3 cx = texture(TerrainMaterials, vec3(p.zy * inv_conc, 1.0)).rgb;
+            vec3 cy = texture(TerrainMaterials, vec3(p.xz * inv_conc, 1.0)).rgb;
+            vec3 cz = texture(TerrainMaterials, vec3(p.xy * inv_conc, 1.0)).rgb;
+            Kd0 = (cx * tw.x + cy * tw.y + cz * tw.z) * 1.15;
+            if (has_terrain_pbr_maps == 1)
+            {
+                vec3 ax = texture(TerrainARM, vec3(p.zy * inv_conc, 1.0)).rgb;
+                vec3 ay = texture(TerrainARM, vec3(p.xz * inv_conc, 1.0)).rgb;
+                vec3 az = texture(TerrainARM, vec3(p.xy * inv_conc, 1.0)).rgb;
+                vec3 arm = ax * tw.x + ay * tw.y + az * tw.z;
+                surface_ao = mix(1.0, arm.r, TERRAIN_AO_STRENGTH);
+                roughness  = clamp(arm.g, 0.72, 0.94);
+            }
+            else
+            {
+                roughness = 0.86;
+            }
+        }
+        else
+        {
+            Kd0       = vec3(0.32);
+            roughness = 0.86;
+        }
+        metallic        = 0.0;
+        clearcoat       = 0.0;
+        clearcoat_gloss = 0.5;
+        specular_scale  = TERRAIN_SPECULAR_SCALE;
+    }
     else if ( object_id == PROP )
     {
         if (!gl_FrontFacing)
@@ -1015,11 +1085,11 @@ void main()
     fog_factor = clamp(fog_factor, 0.0, 1.0);
 
     color.rgb = mix(fog_color, lit_color, fog_factor);
-    if ( object_id == PROP || object_id == LIGHTPOLE || object_id == TREE_TRUNK || object_id == TREE_CANOPY )
+    if ( object_id == PROP || object_id == BRIDGE_ASPHALT || object_id == BRIDGE_CONCRETE || object_id == LIGHTPOLE || object_id == TREE_TRUNK || object_id == TREE_CANOPY )
     {
         float tint_strength = clamp(length(prop_tint - vec3(1.0)), 0.0, 1.0);
         if (tint_strength > 0.001)
             color.rgb = mix(color.rgb, color.rgb * prop_tint + prop_tint * 0.18, tint_strength);
     }
-    color.a = (object_id == PROP) ? prop_alpha : alpha;
+    color.a = (object_id == PROP || object_id == BRIDGE_ASPHALT || object_id == BRIDGE_CONCRETE) ? prop_alpha : alpha;
 }

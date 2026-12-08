@@ -5035,16 +5035,38 @@ int EraseTreesInRadius(float world_x, float world_z, float radius, std::vector<T
     return removed;
 }
 
+static int PickForestSpeciesIndexForPos(float wx, float wz)
+{
+    if (g_ForestSpecies.empty())
+        return -1;
+    float total_weight = 0.0f;
+    for (size_t k = 0; k < g_ForestSpecies.size(); ++k)
+        total_weight += g_ForestSpecies[k].weight;
+    if (total_weight <= 0.0f)
+        return 0;
+    uint32_t h = HashTreePos(wx, wz);
+    float r = static_cast<float>(h & 0xFFFFu) / 65535.0f * total_weight;
+    float acc = 0.0f;
+    for (size_t k = 0; k < g_ForestSpecies.size(); ++k)
+    {
+        acc += g_ForestSpecies[k].weight;
+        if (r <= acc)
+            return static_cast<int>(k);
+    }
+    return static_cast<int>(g_ForestSpecies.size()) - 1;
+}
+
 int InsertTreeInstance(int index_hint, float world_x, float world_z, float scale, float yaw_rad)
 {
     float wy = GetTerrainHeight(world_x, world_z);
     TreeInstanceData inst;
-    inst.position = glm::vec3(world_x, wy, world_z);
-    inst.scale    = scale;
-    inst.yaw      = yaw_rad;
-    inst.model    = Matrix_Translate(world_x, wy, world_z)
-                  * Matrix_Rotate_Y(yaw_rad)
-                  * Matrix_Scale(scale, scale, scale);
+    inst.position      = glm::vec3(world_x, wy, world_z);
+    inst.scale         = scale;
+    inst.yaw           = yaw_rad;
+    inst.species_index = PickForestSpeciesIndexForPos(world_x, world_z);
+    inst.model         = Matrix_Translate(world_x, wy, world_z)
+                       * Matrix_Rotate_Y(yaw_rad)
+                       * Matrix_Scale(scale, scale, scale);
 
     int pos = std::max(0, std::min(static_cast<int>(g_TreeInstances.size()), index_hint));
     g_TreeInstances.insert(g_TreeInstances.begin() + pos, inst);
@@ -5104,12 +5126,13 @@ bool ReloadTreesFromFile(const char* filename)
             continue;
         wy = GetTerrainHeight(wx, wz);
         TreeInstanceData inst;
-        inst.position = glm::vec3(wx, wy, wz);
-        inst.scale    = scale;
-        inst.yaw      = yaw;
-        inst.model    = Matrix_Translate(wx, wy, wz)
-                      * Matrix_Rotate_Y(yaw)
-                      * Matrix_Scale(scale, scale, scale);
+        inst.position      = glm::vec3(wx, wy, wz);
+        inst.scale         = scale;
+        inst.yaw           = yaw;
+        inst.species_index = PickForestSpeciesIndexForPos(wx, wz);
+        inst.model         = Matrix_Translate(wx, wy, wz)
+                           * Matrix_Rotate_Y(yaw)
+                           * Matrix_Scale(scale, scale, scale);
         loaded.push_back(inst);
     }
 

@@ -346,6 +346,12 @@ PROMPT: Aumente um pouco mais a emissividade do letreiro (`Letreiros\M_Matrix_Z`
 
 ---
 
+# Integração das paradas novas do Colégio Aplicação (#776) e IPH dentro (#780)
+
+PROMPT: Integre à rota circular e ao sistema de passageiros as novas paradas adicionadas em `data/terrain/props.txt`: Colégio Aplicação (`#776`, penúltima) e IPH dentro (`#780`, última), respeitando a ordem da rota (`27 -> 776 -> 26 -> 24 -> 23 -> 21 -> 129 -> 19 -> 33 -> 32 -> 29 -> 780 -> 28 -> 27`) e atribuindo fluxo médio (`FLOW_MEDIUM`) a ambas, com bloqueio de passageiros no IPH dentro a partir das 18:30 (`is_iph = true`).
+
+---
+
 # Sistema de partículas de fumaça dos pneus e escapamento (Option A + C)
 
 PROMPT: Implemente um sistema de partículas de fumaça para as rodas e escapamento do ônibus respeitando as restrições da disciplina (`matrices.h` para álgebra linear, atualização por $\Delta t$ e OpenGL 3.3 Core). Utilize billboards instanciados com textura procedural fBm com *domain-warping*, normal esférica reconstruída no fragment shader para receber iluminação do Sol e das `point_lights[]` (com *soft-fade* de contato com o solo e hook para futuro Shadow Mapping). Acione a fumaça dos pneus em *burnout* (acelerando enquanto segura `Espaço` no freio de mão), frenagem com freio de mão, frenagem brusca no pedal, arrancada/aclive forte e curvas em alta velocidade, além de emissão sutil no escapamento traseiro esquerdo sob o para-choque (chassi VW 17-230 EOD) com o motor ligado. Ajuste a densidade, cor cinza translúcida e relevo da fumaça para aparência orgânica e impeça que as partículas atravessem o interior da carroceria (por deflexão física e *soft-fade* no shader).

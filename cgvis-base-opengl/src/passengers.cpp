@@ -31,8 +31,8 @@ const int   kMaxWaitingPerStop  = 12;
 const float kAvgPassengersScale = 4.0f * (2.0f / 3.0f);
 const float kPi                 = 3.14159265358979323846f;
 
-// Ordem circular das paradas (-101 = Aplicação futura, -102 = IPH 2 futura)
-const int kRouteOrder[] = { 27, -101, 26, 24, 23, 21, 129, 19, 33, 32, 29, -102, 28 };
+// Ordem circular das paradas (776 = Colégio Aplicação, 780 = IPH dentro)
+const int kRouteOrder[] = { 27, 776, 26, 24, 23, 21, 129, 19, 33, 32, 29, 780, 28 };
 const size_t kRouteOrderCount = sizeof(kRouteOrder) / sizeof(kRouteOrder[0]);
 
 GLuint CompileMarkerShader(GLenum type, const char* src)
@@ -259,9 +259,9 @@ void PassengerSystem::ConfigureStopMetadata(BusStopState& stop) const
         case 32:  stop.flow_tier = FLOW_MEDIUM;   stop.is_iph = true; break;
         case 33:  stop.flow_tier = FLOW_MEDIUM;   break;
         case 129: stop.flow_tier = FLOW_LOW;      break;
+        case 776: stop.flow_tier = FLOW_MEDIUM;   break; // Colégio Aplicação
+        case 780: stop.flow_tier = FLOW_MEDIUM;   stop.is_iph = true; break; // IPH dentro
         default:
-            // Paradas futuras (ex.: Aplicação, IPH dentro): padrão FLOW_MEDIUM.
-            // Quando a futura parada "IPH dentro" for adicionada, adicione o ID aqui com stop.is_iph = true.
             stop.flow_tier = FLOW_MEDIUM;
             break;
     }

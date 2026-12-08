@@ -1743,6 +1743,7 @@ void PropManager::DrawPropObject(
     float                   alpha
 ) const
 {
+    const bool is_bridge_prop = (cat.type == "ponte" || cat.type == "ponte_sem_guarda" || cat.type == "guarda_peito");
     glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(model_mat));
     glUniform1i(g_object_id_uniform, PROP);
     glUniform3f(g_prop_tint_uniform, tint.x, tint.y, tint.z);
@@ -1776,6 +1777,11 @@ void PropManager::DrawPropObject(
             if (g_material_roughness_uniform >= 0)       glUniform1f(g_material_roughness_uniform, rough);
             if (g_material_clearcoat_uniform >= 0)       glUniform1f(g_material_clearcoat_uniform, 0.0f);
             if (g_material_clearcoat_gloss_uniform >= 0) glUniform1f(g_material_clearcoat_gloss_uniform, 0.5f);
+            if (is_bridge_prop)
+            {
+                const bool is_asph = (mat && mat->name == "asfalto");
+                glUniform1i(g_object_id_uniform, is_asph ? BRIDGE_ASPHALT : BRIDGE_CONCRETE);
+            }
             BindSceneMaterialTexture(mat);
             DrawVirtualSubMesh(obj, sub);
         }
