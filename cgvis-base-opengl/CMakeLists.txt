@@ -18,6 +18,7 @@ set(SOURCES
   src/collisions.cpp    # Cálculo de colisões entre o ônibus e a pista (AABB2D e BVH)
   src/audio.cpp         # Som do motor (RPM/carga, partida/desligamento) mixado sobre o miniaudio
   src/props.cpp         # Carregamento genérico de props (.obj) e editor 3D em cena
+  src/terrain_editor.cpp # Editor de terreno e ruas in-game (F5)
   src/water.cpp         # Renderização de água estilo Star Fox Adventures (refração, Beer-Lambert, reflexo, ripples)
 
   # Infraestrutura da disciplina e utilitários

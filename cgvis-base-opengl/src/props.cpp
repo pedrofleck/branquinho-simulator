@@ -456,6 +456,13 @@ void PropManager::ReloadAllEditable()
     SetStatus("Recarregado props, postes e arvores (F3)", 2.5);
 }
 
+void PropManager::RefreshTerrainHeights()
+{
+    for (size_t i = 0; i < instances.size(); ++i)
+        RebuildInstanceTransform(instances[i]);
+    SyncBridgeColliders();
+}
+
 bool PropManager::SaveInstances()
 {
     if (instances_file_path.empty())

@@ -62,6 +62,21 @@ static float              g_TerrainGridSpacing = 1.0f;
 static float              g_TerrainWorldWidth  = 100.0f;
 static float              g_TerrainWorldDepth  = 100.0f;
 
+static std::vector<unsigned char> g_TerrainValidMask;
+static std::vector<unsigned char> g_TerrainInAsph;
+static float                      g_TerrainMinAltitude = 33.0f;
+static float                      g_TerrainDeltaH      = 104.043f;
+static float                      g_TerrainUvTile      = 1.0f;
+static std::string                g_TerrainObjectName  = "terrain";
+static GLuint                     g_TerrainVAO         = 0;
+static GLuint                     g_TerrainVBO         = 0;
+static GLuint                     g_TerrainEBO         = 0;
+static GLuint                     g_RoadCurbsVAO       = 0;
+static GLuint                     g_RoadCurbsVBO       = 0;
+static GLuint                     g_RoadCurbsEBO       = 0;
+static GLuint                     g_Splat0TexID        = 0;
+static GLuint                     g_Splat1TexID        = 0;
+
 static const float kCurbHeight  = 0.10f;
 static const float kCurbWidth   = 0.16f;
 static const float kAsphaltIso  = 0.45f;
@@ -876,6 +891,8 @@ struct TerrainVertex
     float     zone; // +1.0 = asfalto escuro com meio-fio, -1.0 = entorno com meio-fio, 0.0 = junção aberta
 };
 
+static std::vector<TerrainVertex> g_TerrainVerticesCache;
+
 static float SampleHeightGridBilinear(
     const std::vector<float>& grid,
     int                       W,
@@ -921,12 +938,17 @@ static float Smoothstep(float edge0, float edge1, float x)
 
 // Suaviza o terreno em float32 dentro das vias (`splatmap_0.r + splatmap_0.g`),
 // isola o asfalto escuro (`splatmap_0.r`) para meio-fio/rebaixamento e extrapola a superfície suave da pista.
-static void PrepareRoadsAndSmoothTerrain(
+static void PrepareRoadsAndSmoothTerrainFromMemory(
     const std::vector<float>&         h_orig,
     int                               W,
     int                               H,
     float                             grid_spacing,
-    const char*                       splat0_filename,
+    const unsigned char*              splat0,
+    int                               sw,
+    int                               sh,
+    const unsigned char*              splat1,
+    int                               sw1,
+    int                               sh1,
     const std::vector<unsigned char>& valid_mask,
     const std::vector<unsigned char>& valid_eroded,
     std::vector<float>&               w_asph_smooth,
@@ -947,15 +969,8 @@ static void PrepareRoadsAndSmoothTerrain(
     h_road = h_orig;
     h_road_extrap = h_orig;
 
-    int sw = 0, sh = 0, sc = 0;
-    stbi_set_flip_vertically_on_load(false);
-    unsigned char* splat0 = stbi_load(splat0_filename, &sw, &sh, &sc, 4);
     if (splat0 == NULL || sw < 2 || sh < 2)
-    {
-        if (splat0 != NULL)
-            stbi_image_free(splat0);
         return;
-    }
 
     std::vector<float> w_r_raw(N, 0.0f);
     for (int y = 0; y < H; ++y)
@@ -994,56 +1009,42 @@ static void PrepareRoadsAndSmoothTerrain(
             w_g_raw[idx] = std::max(0.0f, std::min(1.0f, (g0 * (1.0f - ty) + g1 * ty) / 255.0f));
         }
     }
-    stbi_image_free(splat0);
 
-    // Amostra o canal B de splatmap_1.png (água) para abrir passagens sob pontes sem meio-fio transversal
+    // Amostra o canal B de splatmap_1 (água) para abrir passagens sob pontes sem meio-fio transversal
     std::vector<float> w_water_raw(N, 0.0f);
-    if (splat0_filename != NULL)
+    if (splat1 != NULL && sw1 >= 2 && sh1 >= 2)
     {
-        std::string splat1_filename(splat0_filename);
-        size_t pos_s0 = splat1_filename.rfind("splatmap_0.png");
-        if (pos_s0 != std::string::npos)
+        for (int y = 0; y < H; ++y)
         {
-            splat1_filename.replace(pos_s0, 14, "splatmap_1.png");
-            int sw1 = 0, sh1 = 0, sc1 = 0;
-            unsigned char* splat1 = stbi_load(splat1_filename.c_str(), &sw1, &sh1, &sc1, 4);
-            if (splat1 != NULL && sw1 >= 2 && sh1 >= 2)
+            float v  = (H > 1) ? (static_cast<float>(y) / static_cast<float>(H - 1)) : 0.0f;
+            float sy = v * static_cast<float>(sh1) - 0.5f;
+            sy = std::max(0.0f, std::min(static_cast<float>(sh1 - 1), sy));
+            int y0 = static_cast<int>(sy);
+            int y1 = std::min(sh1 - 1, y0 + 1);
+            float ty = sy - static_cast<float>(y0);
+
+            for (int x = 0; x < W; ++x)
             {
-                for (int y = 0; y < H; ++y)
-                {
-                    float v  = (H > 1) ? (static_cast<float>(y) / static_cast<float>(H - 1)) : 0.0f;
-                    float sy = v * static_cast<float>(sh1) - 0.5f;
-                    sy = std::max(0.0f, std::min(static_cast<float>(sh1 - 1), sy));
-                    int y0 = static_cast<int>(sy);
-                    int y1 = std::min(sh1 - 1, y0 + 1);
-                    float ty = sy - static_cast<float>(y0);
+                size_t idx = static_cast<size_t>(y) * static_cast<size_t>(W) + static_cast<size_t>(x);
+                if (valid_mask[idx] == 0)
+                    continue;
 
-                    for (int x = 0; x < W; ++x)
-                    {
-                        size_t idx = static_cast<size_t>(y) * static_cast<size_t>(W) + static_cast<size_t>(x);
-                        if (valid_mask[idx] == 0)
-                            continue;
+                float u  = (W > 1) ? (static_cast<float>(x) / static_cast<float>(W - 1)) : 0.0f;
+                float sx = u * static_cast<float>(sw1) - 0.5f;
+                sx = std::max(0.0f, std::min(static_cast<float>(sw1 - 1), sx));
+                int x0 = static_cast<int>(sx);
+                int x1 = std::min(sw1 - 1, x0 + 1);
+                float tx = sx - static_cast<float>(x0);
 
-                        float u  = (W > 1) ? (static_cast<float>(x) / static_cast<float>(W - 1)) : 0.0f;
-                        float sx = u * static_cast<float>(sw1) - 0.5f;
-                        sx = std::max(0.0f, std::min(static_cast<float>(sw1 - 1), sx));
-                        int x0 = static_cast<int>(sx);
-                        int x1 = std::min(sw1 - 1, x0 + 1);
-                        float tx = sx - static_cast<float>(x0);
+                const unsigned char* p00 = &splat1[(static_cast<size_t>(y0) * sw1 + x0) * 4];
+                const unsigned char* p10 = &splat1[(static_cast<size_t>(y0) * sw1 + x1) * 4];
+                const unsigned char* p01 = &splat1[(static_cast<size_t>(y1) * sw1 + x0) * 4];
+                const unsigned char* p11 = &splat1[(static_cast<size_t>(y1) * sw1 + x1) * 4];
 
-                        const unsigned char* p00 = &splat1[(static_cast<size_t>(y0) * sw1 + x0) * 4];
-                        const unsigned char* p10 = &splat1[(static_cast<size_t>(y0) * sw1 + x1) * 4];
-                        const unsigned char* p01 = &splat1[(static_cast<size_t>(y1) * sw1 + x0) * 4];
-                        const unsigned char* p11 = &splat1[(static_cast<size_t>(y1) * sw1 + x1) * 4];
-
-                        float b0 = p00[2] * (1.0f - tx) + p10[2] * tx;
-                        float b1 = p01[2] * (1.0f - tx) + p11[2] * tx;
-                        w_water_raw[idx] = std::max(0.0f, std::min(1.0f, (b0 * (1.0f - ty) + b1 * ty) / 255.0f));
-                    }
-                }
+                float b0 = p00[2] * (1.0f - tx) + p10[2] * tx;
+                float b1 = p01[2] * (1.0f - tx) + p11[2] * tx;
+                w_water_raw[idx] = std::max(0.0f, std::min(1.0f, (b0 * (1.0f - ty) + b1 * ty) / 255.0f));
             }
-            if (splat1 != NULL)
-                stbi_image_free(splat1);
         }
     }
 
@@ -1377,6 +1378,53 @@ static void PrepareRoadsAndSmoothTerrain(
     }
 
     printf("Suavizacao geodesica e extrapolacao viaria aplicadas (%zu vertices de asfalto).\n", active_indices.size());
+}
+
+static void PrepareRoadsAndSmoothTerrain(
+    const std::vector<float>&         h_orig,
+    int                               W,
+    int                               H,
+    float                             grid_spacing,
+    const char*                       splat0_filename,
+    const std::vector<unsigned char>& valid_mask,
+    const std::vector<unsigned char>& valid_eroded,
+    std::vector<float>&               w_asph_smooth,
+    std::vector<unsigned char>&       in_asph,
+    std::vector<float>&               w_g_raw,
+    std::vector<float>&               dist_to_sec,
+    std::vector<float>&               recess_factor,
+    std::vector<float>&               h_road,
+    std::vector<float>&               h_road_extrap
+)
+{
+    int sw = 0, sh = 0, sc = 0;
+    stbi_set_flip_vertically_on_load(false);
+    unsigned char* splat0 = stbi_load(splat0_filename, &sw, &sh, &sc, 4);
+
+    int sw1 = 0, sh1 = 0, sc1 = 0;
+    unsigned char* splat1 = NULL;
+    if (splat0_filename != NULL)
+    {
+        std::string splat1_filename(splat0_filename);
+        size_t pos_s0 = splat1_filename.rfind("splatmap_0.png");
+        if (pos_s0 != std::string::npos)
+        {
+            splat1_filename.replace(pos_s0, 14, "splatmap_1.png");
+            splat1 = stbi_load(splat1_filename.c_str(), &sw1, &sh1, &sc1, 4);
+        }
+    }
+
+    PrepareRoadsAndSmoothTerrainFromMemory(
+        h_orig, W, H, grid_spacing,
+        splat0, sw, sh,
+        splat1, sw1, sh1,
+        valid_mask, valid_eroded,
+        w_asph_smooth, in_asph, w_g_raw, dist_to_sec,
+        recess_factor, h_road, h_road_extrap
+    );
+
+    if (splat0 != NULL) stbi_image_free(splat0);
+    if (splat1 != NULL) stbi_image_free(splat1);
 }
 
 // ============================================================================
@@ -1802,8 +1850,15 @@ static PreparedCurbMesh PrepareRoadCurbsMeshCPU(
 
 static void UploadRoadCurbsMeshGPU(const PreparedCurbMesh& mesh)
 {
+    if (g_RoadCurbsVAO != 0) { glDeleteVertexArrays(1, &g_RoadCurbsVAO); g_RoadCurbsVAO = 0; }
+    if (g_RoadCurbsVBO != 0) { glDeleteBuffers(1, &g_RoadCurbsVBO); g_RoadCurbsVBO = 0; }
+    if (g_RoadCurbsEBO != 0) { glDeleteBuffers(1, &g_RoadCurbsEBO); g_RoadCurbsEBO = 0; }
+
     if (!mesh.valid || mesh.curb_indices.empty())
+    {
+        g_VirtualScene.erase("road_curb");
         return;
+    }
 
     GLuint vao = 0, vbo = 0, ebo = 0;
     glGenVertexArrays(1, &vao);
@@ -1838,6 +1893,9 @@ static void UploadRoadCurbsMeshGPU(const PreparedCurbMesh& mesh)
     curb_obj.bbox_min               = mesh.bbox_min;
     curb_obj.bbox_max               = mesh.bbox_max;
     g_VirtualScene["road_curb"]     = curb_obj;
+    g_RoadCurbsVAO = vao;
+    g_RoadCurbsVBO = vbo;
+    g_RoadCurbsEBO = ebo;
 
     printf("Malha 3D do meio-fio construida: %zu linhas, %zu triangulos (sobre a borda do asfalto, topo liso).\n",
            mesh.chain_count, mesh.curb_indices.size() / 3);
@@ -1976,6 +2034,12 @@ static PreparedHeightmapData PrepareHeightmapCPU(
     }
 
     // Erosão 5x5 da máscara válida para não gerar meio-fio fechando entradas/saídas na borda do recorte do mapa
+    g_TerrainValidMask   = valid_mask;
+    g_TerrainMinAltitude = min_altitude;
+    g_TerrainDeltaH      = delta_h;
+    g_TerrainUvTile      = uv_tile;
+    g_TerrainObjectName  = result.object_name;
+
     std::vector<unsigned char> valid_eroded(num_vertices, 0);
     for (int z = 2; z < height - 2; ++z)
     {
@@ -2499,6 +2563,7 @@ static PreparedHeightmapData PrepareHeightmapCPU(
     }
 
     g_TerrainHeightsBase = h_base;
+    g_TerrainInAsph      = in_asph;
     for (size_t i = 0; i < num_vertices; ++i)
         g_TerrainHeights[i] = in_asph[i] ? (g_TerrainHeightsBase[i] - kCurbHeight * g_TerrainRecessFactor[i]) : g_TerrainHeightsBase[i];
 
@@ -2821,6 +2886,12 @@ static void UploadHeightmapGPU(const PreparedHeightmapData& data)
     if (!data.valid)
         return;
 
+    if (g_TerrainVAO != 0) { glDeleteVertexArrays(1, &g_TerrainVAO); g_TerrainVAO = 0; }
+    if (g_TerrainVBO != 0) { glDeleteBuffers(1, &g_TerrainVBO); g_TerrainVBO = 0; }
+    if (g_TerrainEBO != 0) { glDeleteBuffers(1, &g_TerrainEBO); g_TerrainEBO = 0; }
+
+    g_TerrainVerticesCache = data.vertices;
+
     // 4. Configura VAO, VBO único intercalado e EBO na GPU
     GLuint vertex_array_object_id;
     glGenVertexArrays(1, &vertex_array_object_id);
@@ -2865,12 +2936,647 @@ static void UploadHeightmapGPU(const PreparedHeightmapData& data)
     theobject.bbox_max               = data.bbox_max;
 
     g_VirtualScene[data.object_name] = theobject;
+    g_TerrainVAO = vertex_array_object_id;
+    g_TerrainVBO = vbo_id;
+    g_TerrainEBO = ebo_id;
 
     // 5. Envia para a GPU a geometria 3D real do meio-fio sobre a borda interna do asfalto escuro
     UploadRoadCurbsMeshGPU(data.curbs);
 
     // 6. Constrói a BVH de colisão para o meio-fio
     Collisions::BuildCurbBVH(data.curbs.curb_segments);
+}
+
+bool GetTerrainDimensions(int& out_w, int& out_h, float& out_grid_spacing, float& out_min_alt, float& out_delta_h)
+{
+    if (g_TerrainGridW < 2 || g_TerrainGridH < 2)
+        return false;
+    out_w            = g_TerrainGridW;
+    out_h            = g_TerrainGridH;
+    out_grid_spacing = g_TerrainGridSpacing;
+    out_min_alt      = g_TerrainMinAltitude;
+    out_delta_h      = g_TerrainDeltaH;
+    return true;
+}
+
+void UpdateTerrainSplatmapRegionGPU(
+    int                  splat_index,
+    int                  x0,
+    int                  y0,
+    int                  w,
+    int                  h,
+    const unsigned char* rgba_full,
+    int                  full_w,
+    int                  full_h
+)
+{
+    if (rgba_full == NULL || w <= 0 || h <= 0 || full_w <= 0 || full_h <= 0)
+        return;
+    x0 = std::max(0, std::min(full_w - 1, x0));
+    y0 = std::max(0, std::min(full_h - 1, y0));
+    w  = std::min(w, full_w - x0);
+    h  = std::min(h, full_h - y0);
+    if (w <= 0 || h <= 0)
+        return;
+
+    const GLuint unit = (splat_index == 0) ? 3u : 4u;
+    GLint prev_active = GL_TEXTURE0;
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &prev_active);
+    glActiveTexture(GL_TEXTURE0 + unit);
+
+    GLint tex_id = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &tex_id);
+    if (tex_id == 0)
+    {
+        glActiveTexture(prev_active);
+        return;
+    }
+
+    std::vector<unsigned char> patch(static_cast<size_t>(w) * static_cast<size_t>(h) * 4u);
+    for (int row = 0; row < h; ++row)
+    {
+        const unsigned char* src = &rgba_full[(static_cast<size_t>(y0 + row) * static_cast<size_t>(full_w) + static_cast<size_t>(x0)) * 4u];
+        unsigned char*       dst = &patch[static_cast<size_t>(row) * static_cast<size_t>(w) * 4u];
+        std::copy(src, src + static_cast<size_t>(w) * 4u, dst);
+    }
+
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, x0, y0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, patch.data());
+    glGenerateMipmap(GL_TEXTURE_2D);
+
+    glActiveTexture(prev_active);
+}
+
+void UpdateTerrainHeightPatchGPU(int x0, int z0, int x1, int z1, const std::vector<float>& heights_orig)
+{
+    const int W = g_TerrainGridW;
+    const int H = g_TerrainGridH;
+    if (W < 2 || H < 2 || g_TerrainVBO == 0 || g_TerrainVerticesCache.size() != static_cast<size_t>(W) * static_cast<size_t>(H))
+        return;
+    if (heights_orig.size() != static_cast<size_t>(W) * static_cast<size_t>(H))
+        return;
+
+    x0 = std::max(0, std::min(W - 1, x0));
+    x1 = std::max(0, std::min(W - 1, x1));
+    z0 = std::max(0, std::min(H - 1, z0));
+    z1 = std::max(0, std::min(H - 1, z1));
+    if (x0 > x1 || z0 > z1)
+        return;
+
+    for (int z = z0; z <= z1; ++z)
+    {
+        for (int x = x0; x <= x1; ++x)
+        {
+            size_t idx = static_cast<size_t>(z) * static_cast<size_t>(W) + static_cast<size_t>(x);
+            g_TerrainHeightsBase[idx] = heights_orig[idx];
+            bool in_a = (!g_TerrainInAsph.empty() && g_TerrainInAsph[idx] > 0);
+            float rf  = (!g_TerrainRecessFactor.empty()) ? g_TerrainRecessFactor[idx] : 1.0f;
+            g_TerrainHeights[idx] = in_a ? (g_TerrainHeightsBase[idx] - kCurbHeight * rf) : g_TerrainHeightsBase[idx];
+            g_TerrainVerticesCache[idx].position.y = g_TerrainHeights[idx];
+        }
+    }
+
+    int nx0 = std::max(0, x0 - 1);
+    int nx1 = std::min(W - 1, x1 + 1);
+    int nz0 = std::max(0, z0 - 1);
+    int nz1 = std::min(H - 1, z1 + 1);
+    for (int z = nz0; z <= nz1; ++z)
+    {
+        int zU = std::max(0, z - 1);
+        int zD = std::min(H - 1, z + 1);
+        for (int x = nx0; x <= nx1; ++x)
+        {
+            int xL = std::max(0, x - 1);
+            int xR = std::min(W - 1, x + 1);
+            float hL = g_TerrainHeights[static_cast<size_t>(z)  * static_cast<size_t>(W) + static_cast<size_t>(xL)];
+            float hR = g_TerrainHeights[static_cast<size_t>(z)  * static_cast<size_t>(W) + static_cast<size_t>(xR)];
+            float hU = g_TerrainHeights[static_cast<size_t>(zU) * static_cast<size_t>(W) + static_cast<size_t>(x)];
+            float hD = g_TerrainHeights[static_cast<size_t>(zD) * static_cast<size_t>(W) + static_cast<size_t>(x)];
+            glm::vec4 n(hL - hR, 2.0f * g_TerrainGridSpacing, hU - hD, 0.0f);
+            float nlen = norm(n);
+            if (nlen > 1e-6f) n = n / nlen;
+            size_t idx = static_cast<size_t>(z) * static_cast<size_t>(W) + static_cast<size_t>(x);
+            g_TerrainVerticesCache[idx].normal = glm::vec3(n.x, n.y, n.z);
+        }
+    }
+
+    glBindBuffer(GL_ARRAY_BUFFER, g_TerrainVBO);
+    const size_t row_count = static_cast<size_t>(nx1 - nx0 + 1);
+    for (int z = nz0; z <= nz1; ++z)
+    {
+        size_t start_idx = static_cast<size_t>(z) * static_cast<size_t>(W) + static_cast<size_t>(nx0);
+        glBufferSubData(
+            GL_ARRAY_BUFFER,
+            static_cast<GLintptr>(start_idx * sizeof(TerrainVertex)),
+            static_cast<GLsizeiptr>(row_count * sizeof(TerrainVertex)),
+            &g_TerrainVerticesCache[start_idx]
+        );
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+}
+
+void RebuildTerrainFromMemory(
+    const std::vector<float>& heights_orig,
+    int                       hm_w,
+    int                       hm_h,
+    const unsigned char*      splat0_rgba,
+    int                       sp_w,
+    int                       sp_h,
+    const unsigned char*      splat1_rgba
+)
+{
+    if (hm_w < 2 || hm_h < 2 || heights_orig.size() != static_cast<size_t>(hm_w) * static_cast<size_t>(hm_h))
+        return;
+    if (splat0_rgba == NULL || sp_w < 2 || sp_h < 2)
+        return;
+
+    const int width  = hm_w;
+    const int height = hm_h;
+    const size_t num_vertices = static_cast<size_t>(width) * static_cast<size_t>(height);
+    const float grid_spacing = g_TerrainGridSpacing;
+    const float uv_tile      = g_TerrainUvTile;
+
+    std::vector<unsigned char> valid_mask = g_TerrainValidMask;
+    if (valid_mask.size() != num_vertices)
+        valid_mask.assign(num_vertices, 255);
+
+    std::vector<unsigned char> valid_eroded(num_vertices, 0);
+    for (int z = 2; z < height - 2; ++z)
+    {
+        for (int x = 2; x < width - 2; ++x)
+        {
+            bool ok = true;
+            for (int dz = -2; dz <= 2 && ok; ++dz)
+                for (int dx = -2; dx <= 2; ++dx)
+                    if (valid_mask[static_cast<size_t>(z + dz) * static_cast<size_t>(width) + static_cast<size_t>(x + dx)] == 0)
+                    { ok = false; break; }
+            if (ok)
+                valid_eroded[static_cast<size_t>(z) * static_cast<size_t>(width) + static_cast<size_t>(x)] = 1;
+        }
+    }
+
+    std::vector<unsigned char> in_asph;
+    std::vector<float> w_g_raw;
+    std::vector<float> dist_to_sec;
+    std::vector<float> h_road;
+    std::vector<float> h_road_extrap;
+    PrepareRoadsAndSmoothTerrainFromMemory(
+        heights_orig, width, height, grid_spacing,
+        splat0_rgba, sp_w, sp_h,
+        splat1_rgba, sp_w, sp_h,
+        valid_mask, valid_eroded,
+        g_TerrainAsphaltMask, in_asph, w_g_raw, dist_to_sec,
+        g_TerrainRecessFactor, h_road, h_road_extrap
+    );
+
+    float half_w = 0.5f * g_TerrainWorldWidth;
+    float half_h = 0.5f * g_TerrainWorldDepth;
+
+    std::unordered_map<uint64_t, EdgeCrossInfo> edge_cache;
+    edge_cache.reserve(static_cast<size_t>(width + height) * 8);
+    std::vector<DirectedCurbEdge> curb_edges;
+    curb_edges.reserve(static_cast<size_t>(width + height) * 4);
+
+    auto get_or_create_cross_meta = [&](int x0, int z0, int x1, int z1, uint64_t& out_key) -> EdgeCrossInfo {
+        if (x0 > x1 || z0 > z1) { std::swap(x0, x1); std::swap(z0, z1); }
+        out_key = MakeGridEdgeKey(x0, z0, x1, z1);
+        auto it = edge_cache.find(out_key);
+        if (it != edge_cache.end())
+            return it->second;
+        size_t ia = static_cast<size_t>(z0) * static_cast<size_t>(width) + static_cast<size_t>(x0);
+        size_t ib = static_cast<size_t>(z1) * static_cast<size_t>(width) + static_cast<size_t>(x1);
+        float sa = g_TerrainAsphaltMask[ia];
+        float sb = g_TerrainAsphaltMask[ib];
+        float den = sb - sa;
+        float t = (std::fabs(den) < 1e-6f) ? 0.5f : (kAsphaltIso - sa) / den;
+        t = std::max(0.02f, std::min(0.98f, t));
+        float fx = static_cast<float>(x0) + t * static_cast<float>(x1 - x0);
+        float fz = static_cast<float>(z0) + t * static_cast<float>(z1 - z0);
+        float px = fx * grid_spacing - half_w;
+        float pz = fz * grid_spacing - half_h;
+        EdgeCrossInfo info;
+        info.v_top_idx = 0; info.v_bot_idx = 0;
+        info.pos_xz = glm::vec2(px, pz);
+        info.h_curb = SampleHeightGridBilinear(h_road_extrap, width, height, grid_spacing, px, pz);
+        info.recess = g_TerrainRecessFactor[ia] * (1.0f - t) + g_TerrainRecessFactor[ib] * t;
+        info.gx0 = x0; info.gz0 = z0; info.gx1 = x1; info.gz1 = z1;
+        edge_cache[out_key] = info;
+        return info;
+    };
+
+    for (int z = 0; z < height - 1; ++z)
+    {
+        for (int x = 0; x < width - 1; ++x)
+        {
+            size_t i00 = static_cast<size_t>(z)     * static_cast<size_t>(width) + static_cast<size_t>(x);
+            size_t i10 = static_cast<size_t>(z)     * static_cast<size_t>(width) + static_cast<size_t>(x + 1);
+            size_t i01 = static_cast<size_t>(z + 1) * static_cast<size_t>(width) + static_cast<size_t>(x);
+            size_t i11 = static_cast<size_t>(z + 1) * static_cast<size_t>(width) + static_cast<size_t>(x + 1);
+            if (valid_mask[i00] == 0 && valid_mask[i10] == 0 && valid_mask[i01] == 0 && valid_mask[i11] == 0)
+                continue;
+            const size_t ccw[4] = { i00, i01, i11, i10 };
+            const int cx[4] = { x, x, x + 1, x + 1 };
+            const int cz[4] = { z, z + 1, z + 1, z };
+            bool in_c[4];
+            for (int k = 0; k < 4; ++k) in_c[k] = (in_asph[ccw[k]] > 0);
+            if (in_c[0] == in_c[1] && in_c[1] == in_c[2] && in_c[2] == in_c[3])
+                continue;
+            bool allow_curb = (valid_eroded[i00] > 0 && valid_eroded[i10] > 0 &&
+                               valid_eroded[i01] > 0 && valid_eroded[i11] > 0) &&
+                              (dist_to_sec[i00] > 1.2f && dist_to_sec[i10] > 1.2f &&
+                               dist_to_sec[i01] > 1.2f && dist_to_sec[i11] > 1.2f);
+            bool has_cross[4] = { false, false, false, false };
+            EdgeCrossInfo ec[4];
+            uint64_t ek[4] = { 0, 0, 0, 0 };
+            int num_cross = 0;
+            for (int k = 0; k < 4; ++k)
+            {
+                int kn = (k + 1) & 3;
+                if (in_c[k] != in_c[kn])
+                {
+                    has_cross[k] = true;
+                    ec[k] = get_or_create_cross_meta(cx[k], cz[k], cx[kn], cz[kn], ek[k]);
+                    num_cross++;
+                }
+            }
+            if (num_cross == 2 && allow_curb)
+            {
+                int exit_e = -1, enter_e = -1;
+                for (int k = 0; k < 4; ++k)
+                    if (has_cross[k]) { if (in_c[k]) exit_e = k; else enter_e = k; }
+                if (exit_e >= 0 && enter_e >= 0)
+                    curb_edges.push_back({ ek[exit_e], ek[enter_e], ec[exit_e].pos_xz, ec[enter_e].pos_xz });
+            }
+            else if (num_cross == 4 && allow_curb)
+            {
+                float s_center = 0.25f * (g_TerrainAsphaltMask[i00] + g_TerrainAsphaltMask[i10] +
+                                          g_TerrainAsphaltMask[i01] + g_TerrainAsphaltMask[i11]);
+                bool center_in = (s_center >= kAsphaltIso);
+                for (int k = 0; k < 4; ++k)
+                {
+                    if ((center_in && !in_c[k]) || (!center_in && in_c[k]))
+                    {
+                        int prev_e = (k + 3) & 3;
+                        int curr_e = k;
+                        if (center_in) curb_edges.push_back({ ek[prev_e], ek[curr_e], ec[prev_e].pos_xz, ec[curr_e].pos_xz });
+                        else           curb_edges.push_back({ ek[curr_e], ek[prev_e], ec[curr_e].pos_xz, ec[prev_e].pos_xz });
+                    }
+                }
+            }
+        }
+    }
+
+    std::unordered_set<uint64_t> curbed_edge_keys;
+    curbed_edge_keys.reserve(curb_edges.size() * 2);
+    for (size_t i = 0; i < curb_edges.size(); ++i)
+    {
+        curbed_edge_keys.insert(curb_edges[i].k0);
+        curbed_edge_keys.insert(curb_edges[i].k1);
+    }
+
+    std::vector<CurbChain> chains;
+    if (!curb_edges.empty())
+    {
+        std::unordered_map<uint64_t, std::vector<int>> out_adj;
+        std::unordered_map<uint64_t, int> in_deg;
+        out_adj.reserve(curb_edges.size());
+        in_deg.reserve(curb_edges.size());
+        for (size_t i = 0; i < curb_edges.size(); ++i)
+        {
+            out_adj[curb_edges[i].k0].push_back(static_cast<int>(i));
+            in_deg[curb_edges[i].k1] += 1;
+            if (in_deg.find(curb_edges[i].k0) == in_deg.end())
+                in_deg[curb_edges[i].k0] = 0;
+        }
+        std::vector<unsigned char> used(curb_edges.size(), 0);
+        auto trace_chain = [&](int start_e) {
+            std::vector<uint64_t> keys;
+            std::vector<glm::vec2> pts;
+            uint64_t start_k = curb_edges[start_e].k0;
+            keys.push_back(start_k);
+            pts.push_back(curb_edges[start_e].p0);
+            int cur_e = start_e;
+            bool closed = false;
+            while (cur_e >= 0 && !used[cur_e])
+            {
+                used[cur_e] = 1;
+                uint64_t next_k = curb_edges[cur_e].k1;
+                keys.push_back(next_k);
+                pts.push_back(curb_edges[cur_e].p1);
+                if (next_k == start_k) { closed = true; break; }
+                int nxt = -1;
+                auto adj_it = out_adj.find(next_k);
+                if (adj_it != out_adj.end())
+                    for (int cand : adj_it->second)
+                        if (!used[cand]) { nxt = cand; break; }
+                cur_e = nxt;
+            }
+            if (keys.size() >= 2)
+            {
+                size_t M = keys.size();
+                size_t num_u = closed ? (M - 1) : M;
+                std::vector<float> y_curb(M, 0.0f);
+                for (size_t k = 0; k < M; ++k) y_curb[k] = edge_cache[keys[k]].h_curb;
+                std::vector<float> y_tmp(num_u);
+                for (int pass = 0; pass < 12; ++pass)
+                {
+                    for (size_t k = 0; k < num_u; ++k)
+                    {
+                        if (!closed && (k == 0 || k + 1 == num_u)) { y_tmp[k] = y_curb[k]; continue; }
+                        size_t kp = (k + num_u - 1) % num_u;
+                        size_t kn = (k + 1) % num_u;
+                        y_tmp[k] = 0.25f * y_curb[kp] + 0.50f * y_curb[k] + 0.25f * y_curb[kn];
+                    }
+                    for (size_t k = 0; k < num_u; ++k) y_curb[k] = y_tmp[k];
+                }
+                for (size_t k = 0; k < num_u; ++k) edge_cache[keys[k]].h_curb = y_curb[k];
+                if (closed) y_curb[M - 1] = y_curb[0];
+                chains.push_back({ std::move(keys), std::move(pts), std::move(y_curb), closed });
+            }
+        };
+        for (size_t i = 0; i < curb_edges.size(); ++i)
+            if (!used[i] && in_deg[curb_edges[i].k0] == 0) trace_chain(static_cast<int>(i));
+        for (size_t i = 0; i < curb_edges.size(); ++i)
+            if (!used[i]) trace_chain(static_cast<int>(i));
+    }
+
+    std::vector<float> h_base = heights_orig;
+    for (size_t i = 0; i < num_vertices; ++i)
+        if (in_asph[i] || (w_g_raw[i] >= kAsphaltIso && valid_mask[i] > 0))
+            h_base[i] = h_road[i];
+
+    std::vector<float> seed_sum(num_vertices, 0.0f);
+    std::vector<int>   seed_cnt(num_vertices, 0);
+    for (auto it = edge_cache.begin(); it != edge_cache.end(); ++it)
+    {
+        const EdgeCrossInfo& ec = it->second;
+        size_t ia = static_cast<size_t>(ec.gz0) * static_cast<size_t>(width) + static_cast<size_t>(ec.gx0);
+        size_t ib = static_cast<size_t>(ec.gz1) * static_cast<size_t>(width) + static_cast<size_t>(ec.gx1);
+        if (in_asph[ia]) { seed_sum[ia] += ec.h_curb; seed_cnt[ia] += 1; }
+        if (in_asph[ib]) { seed_sum[ib] += ec.h_curb; seed_cnt[ib] += 1; }
+    }
+
+    std::vector<float> dist(num_vertices, 1e9f);
+    std::vector<float> y_ref(num_vertices, 0.0f);
+    std::vector<size_t> active_wave, next_wave, halo_pixels;
+    std::vector<unsigned char> in_halo(num_vertices, 0);
+    for (int z = 0; z < height; ++z)
+    {
+        for (int x = 0; x < width; ++x)
+        {
+            size_t idx = static_cast<size_t>(z) * static_cast<size_t>(width) + static_cast<size_t>(x);
+            if (!in_asph[idx]) continue;
+            dist[idx] = 0.0f;
+            y_ref[idx] = (seed_cnt[idx] > 0) ? (seed_sum[idx] / static_cast<float>(seed_cnt[idx])) : h_road[idx];
+            bool near_out = false;
+            for (int dz = -1; dz <= 1 && !near_out; ++dz)
+                for (int dx = -1; dx <= 1; ++dx)
+                {
+                    int nx = x + dx, nz = z + dz;
+                    if (nx < 0 || nx >= width || nz < 0 || nz >= height) continue;
+                    size_t nidx = static_cast<size_t>(nz) * static_cast<size_t>(width) + static_cast<size_t>(nx);
+                    if (!in_asph[nidx] && valid_mask[nidx] > 0) { near_out = true; break; }
+                }
+            if (near_out) active_wave.push_back(idx);
+        }
+    }
+    for (int ring = 0; ring < 6 && !active_wave.empty(); ++ring)
+    {
+        next_wave.clear();
+        for (size_t cur : active_wave)
+        {
+            int cx = static_cast<int>(cur % static_cast<size_t>(width));
+            int cz = static_cast<int>(cur / static_cast<size_t>(width));
+            for (int dz = -1; dz <= 1; ++dz)
+                for (int dx = -1; dx <= 1; ++dx)
+                {
+                    if (dx == 0 && dz == 0) continue;
+                    int nx = cx + dx, nz = cz + dz;
+                    if (nx < 0 || nx >= width || nz < 0 || nz >= height) continue;
+                    size_t nidx = static_cast<size_t>(nz) * static_cast<size_t>(width) + static_cast<size_t>(nx);
+                    if (in_asph[nidx] || valid_mask[nidx] == 0) continue;
+                    float step = ((dx != 0 && dz != 0) ? 1.41421356f : 1.0f) * grid_spacing;
+                    float nd = dist[cur] + step;
+                    if (nd <= 4.5f && nd + 1e-5f < dist[nidx])
+                    {
+                        if (!in_halo[nidx]) { in_halo[nidx] = 1; halo_pixels.push_back(nidx); }
+                        dist[nidx] = nd;
+                        y_ref[nidx] = y_ref[cur];
+                        next_wave.push_back(nidx);
+                    }
+                }
+        }
+        active_wave.swap(next_wave);
+    }
+    std::vector<float> y_ref_next = y_ref;
+    for (int p = 0; p < 6; ++p)
+    {
+        for (size_t q : halo_pixels)
+        {
+            int qx = static_cast<int>(q % static_cast<size_t>(width));
+            int qz = static_cast<int>(q / static_cast<size_t>(width));
+            double sum = 0.0; int cnt = 0;
+            for (int dz = -1; dz <= 1; ++dz)
+                for (int dx = -1; dx <= 1; ++dx)
+                {
+                    int nx = qx + dx, nz = qz + dz;
+                    if (nx < 0 || nx >= width || nz < 0 || nz >= height) continue;
+                    size_t nidx = static_cast<size_t>(nz) * static_cast<size_t>(width) + static_cast<size_t>(nx);
+                    if (in_asph[nidx] || in_halo[nidx]) { sum += static_cast<double>(y_ref[nidx]); cnt++; }
+                }
+            if (cnt > 0) y_ref_next[q] = static_cast<float>(sum / static_cast<double>(cnt));
+        }
+        y_ref.swap(y_ref_next);
+    }
+    for (size_t q : halo_pixels)
+    {
+        int qx = static_cast<int>(q % static_cast<size_t>(width));
+        int qz = static_cast<int>(q / static_cast<size_t>(width));
+        float dx = 0.0f, dy = 0.0f;
+        bool has_L = (qx > 0 && !in_asph[q - 1] && valid_mask[q - 1] > 0);
+        bool has_R = (qx < width - 1 && !in_asph[q + 1] && valid_mask[q + 1] > 0);
+        if (has_L && has_R) dx = (heights_orig[q + 1] - heights_orig[q - 1]) / (2.0f * grid_spacing);
+        else if (has_R)     dx = (heights_orig[q + 1] - heights_orig[q]) / grid_spacing;
+        else if (has_L)     dx = (heights_orig[q] - heights_orig[q - 1]) / grid_spacing;
+        bool has_U = (qz > 0 && !in_asph[q - width] && valid_mask[q - width] > 0);
+        bool has_D = (qz < height - 1 && !in_asph[q + width] && valid_mask[q + width] > 0);
+        if (has_U && has_D) dy = (heights_orig[q + width] - heights_orig[q - width]) / (2.0f * grid_spacing);
+        else if (has_D)     dy = (heights_orig[q + width] - heights_orig[q]) / grid_spacing;
+        else if (has_U)     dy = (heights_orig[q] - heights_orig[q - width]) / grid_spacing;
+        float grad_orig = std::hypot(dx, dy);
+        float dh = heights_orig[q] - y_ref[q];
+        float slope_mag = std::max(grad_orig / 0.22f, std::fabs(dh) / 0.35f);
+        float is_slope = Smoothstep(0.45f, 1.0f, slope_mag);
+        float R = 4.0f * (1.0f - is_slope) + 1.1f * is_slope;
+        float u = std::max(0.0f, std::min(1.0f, dist[q] / R));
+        float w_level = 1.0f - (3.0f * u * u - 2.0f * u * u * u);
+        h_base[q] = heights_orig[q] * (1.0f - w_level) + y_ref[q] * w_level;
+    }
+
+    g_TerrainHeightsBase = h_base;
+    g_TerrainInAsph      = in_asph;
+    for (size_t i = 0; i < num_vertices; ++i)
+        g_TerrainHeights[i] = in_asph[i] ? (g_TerrainHeightsBase[i] - kCurbHeight * g_TerrainRecessFactor[i]) : g_TerrainHeightsBase[i];
+
+    PreparedHeightmapData result;
+    result.object_name = g_TerrainObjectName;
+    std::vector<glm::vec3> normals_in(num_vertices), normals_out(num_vertices);
+    result.vertices.resize(num_vertices);
+
+    const float minval = std::numeric_limits<float>::lowest();
+    const float maxval = std::numeric_limits<float>::max();
+    glm::vec3 bbox_min(maxval), bbox_max(minval);
+
+    auto compute_grid_normal = [&](const std::vector<float>& grid, int x, int z) -> glm::vec3 {
+        int xL = std::max(0, x - 1), xR = std::min(width - 1, x + 1);
+        int zU = std::max(0, z - 1), zD = std::min(height - 1, z + 1);
+        float hL = grid[static_cast<size_t>(z)  * static_cast<size_t>(width) + static_cast<size_t>(xL)];
+        float hR = grid[static_cast<size_t>(z)  * static_cast<size_t>(width) + static_cast<size_t>(xR)];
+        float hU = grid[static_cast<size_t>(zU) * static_cast<size_t>(width) + static_cast<size_t>(x)];
+        float hD = grid[static_cast<size_t>(zD) * static_cast<size_t>(width) + static_cast<size_t>(x)];
+        glm::vec4 n(hL - hR, 2.0f * grid_spacing, hU - hD, 0.0f);
+        n = n / norm(n);
+        return glm::vec3(n.x, n.y, n.z);
+    };
+
+    for (int z = 0; z < height; ++z)
+    {
+        float vz = static_cast<float>(z) * grid_spacing - half_h;
+        float v  = (static_cast<float>(z) / static_cast<float>(height - 1)) * uv_tile;
+        for (int x = 0; x < width; ++x)
+        {
+            size_t idx = static_cast<size_t>(z) * static_cast<size_t>(width) + static_cast<size_t>(x);
+            float vx = static_cast<float>(x) * grid_spacing - half_w;
+            float vy = g_TerrainHeights[idx];
+            float u  = (static_cast<float>(x) / static_cast<float>(width - 1)) * uv_tile;
+            normals_in[idx]  = compute_grid_normal(h_road_extrap, x, z);
+            normals_out[idx] = compute_grid_normal(g_TerrainHeightsBase, x, z);
+            result.vertices[idx].position = glm::vec3(vx, vy, vz);
+            result.vertices[idx].normal   = in_asph[idx] ? normals_in[idx] : normals_out[idx];
+            result.vertices[idx].uv       = glm::vec2(u, v);
+            float cut_w = (dist_to_sec[idx] >= 2.5f) ? 1.0f : Smoothstep(1.2f, 2.5f, dist_to_sec[idx]);
+            result.vertices[idx].zone = in_asph[idx] ? cut_w : -cut_w;
+            if (valid_mask[idx] > 0)
+            {
+                bbox_min = glm::min(bbox_min, result.vertices[idx].position);
+                bbox_max = glm::max(bbox_max, result.vertices[idx].position);
+            }
+        }
+    }
+
+    for (auto it = edge_cache.begin(); it != edge_cache.end(); ++it)
+    {
+        EdgeCrossInfo& ec = it->second;
+        if (curbed_edge_keys.find(it->first) == curbed_edge_keys.end())
+            ec.recess = 0.0f;
+        size_t ia = static_cast<size_t>(ec.gz0) * static_cast<size_t>(width) + static_cast<size_t>(ec.gx0);
+        size_t ib = static_cast<size_t>(ec.gz1) * static_cast<size_t>(width) + static_cast<size_t>(ec.gx1);
+        float sa = g_TerrainAsphaltMask[ia], sb = g_TerrainAsphaltMask[ib], den = sb - sa;
+        float t = (std::fabs(den) < 1e-6f) ? 0.5f : (kAsphaltIso - sa) / den;
+        t = std::max(0.02f, std::min(0.98f, t));
+        float fx = static_cast<float>(ec.gx0) + t * static_cast<float>(ec.gx1 - ec.gx0);
+        float fz = static_cast<float>(ec.gz0) + t * static_cast<float>(ec.gz1 - ec.gz0);
+        float u_c = (fx / static_cast<float>(width - 1)) * uv_tile;
+        float v_c = (fz / static_cast<float>(height - 1)) * uv_tile;
+        float cut_c = (dist_to_sec[ia] * (1.0f - t) + dist_to_sec[ib] * t >= 2.5f) ? 1.0f : Smoothstep(1.2f, 2.5f, dist_to_sec[ia] * (1.0f - t) + dist_to_sec[ib] * t);
+        glm::vec3 n_in_c  = normals_in[ia]  * (1.0f - t) + normals_in[ib]  * t;
+        glm::vec3 n_out_c = normals_out[ia] * (1.0f - t) + normals_out[ib] * t;
+        float ni_len = std::sqrt(n_in_c.x*n_in_c.x + n_in_c.y*n_in_c.y + n_in_c.z*n_in_c.z);
+        if (ni_len > 1e-6f) n_in_c /= ni_len;
+        float no_len = std::sqrt(n_out_c.x*n_out_c.x + n_out_c.y*n_out_c.y + n_out_c.z*n_out_c.z);
+        if (no_len > 1e-6f) n_out_c /= no_len;
+        float y_bot = ec.h_curb - kCurbHeight * ec.recess;
+        ec.v_top_idx = static_cast<GLuint>(result.vertices.size());
+        result.vertices.push_back({ glm::vec3(ec.pos_xz.x, ec.h_curb, ec.pos_xz.y), n_out_c, glm::vec2(u_c, v_c), -cut_c });
+        ec.v_bot_idx = static_cast<GLuint>(result.vertices.size());
+        result.vertices.push_back({ glm::vec3(ec.pos_xz.x, y_bot, ec.pos_xz.y), n_in_c, glm::vec2(u_c, v_c), cut_c });
+    }
+
+    result.indices.reserve(num_vertices * 6 + static_cast<size_t>(width + height) * 16);
+    for (int z = 0; z < height - 1; ++z)
+    {
+        for (int x = 0; x < width - 1; ++x)
+        {
+            size_t i00 = static_cast<size_t>(z)     * static_cast<size_t>(width) + static_cast<size_t>(x);
+            size_t i10 = static_cast<size_t>(z)     * static_cast<size_t>(width) + static_cast<size_t>(x + 1);
+            size_t i01 = static_cast<size_t>(z + 1) * static_cast<size_t>(width) + static_cast<size_t>(x);
+            size_t i11 = static_cast<size_t>(z + 1) * static_cast<size_t>(width) + static_cast<size_t>(x + 1);
+            if (valid_mask[i00] == 0 && valid_mask[i10] == 0 && valid_mask[i01] == 0 && valid_mask[i11] == 0)
+                continue;
+            const GLuint ccw_v[4] = { static_cast<GLuint>(i00), static_cast<GLuint>(i01), static_cast<GLuint>(i11), static_cast<GLuint>(i10) };
+            const int cx[4] = { x, x, x + 1, x + 1 };
+            const int cz[4] = { z, z + 1, z + 1, z };
+            bool in_c[4];
+            for (int k = 0; k < 4; ++k) in_c[k] = (in_asph[ccw_v[k]] > 0);
+            int num_in = (in_c[0]?1:0) + (in_c[1]?1:0) + (in_c[2]?1:0) + (in_c[3]?1:0);
+            if (num_in == 0 || num_in == 4)
+            {
+                EmitUpwardTriangle(result.indices, result.vertices, static_cast<GLuint>(i00), static_cast<GLuint>(i01), static_cast<GLuint>(i10));
+                EmitUpwardTriangle(result.indices, result.vertices, static_cast<GLuint>(i10), static_cast<GLuint>(i01), static_cast<GLuint>(i11));
+                continue;
+            }
+            bool has_cross[4] = { false, false, false, false };
+            EdgeCrossInfo ec[4];
+            int num_cross = 0;
+            for (int k = 0; k < 4; ++k)
+            {
+                int kn = (k + 1) & 3;
+                if (in_c[k] != in_c[kn]) { uint64_t dummy; has_cross[k] = true; ec[k] = get_or_create_cross_meta(cx[k], cz[k], cx[kn], cz[kn], dummy); num_cross++; }
+            }
+            if (num_cross == 2)
+            {
+                std::vector<GLuint> poly_in, poly_out;
+                for (int k = 0; k < 4; ++k)
+                {
+                    if (in_c[k]) poly_in.push_back(ccw_v[k]); else poly_out.push_back(ccw_v[k]);
+                    if (has_cross[k]) { poly_in.push_back(ec[k].v_bot_idx); poly_out.push_back(ec[k].v_top_idx); }
+                }
+                for (size_t t = 1; t + 1 < poly_in.size(); ++t) EmitUpwardTriangle(result.indices, result.vertices, poly_in[0], poly_in[t], poly_in[t + 1]);
+                for (size_t t = 1; t + 1 < poly_out.size(); ++t) EmitUpwardTriangle(result.indices, result.vertices, poly_out[0], poly_out[t], poly_out[t + 1]);
+            }
+            else if (num_cross == 4)
+            {
+                float s_center = 0.25f * (g_TerrainAsphaltMask[i00] + g_TerrainAsphaltMask[i10] + g_TerrainAsphaltMask[i01] + g_TerrainAsphaltMask[i11]);
+                bool center_in = (s_center >= kAsphaltIso);
+                float fx_c = static_cast<float>(x) + 0.5f, fz_c = static_cast<float>(z) + 0.5f;
+                float px_c = fx_c * grid_spacing - half_w, pz_c = fz_c * grid_spacing - half_h;
+                float h_c_base = SampleHeightGridBilinear(h_road_extrap, width, height, grid_spacing, px_c, pz_c);
+                float rf_c = SampleHeightGridBilinear(g_TerrainRecessFactor, width, height, grid_spacing, px_c, pz_c);
+                float h_c_y = center_in ? (h_c_base - kCurbHeight * rf_c) : h_c_base;
+                glm::vec3 n_c = 0.25f * (center_in ? (normals_in[i00]+normals_in[i10]+normals_in[i01]+normals_in[i11]) : (normals_out[i00]+normals_out[i10]+normals_out[i01]+normals_out[i11]));
+                float nl = std::sqrt(n_c.x*n_c.x + n_c.y*n_c.y + n_c.z*n_c.z);
+                if (nl > 1e-6f) n_c /= nl;
+                GLuint v_center = static_cast<GLuint>(result.vertices.size());
+                result.vertices.push_back({ glm::vec3(px_c, h_c_y, pz_c), n_c, glm::vec2((fx_c / static_cast<float>(width - 1)) * uv_tile, (fz_c / static_cast<float>(height - 1)) * uv_tile), center_in ? 1.0f : -1.0f });
+                for (int k = 0; k < 4; ++k)
+                {
+                    int prev_e = (k + 3) & 3, curr_e = k;
+                    if (in_c[k] == center_in)
+                    {
+                        GLuint v_prev = center_in ? ec[prev_e].v_bot_idx : ec[prev_e].v_top_idx;
+                        GLuint v_curr = center_in ? ec[curr_e].v_bot_idx : ec[curr_e].v_top_idx;
+                        EmitUpwardTriangle(result.indices, result.vertices, v_center, v_prev, ccw_v[k]);
+                        EmitUpwardTriangle(result.indices, result.vertices, v_center, ccw_v[k], v_curr);
+                    }
+                    else
+                    {
+                        GLuint v_prev_out = center_in ? ec[prev_e].v_top_idx : ec[prev_e].v_bot_idx;
+                        GLuint v_curr_out = center_in ? ec[curr_e].v_top_idx : ec[curr_e].v_bot_idx;
+                        EmitUpwardTriangle(result.indices, result.vertices, v_prev_out, ccw_v[k], v_curr_out);
+                        GLuint v_prev_c = center_in ? ec[prev_e].v_bot_idx : ec[prev_e].v_top_idx;
+                        GLuint v_curr_c = center_in ? ec[curr_e].v_bot_idx : ec[curr_e].v_top_idx;
+                        EmitUpwardTriangle(result.indices, result.vertices, v_center, v_prev_c, v_curr_c);
+                    }
+                }
+            }
+        }
+    }
+
+    result.bbox_min = bbox_min;
+    result.bbox_max = bbox_max;
+    result.curbs    = PrepareRoadCurbsMeshCPU(chains, h_road_extrap, g_TerrainRecessFactor, width, height, grid_spacing);
+    result.valid    = true;
+    UploadHeightmapGPU(result);
 }
 
 void BuildHeightmapAndAddToVirtualScene(

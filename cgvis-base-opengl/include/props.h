@@ -88,6 +88,7 @@ public:
     bool Init(const char* catalog_path, const char* instances_path);
     bool ReloadInstances();
     void ReloadAllEditable();
+    void RefreshTerrainHeights();
     bool SaveInstances();
     void SaveSelectedOrAll(bool save_all = false);
 

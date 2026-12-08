@@ -35,6 +35,7 @@
 #include "bus.h"
 #include "lighting.h"
 #include "props.h"
+#include "terrain_editor.h"
 #include "antialiasing.h"
 #include "splash.h"
 #include "audio.h"
@@ -323,6 +324,7 @@ int main(int argc, char* argv[])
         g_Camera.UpdateFreeCamera(deltaT);
         g_Camera.UpdateOrbitCamera(deltaT, g_Bus);
         g_Props.Update(window, deltaT, g_Camera, g_Bus);
+        g_TerrainEditor.Update(window, deltaT, g_Camera);
         g_Water.Update(deltaT);
         g_Lighting.UpdateTime(deltaT);
 
@@ -463,6 +465,10 @@ int main(int argc, char* argv[])
         // Vidros do ônibus por último: são translúcidos e precisam do resto da cena (incluindo água) já desenhado atrás deles
         g_Bus.DrawGlass(*branquinhomodel);
 
+        // Overlay 3D do editor de terreno (anel do pincel e faixa de rua)
+        if (g_TerrainEditor.IsActive())
+            g_TerrainEditor.DrawOverlay(view, projection);
+
         // Finaliza a passada de cena (aplica FXAA ou faz blit do MSAA para o framebuffer 0)
         g_AntiAliasing.EndScenePass();
 
@@ -478,6 +484,7 @@ int main(int argc, char* argv[])
             g_Props.DrawPropLabels(window, view, projection, active_focus_pos, is_free_cam ? 260.0f : 150.0f);
 
         g_Props.DrawEditorHUD(window);
+        g_TerrainEditor.DrawHUD(window);
 
         // Exibimos a taxa de quadros por segundo no canto superior da tela
         TextRendering_ShowFramesPerSecond(window);
@@ -525,12 +532,15 @@ void MouseButtonCallback(GLFWwindow* window, int button, int action, int mods)
     g_Camera.OnMouseButton(button, action, mods, xpos, ypos);
     if (g_Props.IsEditorActive())
         g_Props.OnMouseButton(window, button, action, mods, xpos, ypos, g_Camera, g_Bus);
+    if (g_TerrainEditor.IsActive())
+        g_TerrainEditor.OnMouseButton(window, button, action, mods, xpos, ypos, g_Camera);
 }
 
 void CursorPosCallback(GLFWwindow* window, double xpos, double ypos)
 {
     // Encaminha a movimentação do cursor para atualizar ângulos theta/phi da câmera Look-At e raycast do editor
     g_Props.OnCursorPos(xpos, ypos);
+    g_TerrainEditor.OnCursorPos(xpos, ypos);
     g_Camera.OnCursorPos(xpos, ypos);
 }
 
@@ -538,6 +548,8 @@ void ScrollCallback(GLFWwindow* window, double xoffset, double yoffset)
 {
     if (g_Props.IsEditorActive() && g_Camera.mode == Camera::Free)
         g_Props.OnScroll(window, yoffset);
+    else if (g_TerrainEditor.IsActive() && g_Camera.mode == Camera::Free)
+        g_TerrainEditor.OnScroll(yoffset);
     else
         g_Camera.OnScroll(xoffset, yoffset);
 }
@@ -593,12 +605,18 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
     g_Lighting.OnKey(key, action);
 
     // Tecla E liga/desliga o motor do ônibus; tecla M liga/desliga o som
-    g_Audio.OnKey(key, action);
+    if (!g_TerrainEditor.IsActive() || key != GLFW_KEY_E)
+        g_Audio.OnKey(key, action);
 
-    // Ctrl+S salva props quando o editor 3D está ativo (sem acionar ré do ônibus/câmera)
+    // Ctrl+S salva props ou terreno quando o respectivo editor 3D está ativo
     if (g_Props.IsEditorActive() && key == GLFW_KEY_S && (mod & GLFW_MOD_CONTROL))
     {
         g_Props.OnKey(window, key, action, mod, g_Camera, g_Bus);
+        return;
+    }
+    if (g_TerrainEditor.IsActive() && key == GLFW_KEY_S && (mod & GLFW_MOD_CONTROL))
+    {
+        g_TerrainEditor.OnKey(window, key, action, mod);
         return;
     }
 
@@ -618,6 +636,8 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
 
     if (g_Props.IsEditorActive())
         g_Props.OnKey(window, key, action, mod, g_Camera, g_Bus);
+    if (g_TerrainEditor.IsActive())
+        g_TerrainEditor.OnKey(window, key, action, mod);
 
     // Tecla F3 recarrega props.txt, lightpoles.txt e trees.txt do disco em tempo real
     if (key == GLFW_KEY_F3 && action == GLFW_PRESS)
@@ -625,7 +645,19 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
 
     // Tecla F4 alterna o Editor 3D de Props no simulador
     if (key == GLFW_KEY_F4 && action == GLFW_PRESS)
+    {
+        if (g_TerrainEditor.IsActive())
+            g_TerrainEditor.CloseEditor();
         g_Props.ToggleEditor();
+    }
+
+    // Tecla F5 alterna o Editor de Terreno e Ruas in-game
+    if (key == GLFW_KEY_F5 && action == GLFW_PRESS)
+    {
+        if (g_Props.IsEditorActive())
+            g_Props.ToggleEditor();
+        g_TerrainEditor.ToggleEditor();
+    }
 
     // Tecla V alterna V-Sync (Sincronização Vertical com o monitor)
     if (key == GLFW_KEY_V && action == GLFW_PRESS)

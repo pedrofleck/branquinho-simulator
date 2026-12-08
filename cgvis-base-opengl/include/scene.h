@@ -272,6 +272,29 @@ bool SaveTreesToFile(const char* filename = "../../../data/terrain/trees.txt");
 bool ReloadTreesFromFile(const char* filename = "../../../data/terrain/trees.txt");
 void DrawRoadCurbs();
 
+// Atualização e reconstrução em tempo real do terreno / splatmaps (Editor de Terreno F5)
+bool GetTerrainDimensions(int& out_w, int& out_h, float& out_grid_spacing, float& out_min_alt, float& out_delta_h);
+void UpdateTerrainSplatmapRegionGPU(
+    int                  splat_index,
+    int                  x0,
+    int                  y0,
+    int                  w,
+    int                  h,
+    const unsigned char* rgba_full,
+    int                  full_w,
+    int                  full_h
+);
+void UpdateTerrainHeightPatchGPU(int x0, int z0, int x1, int z1, const std::vector<float>& heights_orig);
+void RebuildTerrainFromMemory(
+    const std::vector<float>& heights_orig,
+    int                       hm_w,
+    int                       hm_h,
+    const unsigned char*      splat0_rgba,
+    int                       sp_w,
+    int                       sp_h,
+    const unsigned char*      splat1_rgba
+);
+
 // Funções de shaders e GPU
 void LoadShadersFromFiles();
 GLuint LoadShader_Vertex(const char* filename);
