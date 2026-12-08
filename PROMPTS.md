@@ -379,3 +379,10 @@ PROMPT: Novos sons foram adicionados, implemente eles:
 # Pivô das portas no eixo modelado de cada folha
 
 PROMPT: O pivô das portas está no lugar errado. Atualmente está na ponta da AABB de cada folha (eu acho). Na verdade elas devem pivotar em torno do eixo que está modelado nelas. Olhando os objetos das portas no Blender, as coordenadas deles são: Porta1 (1.0658, 4.68303, 2.6355), Porta2 (1.0658, 3.86691, 2.6355), Porta3 (1.00288, 0.239205, 2.63025), Porta4 (1.00288, -0.576911, 2.63025). Não sei se essas coordenadas se mantêm as mesmas depois de exportar o .obj.
+
+
+---
+
+# Build multithreaded mantendo MinGW Makefiles
+
+PROMPT: Mude isso para a build continuar da mesma forma que antes, mas multithreaded, de forma que não quebre para outras pessoas fazendo a build, além disso, tem que funcionar apertando o play no VSCode

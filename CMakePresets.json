@@ -28,12 +28,14 @@
     {
       "name": "build-opengl",
       "displayName": "Build OpenGL",
-      "configurePreset": "opengl-mingw"
+      "configurePreset": "opengl-mingw",
+      "environment": { "MAKEFLAGS": "-j$env{NUMBER_OF_PROCESSORS}" }
     },
     {
       "name": "build-vulkan",
       "displayName": "Build Vulkan",
-      "configurePreset": "vulkan-mingw"
+      "configurePreset": "vulkan-mingw",
+      "environment": { "MAKEFLAGS": "-j$env{NUMBER_OF_PROCESSORS}" }
     }
   ]
 }
