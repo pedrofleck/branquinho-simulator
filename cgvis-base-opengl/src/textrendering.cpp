@@ -22,6 +22,7 @@
 
 #include "utils.h"
 #include "dejavufont.h"
+#include "palatinofont.h"
 
 GLuint CreateGpuProgram(GLuint vertex_shader_id, GLuint fragment_shader_id); // Função definida em main.cpp
 
@@ -129,6 +130,7 @@ GLuint textVAO;
 GLuint textVBO;
 GLuint textprogram_id;
 GLuint texttexture_id;
+GLuint palatino_texture_id = 0;
 GLint  textcolor_uniform = -1;
 
 GLuint badgeVAO = 0;
@@ -170,6 +172,10 @@ void TextRendering_Init()
 
     GLuint textureunit = 31;
     glActiveTexture(GL_TEXTURE0 + textureunit);
+    glGenTextures(1, &palatino_texture_id);
+    glBindTexture(GL_TEXTURE_2D, palatino_texture_id);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, palatinofont.tex_width, palatinofont.tex_height, 0, GL_RED, GL_UNSIGNED_BYTE, palatinofont.tex_data);
+
     glBindTexture(GL_TEXTURE_2D, texttexture_id);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, dejavufont.tex_width, dejavufont.tex_height, 0, GL_RED, GL_UNSIGNED_BYTE, dejavufont.tex_data);
     glBindSampler(textureunit, sampler);
@@ -218,6 +224,38 @@ void TextRendering_Init()
 float textscale = 1.5f;
 float g_HudScale = 1.0f;
 
+static void DrawGlyphQuad(float x0, float y0, float x1, float y1, float s0, float t0, float s1, float t1)
+{
+    struct {float x, y, s, t;} data[6] = {
+        { x0, y0, s0, t0 },
+        { x0, y1, s0, t1 },
+        { x1, y1, s1, t1 },
+        { x0, y0, s0, t0 },
+        { x1, y1, s1, t1 },
+        { x1, y0, s1, t0 }
+    };
+
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+    glDepthFunc(GL_ALWAYS);
+    glBindBuffer(GL_ARRAY_BUFFER, textVBO);
+    glBufferSubData(GL_ARRAY_BUFFER, 0, 24 * sizeof(float), data);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+
+    glUseProgram(textprogram_id);
+    glBindVertexArray(textVAO);
+
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+
+    glBindVertexArray(0);
+    glUseProgram(0);
+    glDepthFunc(GL_LESS);
+
+    glDisable(GL_BLEND);
+}
+
 static void PrintStringRaw(GLFWwindow* window, const std::string &str, float x, float y, float eff_scale)
 {
     int width, height;
@@ -253,37 +291,52 @@ static void PrintStringRaw(GLFWwindow* window, const std::string &str, float x, 
         float s1 = glyph->s1 - 0.5f/dejavufont.tex_width;
         float t1 = glyph->t1 - 0.5f/dejavufont.tex_height;
 
-        struct {float x, y, s, t;} data[6] = {
-            { x0, y0, s0, t0 },
-            { x0, y1, s0, t1 },
-            { x1, y1, s1, t1 },
-            { x0, y0, s0, t0 },
-            { x1, y1, s1, t1 },
-            { x1, y0, s1, t0 }
-        };
-
-        glEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-
-        glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-        glDepthFunc(GL_ALWAYS);
-        glBindBuffer(GL_ARRAY_BUFFER, textVBO);
-        glBufferSubData(GL_ARRAY_BUFFER, 0, 24 * sizeof(float), data);
-        glBindBuffer(GL_ARRAY_BUFFER, 0);
-
-        glUseProgram(textprogram_id);
-        glBindVertexArray(textVAO);
-
-        glDrawArrays(GL_TRIANGLES, 0, 6);
-
-        glBindVertexArray(0);
-        glUseProgram(0);
-        glDepthFunc(GL_LESS);
-
-        glDisable(GL_BLEND);
+        DrawGlyphQuad(x0, y0, x1, y1, s0, t0, s1, t1);
 
         x += (glyph->advance_x * sx);
     }
+}
+
+static void PrintPalatinoRaw(GLFWwindow* window, const std::string &str, float x, float y, float scale)
+{
+    int width, height;
+    glfwGetWindowSize(window, &width, &height);
+    if (width <= 0 || height <= 0)
+        return;
+    float sx = (2.0f * scale) / static_cast<float>(width);
+    float sy = (2.0f * scale) / static_cast<float>(height);
+
+    glActiveTexture(GL_TEXTURE0 + 31);
+    glBindTexture(GL_TEXTURE_2D, palatino_texture_id);
+
+    for (size_t i = 0; i < str.size(); i++)
+    {
+        const palatino_glyph_t *glyph = 0;
+        for (size_t j = 0; j < palatinofont.glyphs_count; ++j)
+        {
+            if (palatinofont.glyphs[j].codepoint == (uint32_t)str[i])
+            {
+                glyph = &palatinofont.glyphs[j];
+                break;
+            }
+        }
+        if (!glyph)
+            continue;
+
+        if (glyph->width > 0 && glyph->height > 0)
+        {
+            float x0 = x + glyph->offset_x * sx;
+            float y0 = y + glyph->offset_y * sy;
+            float x1 = x0 + glyph->width * sx;
+            float y1 = y0 - glyph->height * sy;
+            DrawGlyphQuad(x0, y0, x1, y1, glyph->s0, glyph->t0, glyph->s1, glyph->t1);
+        }
+
+        x += (glyph->advance_x * sx);
+    }
+
+    glActiveTexture(GL_TEXTURE0 + 31);
+    glBindTexture(GL_TEXTURE_2D, texttexture_id);
 }
 
 void TextRendering_PrintString(GLFWwindow* window, const std::string &str, float x, float y, float scale = 1.0f)
@@ -735,6 +788,76 @@ void TextRendering_PrintStringColored(
     }
 
     PrintStringRaw(window, str, x, y, scale * textscale);
+
+    if (textcolor_uniform >= 0)
+    {
+        glUseProgram(textprogram_id);
+        glUniform4f(textcolor_uniform, 0.0f, 0.0f, 0.0f, 1.0f);
+        glUseProgram(0);
+    }
+}
+
+void TextRendering_MeasurePalatino(
+    GLFWwindow*        window,
+    const std::string& str,
+    float              scale,
+    float&             out_width_ndc,
+    float&             out_height_ndc
+)
+{
+    int width = 0, height = 0;
+    glfwGetWindowSize(window, &width, &height);
+    if (width <= 0 || height <= 0)
+    {
+        out_width_ndc  = 0.0f;
+        out_height_ndc = 0.0f;
+        return;
+    }
+
+    const float sx = (2.0f * scale) / static_cast<float>(width);
+    const float sy = (2.0f * scale) / static_cast<float>(height);
+
+    float pen_x = 0.0f;
+    for (size_t i = 0; i < str.size(); ++i)
+    {
+        const palatino_glyph_t* glyph = 0;
+        for (size_t j = 0; j < palatinofont.glyphs_count; ++j)
+        {
+            if (palatinofont.glyphs[j].codepoint == (uint32_t)str[i])
+            {
+                glyph = &palatinofont.glyphs[j];
+                break;
+            }
+        }
+        if (!glyph)
+            continue;
+        pen_x += glyph->advance_x;
+    }
+
+    out_width_ndc  = pen_x * sx;
+    out_height_ndc = palatinofont.height * sy;
+}
+
+void TextRendering_PrintPalatinoColored(
+    GLFWwindow*        window,
+    const std::string& str,
+    float              x,
+    float              y,
+    float              scale,
+    float              r,
+    float              g,
+    float              b,
+    float              a
+)
+{
+    if (textcolor_uniform >= 0)
+    {
+        glUseProgram(textprogram_id);
+        glUniform4f(textcolor_uniform, r, g, b, a);
+        glUseProgram(0);
+    }
+
+    PrintPalatinoRaw(window, str, x, y, scale);
 
     if (textcolor_uniform >= 0)
     {

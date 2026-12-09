@@ -37,6 +37,8 @@ void ApplyDebugMode(bool enabled);
 
 void TextRendering_MeasureString(GLFWwindow* window, const std::string& str, float scale, float& out_width_ndc, float& out_height_ndc);
 void TextRendering_PrintStringColored(GLFWwindow* window, const std::string& str, float x, float y, float scale, float r, float g, float b, float a);
+void TextRendering_MeasurePalatino(GLFWwindow* window, const std::string& str, float scale, float& out_width_ndc, float& out_height_ndc);
+void TextRendering_PrintPalatinoColored(GLFWwindow* window, const std::string& str, float x, float y, float scale, float r, float g, float b, float a);
 
 namespace
 {
@@ -301,6 +303,14 @@ void DrawLeftText(GLFWwindow* window, const std::string& text, float ndcLeftX, f
     TextRendering_MeasureString(window, text, scale, w, h);
     const float drawY = ndcCy - 0.30f * h;
     TextRendering_PrintStringColored(window, text, ndcLeftX, drawY, scale, r, g, b, a);
+}
+
+void DrawLeftPalatinoText(GLFWwindow* window, const std::string& text, float ndcLeftX, float ndcCy, float scale, float r, float g, float b, float a)
+{
+    float w = 0.0f, h = 0.0f;
+    TextRendering_MeasurePalatino(window, text, scale, w, h);
+    const float drawY = ndcCy - 0.30f * h;
+    TextRendering_PrintPalatinoColored(window, text, ndcLeftX, drawY, scale, r, g, b, a);
 }
 
 void DrawRightText(GLFWwindow* window, const std::string& text, float ndcRightX, float ndcCy, float scale, float r, float g, float b, float a)
@@ -833,10 +843,18 @@ void MenuSystem::Render(GLFWwindow* window)
         const float leftNdc = (2.0f * -520.0f * uiScale) / static_cast<float>(fbW);
 
         // Título limpo alinhado à esquerda
-        const float titleY    = (2.0f * 116.0f * uiScale) / static_cast<float>(fbH);
-        const float subtitleY = (2.0f * 72.0f * uiScale) / static_cast<float>(fbH);
-        DrawLeftText(window, isMain ? "BRANQUINHO" : "PAUSADO", leftNdc, titleY, 1.65f * uiScale, 0.97f, 0.97f, 0.98f, alpha);
-        DrawLeftText(window, isMain ? "Simulador  -  Rota do Vale (UFRGS)" : "Branquinho Simulator", leftNdc, subtitleY, 0.84f * uiScale, 0.70f, 0.73f, 0.78f, alpha);
+        if (isMain)
+        {
+            const float titleY = (2.0f * 100.0f * uiScale) / static_cast<float>(fbH);
+            DrawLeftPalatinoText(window, "BRANQUINHO: ROTA DO VALE", leftNdc, titleY, 0.42f * uiScale, 0.97f, 0.97f, 0.98f, alpha);
+        }
+        else
+        {
+            const float titleY    = (2.0f * 116.0f * uiScale) / static_cast<float>(fbH);
+            const float subtitleY = (2.0f * 72.0f * uiScale) / static_cast<float>(fbH);
+            DrawLeftText(window, "PAUSADO", leftNdc, titleY, 1.80f * uiScale, 0.97f, 0.97f, 0.98f, alpha);
+            DrawLeftText(window, "BRANQUINHO: ROTA DO VALE", leftNdc, subtitleY, 1.0f * uiScale, 0.70f, 0.73f, 0.78f, alpha);
+        }
 
         // Linha divisória fina
         float dx0, dy0, dx1, dy1, dpxW, dpxH;
