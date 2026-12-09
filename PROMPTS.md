@@ -537,3 +537,9 @@ PROMPT: Faça o pop-in do LOD ser mais sutil e faça uma versão com qualidade d
 # Slider de volume 
 
 PROMPT: Adicione um slider de volume no menu de configurações do jogo, substituindo a opção que diz "Audio Ligado/Desligado"
+
+---
+
+# Câmera do Motorista (Driver)
+
+PROMPT: Adicione mais uma câmera, na posição do motorista, no interior do ônibus. Faça com que o jogador possa olhar em volta com o mouse. A tecla C alterna entre as câmeras orbit, bumper e driver.

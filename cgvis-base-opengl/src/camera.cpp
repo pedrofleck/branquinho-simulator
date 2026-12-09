@@ -10,6 +10,8 @@
 //     câmera livre, arrastar com o botão esquerdo; scroll altera a distância);
 //   - Na Orbit, após no máximo 3 s sem movimento do mouse, retornar
 //     suavemente para a traseira do ônibus e acompanhar sua rotação;
+//   - Câmera do motorista (Driver): olhos no banco do motorista, presos ao
+//     referencial do ônibus; o mouse (cursor capturado) gira o olhar;
 //   - Calcular a matriz View via Matrix_Camera_View() e a matriz Projection
 //     (perspectiva ou ortográfica) via Matrix_Perspective()/Matrix_Orthographic(),
 //     considerando a razão de aspecto da janela e os planos near/far.
@@ -56,6 +58,14 @@ Camera::Camera(){
     mode = Orbit;
     previous_mode = Orbit;
     bumper_offset_local = glm::vec4(0.0f, 1.6f, -8.5f, 1.0f); // logo à frente do para-choque (z = -8.45)
+    // Banco do motorista (interno_Bancomotora): x em [-1.02, -0.45], z em [-7.32, -6.68]
+    // (já com a origem no eixo traseiro); volante em z ~ -7.46, topo a y ~ 2.06.
+    driver_eye_local        = glm::vec4(-0.73f, 2.32f, -6.88f, 1.0f);
+    driver_yaw              = 0.0f;
+    driver_pitch            = -0.12f;
+    driver_yaw_limit        = 2.6f;   // ~150 graus para cada lado
+    driver_pitch_limit_up   = 1.2f;
+    driver_pitch_limit_down = 1.3f;
     free_position = glm::vec4(0.0f, 5.0f, 8.0f, 1.0f);
     keyW = false;
     keyA = false;
@@ -78,8 +88,31 @@ static float WrapAngle(float a)
 
 void Camera::OnCursorPos(double xpos, double ypos)
 {
-    // Só executa se câmera estiver em Orbit ou Free
+    // Só executa se câmera estiver em Orbit, Driver ou Free
     if (mode == Bumper) return;
+
+    // Driver: cursor oculto/capturado; o movimento do mouse gira a cabeça do motorista
+    if (mode == Driver)
+    {
+        if (cursor_reset_pending)
+        {
+            last_cursor_x = xpos;
+            last_cursor_y = ypos;
+            cursor_reset_pending = false;
+            return;
+        }
+
+        float dx = (float)(xpos - last_cursor_x);
+        float dy = (float)(ypos - last_cursor_y);
+        last_cursor_x = xpos;
+        last_cursor_y = ypos;
+
+        driver_yaw   -= mouse_sensitivity * dx;
+        driver_pitch -= mouse_sensitivity * dy;
+        driver_yaw   = std::max(-driver_yaw_limit, std::min(driver_yaw, driver_yaw_limit));
+        driver_pitch = std::max(-driver_pitch_limit_down, std::min(driver_pitch, driver_pitch_limit_up));
+        return;
+    }
 
     // Orbit: o cursor fica oculto/capturado e qualquer movimento gira a câmera
     if (mode == Orbit)
@@ -240,10 +273,10 @@ void Camera::UpdateOrbitCamera(double deltaT, const Bus& bus)
     phi  += alpha * (orbit_default_phi - phi);
 }
 
-// Captura e oculta o cursor nas câmeras Orbit e Bumper (a câmera Livre usa cursor normal)
+// Captura e oculta o cursor nas câmeras Orbit, Bumper e Driver (a câmera Livre usa cursor normal)
 void Camera::ApplyCursorMode(GLFWwindow* window)
 {
-    const bool want_captured = (mode == Orbit || mode == Bumper);
+    const bool want_captured = (mode == Orbit || mode == Bumper || mode == Driver);
     if (want_captured == cursor_captured) return;
 
     glfwSetInputMode(window, GLFW_CURSOR, want_captured ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
@@ -286,6 +319,20 @@ void Camera::GetCameraBasis(const Bus& bus, glm::vec4& out_pos, glm::vec4& out_v
         out_view_dir = bus_orientation * bus.forward_local;
         out_up       = bus_orientation * bus.up_local;
     }
+    else if (mode == Driver)
+    {
+        // Olhos presos ao ônibus (acompanham yaw, pitch, roll e suspensão).
+        // Direção local = Rotate_Y(driver_yaw) * Rotate_X(driver_pitch) * forward_local;
+        // com forward_local = (0,0,-1), pitch > 0 olha para cima e yaw > 0 para a esquerda.
+        const glm::mat4 bus_orientation = Matrix_Rotate_Y(bus.yaw)
+                                        * Matrix_Rotate_X(bus.pitch)
+                                        * Matrix_Rotate_Z(bus.roll);
+        const glm::mat4 head = Matrix_Rotate_Y(driver_yaw) * Matrix_Rotate_X(driver_pitch);
+
+        out_pos      = bus.GetModelMatrix() * driver_eye_local;
+        out_view_dir = bus_orientation * head * bus.forward_local;
+        out_up       = bus_orientation * bus.up_local;
+    }
     else
     {
         out_up       = glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);
@@ -308,17 +355,30 @@ void Camera::ToggleCameraMode(){
     keyW = keyA = keyS = keyD = false;
     keySpace = keyX = keyShift = false;
 
+    // Ciclo: Orbit -> Bumper -> Driver -> Orbit
     if (mode == Orbit) mode = Bumper;
+    else if (mode == Bumper)
+    {
+        mode = Driver;
+        // Entra olhando para a frente, levemente para baixo (painel e pista)
+        driver_yaw   = 0.0f;
+        driver_pitch = -0.12f;
+        // Na Bumper o mouse é ignorado; descarta o primeiro evento para evitar salto
+        cursor_reset_pending = true;
+    }
     else // nova condicional para a orbital
     {
         mode = Orbit;
         if (phi < 0.02f) phi = 0.02f;
         // Volta acompanhando a traseira do ônibus (sem esperar os 2 s)
         orbit_idle_time = orbit_hold_duration;
-        // O cursor continua capturado vindo da Bumper, mas seus movimentos foram
-        // ignorados lá; descarta o primeiro evento para evitar um salto da câmera
+        // O cursor continua capturado vindo da Driver; descarta o primeiro
+        // evento para evitar um salto da câmera
         cursor_reset_pending = true;
     }
+
+    static const char* kNames[] = { "Orbit", "Bumper", "Driver", "Livre" };
+    printf("Camera: %s\n", kNames[mode]);
 }
 
 // Trecho da câmera livre
@@ -339,7 +399,7 @@ void Camera::ToggleFreeCamera(const glm::vec4& focus_position){
         mode = previous_mode;
         if (mode == Orbit && phi < 0.02f) phi = 0.02f;
         if (mode == Orbit) orbit_idle_time = orbit_hold_duration;
-        printf("Camera: %s\n", (mode == Orbit) ? "Orbit" : "Bumper");
+        printf("Camera: %s\n", (mode == Orbit) ? "Orbit" : (mode == Driver) ? "Driver" : "Bumper");
     }
 }
 

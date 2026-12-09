@@ -24,10 +24,19 @@ public:
     float nearplane;
     float farplane;
     float fov;
-    enum CameraMode { Orbit, Bumper, Free };
+    enum CameraMode { Orbit, Bumper, Driver, Free };
     CameraMode mode;
     CameraMode previous_mode;
     glm::vec4 bumper_offset_local;
+
+    // Câmera do motorista (interior): olhos no banco do motorista, no referencial do ônibus.
+    // O mouse gira o olhar em relação ao ônibus (driver_yaw > 0 = esquerda, driver_pitch > 0 = cima).
+    glm::vec4 driver_eye_local;
+    float driver_yaw;
+    float driver_pitch;
+    float driver_yaw_limit;        // limite (rad) da rotação horizontal da cabeça
+    float driver_pitch_limit_up;   // limite (rad) para olhar para cima
+    float driver_pitch_limit_down; // limite (rad) para olhar para baixo
     glm::vec4 free_position;
 
     // Teclas
@@ -59,6 +68,7 @@ public:
     void OnKey(int key, int action);
     void UpdateFreeCamera(double deltaT);
     void UpdateOrbitCamera(double deltaT, const Bus& bus);
+    bool IsHudFixedCamera() const { return mode == Bumper || mode == Driver; }
     void ApplyCursorMode(GLFWwindow* window);
 
     // Métodos de cálculo de matrizes usando matrices.h

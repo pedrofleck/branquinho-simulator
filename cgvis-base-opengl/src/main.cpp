@@ -626,7 +626,7 @@ int main(int argc, char* argv[])
             g_Passengers.Update(deltaT, g_Lighting.GetTimeOfDayHours(), g_Bus, g_Props);
             g_Bus.UpdateDoors(deltaT); // segue os alvos de porta definidos pelo embarque/desembarque
 
-            // Oculta/captura o cursor nas câmeras Orbit e Bumper e o libera na câmera Livre
+            // Oculta/captura o cursor nas câmeras Orbit, Bumper e Driver e o libera na câmera Livre
             g_Camera.ApplyCursorMode(window);
         }
 
@@ -840,8 +840,8 @@ int main(int argc, char* argv[])
 
         // Ícones redondos semitransparentes de lotação/espera nas paradas e no ônibus
         g_Props.DrawStopPassengerBadges(window, view, projection, active_focus_pos, is_free_cam ? 140.0f : 80.0f);
-        g_Bus.DrawPassengerBadge(window, view, projection, g_Camera.mode == Camera::Bumper);
-        g_Passengers.DrawNavArrowOverlay(window, view, g_Bus, g_Camera.mode == Camera::Bumper);
+        g_Bus.DrawPassengerBadge(window, view, projection, g_Camera.IsHudFixedCamera());
+        g_Passengers.DrawNavArrowOverlay(window, view, g_Bus, g_Camera.IsHudFixedCamera());
         g_Passengers.DrawMissedStopWarning(window, g_Bus);
 
         // Exibe rótulos "#ID" flutuantes acima dos postes e props próximos quando Modo Debug estiver ativo (F9)
@@ -1256,7 +1256,7 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
         printf("V-Sync: %s\n", g_VsyncEnabled ? "ATIVADO" : "DESATIVADO");
     }
 
-    // Tecla C alterna visão orbit/bumper
+    // Tecla C alterna as câmeras orbit -> bumper -> driver (motorista)
     if (key == GLFW_KEY_C && action == GLFW_PRESS){
         g_Camera.ToggleCameraMode();
     }
