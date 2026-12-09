@@ -66,6 +66,9 @@ Camera::Camera(){
     driver_yaw_limit        = 2.6f;   // ~150 graus para cada lado
     driver_pitch_limit_up   = 1.2f;
     driver_pitch_limit_down = 1.3f;
+    driver_fov              = fov;                  // 60 graus, como as outras câmeras
+    driver_fov_min          = 15.0f * 3.141592f / 180.0f;
+    driver_fov_max          = 80.0f * 3.141592f / 180.0f;
     free_position = glm::vec4(0.0f, 5.0f, 8.0f, 1.0f);
     keyW = false;
     keyA = false;
@@ -107,8 +110,10 @@ void Camera::OnCursorPos(double xpos, double ypos)
         last_cursor_x = xpos;
         last_cursor_y = ypos;
 
-        driver_yaw   -= mouse_sensitivity * dx;
-        driver_pitch -= mouse_sensitivity * dy;
+        // Com zoom, a sensibilidade diminui na mesma proporção do campo de visão
+        const float zoom_sensitivity = mouse_sensitivity * (driver_fov / fov);
+        driver_yaw   -= zoom_sensitivity * dx;
+        driver_pitch -= zoom_sensitivity * dy;
         driver_yaw   = std::max(-driver_yaw_limit, std::min(driver_yaw, driver_yaw_limit));
         driver_pitch = std::max(-driver_pitch_limit_down, std::min(driver_pitch, driver_pitch_limit_up));
         return;
@@ -185,6 +190,15 @@ void Camera::OnMouseButton(int button, int action, int mods, double xpos, double
 
 void Camera::OnScroll(double xoffset, double yoffset)
 {
+    // Driver: a câmera fica presa ao banco, então o zoom estreita/alarga o campo de
+    // visão. Passo multiplicativo (~10% por clique) para ficar uniforme em toda a faixa.
+    if (mode == Driver)
+    {
+        driver_fov *= std::exp(-0.1f * (float)yoffset);
+        driver_fov  = std::max(driver_fov_min, std::min(driver_fov, driver_fov_max));
+        return;
+    }
+
     // Só executa se câmera estiver em Orbit
     if (mode != Orbit) return;
 
@@ -407,7 +421,7 @@ glm::mat4 Camera::ComputeProjectionMatrix() const
 {
     if (use_perspective)
     {
-        return Matrix_Perspective(fov, screen_ratio, nearplane, farplane);
+        return Matrix_Perspective(GetActiveFov(), screen_ratio, nearplane, farplane);
     }
     else
     {

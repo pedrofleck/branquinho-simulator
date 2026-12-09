@@ -37,6 +37,13 @@ public:
     float driver_yaw_limit;        // limite (rad) da rotação horizontal da cabeça
     float driver_pitch_limit_up;   // limite (rad) para olhar para cima
     float driver_pitch_limit_down; // limite (rad) para olhar para baixo
+    // Zoom da câmera do motorista (scroll): campo de visão vertical próprio, em rad
+    float driver_fov;
+    float driver_fov_min;
+    float driver_fov_max;
+
+    // Campo de visão vertical efetivo do modo atual (driver_fov na Driver, fov nas demais)
+    float GetActiveFov() const { return (mode == Driver) ? driver_fov : fov; }
     glm::vec4 free_position;
 
     // Teclas

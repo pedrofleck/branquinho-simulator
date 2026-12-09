@@ -555,3 +555,15 @@ PROMPT: Faça o volante girar junto com as rodas da frente quando o jogador pres
 # Ponteiros de Velocidade e RPM no Painel
 
 PROMPT: Faça o ponteiro da velocidade (17.230\VW_VELOC) e do RPM (17.230\VW_RPM) funcionarem. Eles têm um vértice que faz parte de várias faces, e dele sai mais um vértice na direção do painel. Essa aresta é o pivô do ponteiro, o ponto onde ele deve rotacionar.
+
+---
+
+# Zoom na Câmera do Motorista
+
+PROMPT: Faça com que seja possível dar zoom na câmera do motorista, do mesmo modo que é possível na câmera orbit.
+
+---
+
+# Zoom da câmera do motorista
+
+PROMPT: Faça com que seja possível dar zoom na câmera do motorista, alterando o FOV da câmera e usando o mesmo comando de scroll da câmera Oribt
