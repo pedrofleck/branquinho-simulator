@@ -137,7 +137,7 @@ namespace
         { "reverse.wav",        true,  0.40f, 0.005f, 0.03f },
         { "freiodemao_on.wav",  false, 0.75f, 0.005f, 0.05f },
         { "freiodemao_off.wav", false, 0.50f, 0.005f, 0.05f },
-        { "balao.wav",          false, 0.85f, 0.005f, 0.05f },
+        { "balao.wav",          false, 0.95f, 0.005f, 0.05f },
     };
 
     const float kBrakingFullSpeed     = 2.5f;   // m/s: abaixo disto o som de frenagem diminui até sumir ao parar
