@@ -261,8 +261,8 @@ bool SplashScreen::Init()
         m_TitleText.id, m_TitleText.width, m_TitleText.height);
 
     bool okLoadingBg = LoadPremultipliedRGBA(
-        "../../../data/splash/splash_loading.png",
-        "data/splash/splash_loading.png",
+        "../../../data/splash/Vale.png",
+        "data/splash/Vale.png",
         m_LoadingBg.id, m_LoadingBg.width, m_LoadingBg.height);
 
     if (!okInf || !okUfrgs || !okTitle || !okLoadingBg)

@@ -429,8 +429,8 @@ void MenuSystem::Init(int fbW, int fbH)
     glBindVertexArray(0);
 
     m_BgTexture = LoadMenuBackgroundTexture(
-        "../../../data/splash/splash_loading.png",
-        "data/splash/splash_loading.png"
+        "../../../data/splash/Vale.png",
+        "data/splash/Vale.png"
     );
 
     CreateBlurFramebuffers(m_FbW, m_FbH);
