@@ -146,8 +146,8 @@ namespace
     const float kBrakeReleaseMinLen   = 0.30f;  // fração de freiosolta tocada num toque rápido
     const float kBrakeReleaseFadeFrac = 0.40f;  // fração final do trecho tocado que recebe fade-out
     const float kAirDryerMinInterval  = 60.0f;  // s entre descargas do secador de ar (balao)...
-    const float kAirDryerMaxInterval  = 240.0f; // ...sorteado neste intervalo
-    const float kAirDryerStoppedDelay = 1.5f;   // s parado antes da descarga
+    const float kAirDryerMaxInterval  = 200.0f; // ...sorteado neste intervalo
+    const float kAirDryerStoppedDelay = 4.0f;   // s parado antes da descarga
 
     typedef BusAudioClip Clip;
 
