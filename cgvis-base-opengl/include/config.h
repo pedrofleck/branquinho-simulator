@@ -31,6 +31,7 @@ struct GameConfig
     int   view_distance     = 1;     // 0=Baixa, 1=Media, 2=Todas
     bool  terrain_pbr       = true;  // true=Detalhado (PBR), false=Simples
     bool  audio_muted       = false;
+    float audio_volume      = 1.0f;  // 0.0 .. 1.0 (slider "Volume" do menu)
     bool  debug_mode        = true;
 };
 

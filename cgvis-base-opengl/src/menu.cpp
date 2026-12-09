@@ -76,11 +76,27 @@ enum SettingsRow
     SET_SHADOWS,
     SET_TREES,
     SET_TERRAIN_PBR,
-    SET_AUDIO,
+    SET_VOLUME,
     SET_DEBUG,
     SET_BACK,
     SET_COUNT
 };
+
+// Layout das linhas de configuração (coordenadas lógicas 1280x720, origem no centro)
+const float kSettingsRowW      = 620.0f;
+const float kSettingsRowH      = 30.0f;
+const float kSettingsRowGap    = 3.5f;
+const float kSettingsRowStartY = 192.0f;
+
+// Slider de volume: trilho dentro da linha, porcentagem alinhada à direita
+const float kVolumeTrackX0 = 52.0f;
+const float kVolumeTrackX1 = 226.0f;
+const float kVolumeStep    = 0.05f;
+
+inline float SettingsRowCy(int i)
+{
+    return kSettingsRowStartY - i * (kSettingsRowH + kSettingsRowGap);
+}
 
 const GLchar* const kQuadVertexShader =
     "#version 330 core\n"
@@ -335,6 +351,9 @@ MenuSystem::MenuSystem()
     , m_ResDropdownHover(0)
     , m_ResDropdownScroll(0)
     , m_DropdownVisibleCount(0)
+    , m_VolumeTrackX0(0.0f)
+    , m_VolumeTrackX1(0.0f)
+    , m_VolumeDragging(false)
 {
     m_BlurFbo[0] = m_BlurFbo[1] = 0;
     m_BlurTex[0] = m_BlurTex[1] = 0;
@@ -554,6 +573,11 @@ void MenuSystem::OpenPauseMenu()
 
 void MenuSystem::CloseMenu()
 {
+    if (m_VolumeDragging)
+    {
+        m_VolumeDragging = false;
+        Config_Save(g_Config);
+    }
     m_Screen          = MenuScreen::None;
     m_ResDropdownOpen = false;
 }
@@ -661,19 +685,19 @@ void MenuSystem::ComputeLayout(int fbW, int fbH)
     else if (m_Screen == MenuScreen::Settings)
     {
         m_ItemCount = SET_COUNT;
-        const float rowW    = 620.0f;
-        const float rowH    = 30.0f;
-        const float gap     = 3.5f;
-        const float startCy = 192.0f;
 
         for (int i = 0; i < SET_BACK; ++i)
         {
-            const float cy = startCy - i * (rowH + gap);
+            const float cy = SettingsRowCy(i);
             float x0, y0, x1, y1, pxW, pxH;
-            LogicalToNdcRect(0.0f, cy, rowW, rowH, fbW, fbH, uiScale, x0, y0, x1, y1, pxW, pxH);
+            LogicalToNdcRect(0.0f, cy, kSettingsRowW, kSettingsRowH, fbW, fbH, uiScale, x0, y0, x1, y1, pxW, pxH);
             const float valMid = x0 + 0.72f * (x1 - x0);
             m_HitRects[i] = ItemHitRect{ x0, y0, x1, y1, valMid, x1, true };
         }
+
+        // Trilho do slider de volume (em NDC, para o mouse)
+        m_VolumeTrackX0 = (2.0f * kVolumeTrackX0 * uiScale) / static_cast<float>(fbW);
+        m_VolumeTrackX1 = (2.0f * kVolumeTrackX1 * uiScale) / static_cast<float>(fbW);
 
         // Botão Voltar na base
         float bx0, by0, bx1, by1, bpxW, bpxH;
@@ -941,7 +965,7 @@ void MenuSystem::Render(GLFWwindow* window)
             "Sombras",
             "Distancia de Visao",
             "Detalhes do Terreno",
-            "Audio",
+            "Volume",
             "Modo Debug"
         };
 
@@ -956,7 +980,7 @@ void MenuSystem::Render(GLFWwindow* window)
             kShadowLabels[m_ShadowQuality],
             treeLabel,
             g_TerrainPbrEnabled ? "Detalhado" : "Simples",
-            g_Audio.IsMuted() ? "Mudo" : "Ligado",
+            "", // Volume: desenhado como slider
             g_DebugMode ? "Ativado" : "Desativado"
         };
 
@@ -988,6 +1012,81 @@ void MenuSystem::Render(GLFWwindow* window)
 
             const float lblB = 0.76f + 0.24f * h;
             DrawLeftText(window, rowNames[i], r.x0 + padX, cy, 0.84f * uiScale, lblB, lblB, lblB, alpha);
+
+            if (i == SET_VOLUME)
+            {
+                const float vol    = g_Audio.GetVolume();
+                const bool  muted  = g_Audio.IsMuted();
+                const float rowCy  = SettingsRowCy(i);
+
+                // Encurta o trilho se o texto "100%" (que escala com a HUD) não couber à direita
+                float maxTxtW = 0.0f, maxTxtH = 0.0f;
+                TextRendering_MeasureString(window, "100%", 0.84f * uiScale, maxTxtW, maxTxtH);
+                const float gapNdc = (2.0f * 14.0f * uiScale) / static_cast<float>(fbW);
+                const float minW   = (2.0f * 60.0f * uiScale) / static_cast<float>(fbW);
+                m_VolumeTrackX1 = std::max(m_VolumeTrackX0 + minW,
+                                           std::min(m_VolumeTrackX1, r.x1 - padX - maxTxtW - gapNdc));
+                const float ndcToLogical = static_cast<float>(fbW) / (2.0f * uiScale);
+                const float trackX1      = m_VolumeTrackX1 * ndcToLogical;
+                const float trackW       = trackX1 - kVolumeTrackX0;
+                const float fillW  = trackW * vol;
+                const float active = muted ? 0.40f : (0.82f + 0.18f * h);
+
+                // Trilho completo
+                float tx0, ty0, tx1, ty1, tpxW, tpxH;
+                LogicalToNdcRect(0.5f * (kVolumeTrackX0 + trackX1), rowCy, trackW, 4.0f,
+                                 fbW, fbH, uiScale, tx0, ty0, tx1, ty1, tpxW, tpxH);
+                DrawRoundedRect(
+                    m_PanelProgram, m_VAO, m_VBO,
+                    m_PanelRectSizeLoc, m_PanelRadiusLoc, m_PanelFillLoc, m_PanelBorderLoc, m_PanelBorderWidthLoc, m_PanelAlphaLoc,
+                    tx0, ty0, tx1, ty1, tpxW, tpxH,
+                    2.0f * uiScale, 0.0f,
+                    1.0f, 1.0f, 1.0f, 0.16f + 0.06f * h,
+                    0.0f, 0.0f, 0.0f, 0.0f,
+                    alpha
+                );
+
+                // Parte preenchida
+                if (fillW > 0.5f)
+                {
+                    float fx0, fy0, fx1, fy1, fpxW, fpxH;
+                    LogicalToNdcRect(kVolumeTrackX0 + 0.5f * fillW, rowCy, fillW, 4.0f,
+                                     fbW, fbH, uiScale, fx0, fy0, fx1, fy1, fpxW, fpxH);
+                    DrawRoundedRect(
+                        m_PanelProgram, m_VAO, m_VBO,
+                        m_PanelRectSizeLoc, m_PanelRadiusLoc, m_PanelFillLoc, m_PanelBorderLoc, m_PanelBorderWidthLoc, m_PanelAlphaLoc,
+                        fx0, fy0, fx1, fy1, fpxW, fpxH,
+                        2.0f * uiScale, 0.0f,
+                        active, active, active, 0.90f,
+                        0.0f, 0.0f, 0.0f, 0.0f,
+                        alpha
+                    );
+                }
+
+                // Pegador (círculo)
+                const float knobD = 12.0f + 2.0f * h + (m_VolumeDragging ? 2.0f : 0.0f);
+                float kx0, ky0, kx1, ky1, kpxW, kpxH;
+                LogicalToNdcRect(kVolumeTrackX0 + fillW, rowCy, knobD, knobD,
+                                 fbW, fbH, uiScale, kx0, ky0, kx1, ky1, kpxW, kpxH);
+                DrawRoundedRect(
+                    m_PanelProgram, m_VAO, m_VBO,
+                    m_PanelRectSizeLoc, m_PanelRadiusLoc, m_PanelFillLoc, m_PanelBorderLoc, m_PanelBorderWidthLoc, m_PanelAlphaLoc,
+                    kx0, ky0, kx1, ky1, kpxW, kpxH,
+                    0.5f * knobD * uiScale, 1.0f * uiScale,
+                    active, active, active, 1.0f,
+                    0.0f, 0.0f, 0.0f, 0.35f,
+                    alpha
+                );
+
+                char volBuf[16];
+                if (muted)
+                    snprintf(volBuf, sizeof(volBuf), "Mudo");
+                else
+                    snprintf(volBuf, sizeof(volBuf), "%d%%", static_cast<int>(std::lround(vol * 100.0f)));
+                const float valB = 0.80f + 0.20f * h;
+                DrawRightText(window, volBuf, r.x1 - padX, cy, 0.84f * uiScale, valB, valB, valB, alpha);
+                continue;
+            }
 
             const std::string valStr = (i == SET_RESOLUTION)
                 ? (rowValues[i] + (m_ResDropdownOpen ? "  ^" : "  v"))
@@ -1208,11 +1307,14 @@ void MenuSystem::ActivateItem(GLFWwindow* window, int index, int dir)
                 changed = true;
                 break;
 
-            case SET_AUDIO:
-                g_Audio.SetMuted(!g_Audio.IsMuted());
-                g_Config.audio_muted = g_Audio.IsMuted();
+            case SET_VOLUME:
+            {
+                // Passos de 5%, sempre arredondados para um múltiplo do passo
+                const float steps = std::round(g_Audio.GetVolume() / kVolumeStep) + static_cast<float>(dir);
+                ApplyVolume(steps * kVolumeStep, false);
                 changed = true;
                 break;
+            }
 
             case SET_DEBUG:
                 ApplyDebugMode(!g_DebugMode);
@@ -1233,9 +1335,46 @@ void MenuSystem::ActivateItem(GLFWwindow* window, int index, int dir)
     }
 }
 
+void MenuSystem::ApplyVolume(float v, bool save)
+{
+    g_Audio.SetVolume(v);
+    g_Config.audio_volume = g_Audio.GetVolume();
+
+    // Mexer no volume tira o som do mudo (tecla M)
+    if (g_Audio.IsMuted())
+    {
+        g_Audio.SetMuted(false);
+        g_Config.audio_muted = false;
+    }
+
+    if (save)
+        Config_Save(g_Config);
+}
+
+void MenuSystem::SetVolumeFromNdcX(float ndcX)
+{
+    const float span = m_VolumeTrackX1 - m_VolumeTrackX0;
+    if (span <= 0.0f)
+        return;
+    const float t = std::max(0.0f, std::min(1.0f, (ndcX - m_VolumeTrackX0) / span));
+    // Arredonda para 1% para a porcentagem exibida bater com o valor salvo
+    ApplyVolume(std::round(t * 100.0f) / 100.0f, false);
+}
+
 void MenuSystem::OnKey(GLFWwindow* window, int key, int action)
 {
-    if (!IsOpen() || action != GLFW_PRESS)
+    if (!IsOpen())
+        return;
+
+    // Segurar esquerda/direita no slider de volume repete o passo
+    if (action == GLFW_REPEAT && m_Screen == MenuScreen::Settings && !m_ResDropdownOpen &&
+        m_SelectedIndex == SET_VOLUME &&
+        (key == GLFW_KEY_LEFT || key == GLFW_KEY_A || key == GLFW_KEY_RIGHT || key == GLFW_KEY_D))
+    {
+        action = GLFW_PRESS;
+    }
+
+    if (action != GLFW_PRESS)
         return;
 
     if (m_Screen == MenuScreen::Settings && m_ResDropdownOpen)
@@ -1319,7 +1458,9 @@ void MenuSystem::OnKey(GLFWwindow* window, int key, int action)
     }
     else if (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER || key == GLFW_KEY_SPACE)
     {
-        ActivateItem(window, m_SelectedIndex, 1);
+        // O slider de volume só responde a esquerda/direita, mouse e roda
+        if (!(m_Screen == MenuScreen::Settings && m_SelectedIndex == SET_VOLUME))
+            ActivateItem(window, m_SelectedIndex, 1);
     }
 }
 
@@ -1335,6 +1476,17 @@ void MenuSystem::OnCursorPos(GLFWwindow* window, double xpos, double ypos)
 
     const float ndcX = 2.0f * static_cast<float>(xpos / winW) - 1.0f;
     const float ndcY = 1.0f - 2.0f * static_cast<float>(ypos / winH);
+
+    if (m_VolumeDragging)
+    {
+        if (m_Screen == MenuScreen::Settings)
+        {
+            SetVolumeFromNdcX(ndcX);
+            return;
+        }
+        m_VolumeDragging = false; // saiu da tela (ESC) durante o arraste
+        Config_Save(g_Config);
+    }
 
     if (m_Screen == MenuScreen::Settings && m_ResDropdownOpen)
     {
@@ -1367,6 +1519,14 @@ void MenuSystem::OnCursorPos(GLFWwindow* window, double xpos, double ypos)
 
 void MenuSystem::OnMouseButton(GLFWwindow* window, int button, int action, double xpos, double ypos)
 {
+    if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_RELEASE && m_VolumeDragging)
+    {
+        // Fim do arraste do slider: salva uma única vez
+        m_VolumeDragging = false;
+        Config_Save(g_Config);
+        return;
+    }
+
     if (!IsOpen() || button != GLFW_MOUSE_BUTTON_LEFT || action != GLFW_PRESS)
         return;
 
@@ -1411,6 +1571,19 @@ void MenuSystem::OnMouseButton(GLFWwindow* window, int button, int action, doubl
         if (ndcX >= r.x0 && ndcX <= r.x1 && ndcY >= r.y0 && ndcY <= r.y1)
         {
             m_SelectedIndex = i;
+
+            if (m_Screen == MenuScreen::Settings && i == SET_VOLUME)
+            {
+                // Clique no trilho (com folga para o pegador) posiciona e começa a arrastar
+                const float grab = 0.06f * (m_VolumeTrackX1 - m_VolumeTrackX0);
+                if (ndcX >= m_VolumeTrackX0 - grab && ndcX <= m_VolumeTrackX1 + grab)
+                {
+                    m_VolumeDragging = true;
+                    SetVolumeFromNdcX(ndcX);
+                }
+                break;
+            }
+
             int dir = 1;
             if (m_Screen == MenuScreen::Settings && i != SET_BACK && i != SET_RESOLUTION)
             {
@@ -1427,7 +1600,18 @@ void MenuSystem::OnMouseButton(GLFWwindow* window, int button, int action, doubl
 
 void MenuSystem::OnScroll(double yoffset)
 {
-    if (!IsOpen() || m_Screen != MenuScreen::Settings || !m_ResDropdownOpen)
+    if (!IsOpen() || m_Screen != MenuScreen::Settings)
+        return;
+
+    // Roda do mouse sobre a linha de volume ajusta em passos de 5%
+    if (!m_ResDropdownOpen && m_SelectedIndex == SET_VOLUME && yoffset != 0.0)
+    {
+        const float steps = std::round(g_Audio.GetVolume() / kVolumeStep) + (yoffset > 0.0 ? 1.0f : -1.0f);
+        ApplyVolume(steps * kVolumeStep, true);
+        return;
+    }
+
+    if (!m_ResDropdownOpen)
         return;
 
     const int total = static_cast<int>(g_AvailableResolutions.size());

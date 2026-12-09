@@ -693,7 +693,7 @@ static void DataCallback(ma_device* device, void* output, const void* input, ma_
 // BusAudio (thread principal)
 // ============================================================================
 BusAudio::BusAudio()
-    : impl(nullptr), device_ok(false), muted(false), paused(false), state(Off), state_time(0.0f),
+    : impl(nullptr), device_ok(false), muted(false), paused(false), volume(1.0f), state(Off), state_time(0.0f),
       rpm(kIdleRpm), load(0.0f), loop_level(0.0f), master_gain(0.0f),
       auto_gear(1), shift_timer(0.0f)
 {
@@ -839,6 +839,11 @@ void BusAudio::SetMuted(bool m)
     printf("Som (M): %s\n", muted ? "MUDO" : "LIGADO");
 }
 
+void BusAudio::SetVolume(float v)
+{
+    volume = std::max(0.0f, std::min(1.0f, v));
+}
+
 void BusAudio::SetPaused(bool p)
 {
     if (paused == p)
@@ -968,7 +973,9 @@ void BusAudio::Update(double deltaT, const Bus& bus, const glm::mat4& view)
     const float pan_l  = std::min(1.0f, std::cos(angle) * 1.41421356f);
     const float pan_r  = std::min(1.0f, std::sin(angle) * 1.41421356f);
 
-    master_gain = Approach(master_gain, (muted || paused) ? 0.0f : kMasterVolume * dist_gain, 0.08f, dt);
+    // Slider de volume com curva quadrática (percepção de intensidade aproximadamente linear)
+    const float user_gain = volume * volume;
+    master_gain = Approach(master_gain, (muted || paused) ? 0.0f : kMasterVolume * dist_gain * user_gain, 0.08f, dt);
 
     // --- Publica para a thread de áudio ---
     if (impl)

@@ -58,6 +58,8 @@ public:
     int   GetGear() const { return auto_gear; }
     bool  IsMuted() const { return muted; }
     void  SetMuted(bool m);
+    float GetVolume() const { return volume; }   // volume geral do jogo (0..1, slider do menu)
+    void  SetVolume(float v);
     bool  IsPaused() const { return paused; }
     void  SetPaused(bool p);
     bool  HasDevice() const { return device_ok; }
@@ -71,6 +73,7 @@ private:
     bool        device_ok;
     bool        muted;
     bool        paused;
+    float       volume;         // volume escolhido pelo usuário (0..1)
     EngineState state;
     float       state_time;     // tempo (s) no estado atual
     float       rpm;            // rotação atual do motor

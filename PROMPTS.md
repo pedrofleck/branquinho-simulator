@@ -531,3 +531,9 @@ PROMPT: Procure melhorias que possam aumentar o desempenho de GPU, ultimamente f
 # Crossfade Bayer no LOD das Árvores, Qualidade da Água e Instancing de Props
 
 PROMPT: Faça o pop-in do LOD ser mais sutil e faça uma versão com qualidade da água alta (atual) ou média (reduzindo o reflexo para 33% e atualizando a 30 FPS) e baixo (CaptureSceneRefraction desligado). Se conseguir fazer instancing dos props repetidos sem afetar qualidade gráfica, faça também sem ter uma configuração para isso
+
+---
+
+# Slider de volume 
+
+PROMPT: Adicione um slider de volume no menu de configurações do jogo, substituindo a opção que diz "Audio Ligado/Desligado"

@@ -218,6 +218,12 @@ bool Config_Load(GameConfig& cfg, int desktopW, int desktopH)
         {
             cfg.audio_muted = ParseBool(val, cfg.audio_muted);
         }
+        else if (key == "audio_volume")
+        {
+            float v = static_cast<float>(std::atof(val.c_str()));
+            if (v >= 0.0f && v <= 1.0f)
+                cfg.audio_volume = v;
+        }
         else if (key == "debug_mode")
         {
             cfg.debug_mode = ParseBool(val, cfg.debug_mode);
@@ -263,6 +269,7 @@ bool Config_Save(const GameConfig& cfg)
     std::fprintf(f, "view_distance=%d\n", cfg.view_distance);
     std::fprintf(f, "terrain_pbr=%d\n", cfg.terrain_pbr ? 1 : 0);
     std::fprintf(f, "audio_muted=%d\n", cfg.audio_muted ? 1 : 0);
+    std::fprintf(f, "audio_volume=%.2f\n", cfg.audio_volume);
     std::fprintf(f, "debug_mode=%d\n", cfg.debug_mode ? 1 : 0);
 
     std::fclose(f);

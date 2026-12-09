@@ -340,6 +340,7 @@ int main(int argc, char* argv[])
     TextRendering_Init();
     g_Audio.Init("../../../data/branquinho_v2/sound/");
     g_Audio.SetMuted(g_Config.audio_muted);
+    g_Audio.SetVolume(g_Config.audio_volume);
     g_Audio.SetPaused(true);
     splash.PresentLoading(window, 0.92f, 1.0f);
 

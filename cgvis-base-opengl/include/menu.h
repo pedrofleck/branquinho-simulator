@@ -16,7 +16,7 @@
 //       * Reflexos: Desativados / Medio (padrao) / Alto (agua planar + retrovisores)
 //       * Sombras: Desligado (padrao) / Baixo / Alto (placeholder)
 //       * Distancia de Visao (arvores, postes e predios): Baixa / Media / Todas (funcional)
-//       * Audio: Ligado / Mudo (funcional)
+//       * Volume: slider 0..100% (setas / clique / arrastar / roda do mouse); M continua mutando
 //       * Modo Debug: Ativado (padrao) / Desativado (funcional - controla teclas F e HUD debug)
 // ============================================================================
 
@@ -84,6 +84,8 @@ private:
     void DestroyBlurFramebuffers();
     void ComputeLayout(int fbW, int fbH);
     void ActivateItem(GLFWwindow* window, int index, int dir);
+    void SetVolumeFromNdcX(float ndcX);
+    void ApplyVolume(float v, bool save);
 
     MenuScreen m_Screen;
     MenuScreen m_ReturnScreen;
@@ -143,6 +145,11 @@ private:
     ItemHitRect m_DropdownBoxRect;
     ItemHitRect m_DropdownItemRects[10];
     int         m_DropdownVisibleCount;
+
+    // Slider de volume (faixa do trilho em NDC, calculada em ComputeLayout)
+    float       m_VolumeTrackX0;
+    float       m_VolumeTrackX1;
+    bool        m_VolumeDragging;
 };
 
 extern MenuSystem g_Menu;
