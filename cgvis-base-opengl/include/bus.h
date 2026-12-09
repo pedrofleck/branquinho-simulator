@@ -191,6 +191,11 @@ public:
     bool IsFrontDoorFullyOpen() const { return front_door_target && front_door_open >= 1.0f; }
     bool IsRearDoorFullyOpen() const { return rear_door_target && rear_door_open >= 1.0f; }
 
+    // Centro do topo de uma folha de porta (0-1 = dianteira, 2-3 = traseira), no referencial
+    // do modelo e já com a abertura atual (usado como posição do som das portas).
+    // Retorna false se a folha não existir no modelo carregado.
+    bool GetDoorLeafTopLocal(int leaf, glm::vec4& out_local) const;
+
     // Ponteiros do painel (17.230\VW_VELOC e 17.230\VW_RPM): ângulo atual (rad, sentido
     // horário visto pelo motorista, a partir da posição de repouso do modelo), suavizado.
     float speedometer_angle;

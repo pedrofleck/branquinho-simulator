@@ -905,6 +905,31 @@ static bool DoorLeafMatrix(const std::string& shape_name, const SceneObject& lea
     return true;
 }
 
+bool Bus::GetDoorLeafTopLocal(int leaf, glm::vec4& out_local) const
+{
+    const int num_leaves = (int)(sizeof(kDoorLeafPivots) / sizeof(kDoorLeafPivots[0]));
+    if (leaf < 0 || leaf >= num_leaves)
+        return false;
+
+    const std::string name = kDoorLeafPivots[leaf].shape_name;
+    auto it = g_VirtualScene.find(name);
+    if (it == g_VirtualScene.end())
+        return false;
+    const SceneObject& obj = it->second;
+
+    glm::mat4 door_local;
+    if (!DoorLeafMatrix(name, obj, front_door_open, rear_door_open,
+                        front_door_max_angle, rear_door_max_angle, door_local))
+        return false;
+
+    // Topo da folha, no meio da sua largura e espessura (posição fechada), girado com a folha
+    out_local = door_local * glm::vec4(0.5f * (obj.bbox_min.x + obj.bbox_max.x),
+                                       obj.bbox_max.y,
+                                       0.5f * (obj.bbox_min.z + obj.bbox_max.z),
+                                       1.0f);
+    return true;
+}
+
 bool Bus::IsBlinkerFlashOn() const
 {
     return std::fmod(blinker_timer, 0.75) < 0.375;

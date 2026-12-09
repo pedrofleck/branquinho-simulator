@@ -567,3 +567,13 @@ PROMPT: Faça com que seja possível dar zoom na câmera do motorista, do mesmo 
 # Zoom da câmera do motorista
 
 PROMPT: Faça com que seja possível dar zoom na câmera do motorista, alterando o FOV da câmera e usando o mesmo comando de scroll da câmera Oribt
+
+---
+
+# Posicionamento dos Efeitos Sonoros no Ônibus
+
+PROMPT: Façam com que os efeitos sonoros saiam do lugar certo no ônibus:
+- o som do motor fica mais na parte da frente do ônibus, ao lado do motorista.
+- o som das portas sai do topo de cada folha das portas
+- o som dos freios e do balão podem sair um pouco mais à frente do meio do ônibus
+- o apito de ré sai da traseira do ônibus

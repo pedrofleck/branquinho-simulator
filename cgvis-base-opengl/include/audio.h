@@ -79,7 +79,7 @@ private:
     float       rpm;            // rotação atual do motor
     float       load;           // 0 = sem carga, 1 = acelerando (suavizado)
     float       loop_level;     // envelope do loop do motor (0..1)
-    float       master_gain;    // volume final (inclui distância e mudo), suavizado
+    float       master_gain;    // volume geral (slider e mudo), suavizado; distância e panorâmica são por emissor
     int         auto_gear;      // marcha do câmbio automático virtual (1..N)
     float       shift_timer;    // tempo desde a última troca de marcha (s)
 };

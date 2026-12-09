@@ -24,6 +24,11 @@
 //   reverse                    : loop (bipe) com a marcha à ré engatada
 //   freiodemao_on / _off       : ao puxar / soltar o freio de mão
 //   balao                      : descarga do secador de ar, de 1 a 4 min, com o ônibus parado
+//
+// Espacialização: cada som sai de um emissor preso ao ônibus (ver Emitter). Para cada
+// emissor, a thread principal calcula volume (distância) e panorâmica (lado em relação
+// à câmera) a partir da sua posição no mundo; a thread de áudio mistura cada fonte
+// com os ganhos do seu emissor.
 // ============================================================================
 
 #include "audio.h"
@@ -101,14 +106,43 @@ namespace
     // Mixagem e espacialização
     // ------------------------------------------------------------------------
     const float kMasterVolume  = 0.5f;
-    const float kRefDistance   = 12.0f;   // m: até aqui, volume cheio (= distância padrão da câmera Orbit)
+    // Volume pela distância d ao emissor:
+    //   d <= kRefDistance: (kRefDistance + kNearSoftness) / (d + kNearSoftness)
+    //       (cresce suavemente ao se aproximar: ~1.35x colado na fonte, para que dentro
+    //        do ônibus se perceba de onde vem cada som sem estourar o volume)
+    //   d >  kRefDistance: kRefDistance / d  (queda 1/d)
+    const float kRefDistance   = 12.0f;   // m: volume 1 (= distância padrão da câmera Orbit)
+    const float kNearSoftness  = 30.0f;   // m: suavidade do ganho perto da fonte
     const float kMaxDistance   = 800.0f;  // m: além disso, silêncio
     const float kMaxPan        = 0.7f;
+    const float kPanNearDist   = 0.3f;    // m: abaixo disto o emissor soa centralizado...
+    const float kPanFullDist   = 1.8f;    // m: ...e a partir disto, com panorâmica total
+    const float kEmitterSmooth = 0.08f;   // s: suavização dos ganhos (ex.: ao trocar de câmera)
     const float kOneShotLevel  = 1.0f;    // nível de partida/desligamento após a normalização (1 = igual aos loops)
     const float kOneShotWindow = 1.0f;    // s: janela usada para medir o volume dos one-shots
     const float kOneShotHighPass = 45.0f; // Hz: remove o ronco subgrave (inaudível) dos one-shots
     const float kOneShotMaxPeak  = 0.95f; // pico máximo dos one-shots na saída (folga contra clipping)
     const int   kMixBlock      = 256;     // quadros por bloco de mixagem (rampas de ganho)
+
+    // ------------------------------------------------------------------------
+    // Emissores: de onde sai cada som, no referencial do ônibus
+    // (origem no eixo traseiro ao nível do chão, Y para cima, frente em -Z,
+    //  +X = lado direito/portas; carroceria de z = -8.45 a z = +3.67, meio em z ~ -2.4)
+    // ------------------------------------------------------------------------
+    enum Emitter
+    {
+        EmEngine,                          // motor dianteiro, ao lado (à direita) do motorista
+        EmFrontDoorLeafA, EmFrontDoorLeafB, // topo de cada folha da porta dianteira
+        EmRearDoorLeafA,  EmRearDoorLeafB,  // topo de cada folha da porta traseira
+        EmChassis,                         // freios, freio de mão e secador de ar
+        EmReverse,                         // bipe de ré, na traseira
+        kNumEmitters
+    };
+    // Posições fixas (as das portas vêm de Bus::GetDoorLeafTopLocal e seguem a abertura).
+    // Motorista: olhos em (-0.73, 2.32, -6.88).
+    const glm::vec4 kEngineLocal (0.05f, 1.00f, -6.90f, 1.0f);
+    const glm::vec4 kChassisLocal(0.00f, 0.70f, -3.40f, 1.0f); // ~1 m à frente do meio, sob o assoalho
+    const glm::vec4 kReverseLocal(0.00f, 1.00f,  3.55f, 1.0f); // para-choque traseiro
 
     // ------------------------------------------------------------------------
     // Efeitos sonoros (portas, freios, ré, secador de ar)
@@ -126,18 +160,20 @@ namespace
         float       level;    // volume relativo após a normalização (1 = nível dos loops do motor)
         float       attack;   // s: rampa de entrada
         float       release;  // s: rampa de saída (ao parar o loop ou interromper o disparo)
+        int         emitter0; // emissor de onde o som sai
+        int         emitter1; // segundo emissor (-1 = nenhum); o som é dividido entre os dois
     };
     const SfxInfo kSfxInfo[kNumSfx] = {
-        { "pt1_abre.wav",       false, 0.70f, 0.005f, 0.10f },
-        { "pt1_fecha.wav",      false, 0.70f, 0.005f, 0.10f },
-        { "pt2_abre.wav",       false, 0.70f, 0.005f, 0.10f },
-        { "pt2_fecha.wav",      false, 0.70f, 0.005f, 0.10f },
-        { "freando.wav",        true,  0.45f, 0.100f, 0.20f },
-        { "freiosolta.wav",     false, 0.80f, 0.005f, 0.05f },
-        { "reverse.wav",        true,  0.40f, 0.005f, 0.03f },
-        { "freiodemao_on.wav",  false, 0.75f, 0.005f, 0.05f },
-        { "freiodemao_off.wav", false, 0.50f, 0.005f, 0.05f },
-        { "balao.wav",          false, 0.95f, 0.005f, 0.05f },
+        { "pt1_abre.wav",       false, 0.70f, 0.005f, 0.10f, EmFrontDoorLeafA, EmFrontDoorLeafB },
+        { "pt1_fecha.wav",      false, 0.70f, 0.005f, 0.10f, EmFrontDoorLeafA, EmFrontDoorLeafB },
+        { "pt2_abre.wav",       false, 0.70f, 0.005f, 0.10f, EmRearDoorLeafA,  EmRearDoorLeafB  },
+        { "pt2_fecha.wav",      false, 0.70f, 0.005f, 0.10f, EmRearDoorLeafA,  EmRearDoorLeafB  },
+        { "freando.wav",        true,  0.45f, 0.100f, 0.20f, EmChassis,        -1 },
+        { "freiosolta.wav",     false, 0.80f, 0.005f, 0.05f, EmChassis,        -1 },
+        { "reverse.wav",        true,  0.40f, 0.005f, 0.03f, EmReverse,        -1 },
+        { "freiodemao_on.wav",  false, 0.75f, 0.005f, 0.05f, EmChassis,        -1 },
+        { "freiodemao_off.wav", false, 0.50f, 0.005f, 0.05f, EmChassis,        -1 },
+        { "balao.wav",          false, 0.95f, 0.005f, 0.05f, EmChassis,        -1 },
     };
 
     const float kBrakingFullSpeed     = 2.5f;   // m/s: abaixo disto o som de frenagem diminui até sumir ao parar
@@ -339,13 +375,14 @@ struct BusAudio::Impl
     float dev_rate;
 
     // Parâmetros publicados pela thread principal
-    std::atomic<float> p_rpm, p_load, p_level, p_gain_l, p_gain_r;
+    std::atomic<float> p_rpm, p_load, p_level;
+    std::atomic<float> p_em_gain_l[kNumEmitters], p_em_gain_r[kNumEmitters]; // volume x panorâmica de cada emissor
     std::atomic<int>   p_start_req, p_stop_req;
 
     // Estado exclusivo da thread de áudio
     double loop_pos[2][kNumRpmSamples];
     float  loop_gain[2][kNumRpmSamples];
-    float  gain_l, gain_r;
+    float  em_gain_l[kNumEmitters], em_gain_r[kNumEmitters]; // ganhos aplicados no último bloco
     int    seen_start, seen_stop;
     bool   start_playing, stop_playing;
     double start_pos, stop_pos;
@@ -363,11 +400,14 @@ struct BusAudio::Impl
     float stopped_time;               // s com o ônibus parado
     std::mt19937 rng;
 
+    // Estado da thread principal: ganhos suavizados de cada emissor
+    float main_em_l[kNumEmitters], main_em_r[kNumEmitters];
+
     Impl()
         : log_step(0.0f), dev_rate(48000.0f),
-          p_rpm(kIdleRpm), p_load(0.0f), p_level(0.0f), p_gain_l(0.0f), p_gain_r(0.0f),
+          p_rpm(kIdleRpm), p_load(0.0f), p_level(0.0f),
           p_start_req(0), p_stop_req(0),
-          gain_l(0.0f), gain_r(0.0f), seen_start(0), seen_stop(0),
+          seen_start(0), seen_stop(0),
           start_playing(false), stop_playing(false), start_pos(0.0), stop_pos(0.0),
           start_gain(1.0f), start_cancel(false),
           fx_seeded(false), prev_front_door(false), prev_rear_door(false), prev_handbrake(false),
@@ -378,10 +418,21 @@ struct BusAudio::Impl
         std::memset(loop_gain, 0, sizeof(loop_gain));
         std::memset(&device, 0, sizeof(device));
         for (int i = 0; i < kNumRpmSamples; ++i) ref_rpm[i] = kIdleRpm;
+        for (int e = 0; e < kNumEmitters; ++e)
+        {
+            p_em_gain_l[e].store(0.0f);
+            p_em_gain_r[e].store(0.0f);
+            em_gain_l[e] = em_gain_r[e] = 0.0f;
+            main_em_l[e] = main_em_r[e] = 0.0f;
+        }
     }
 
+    // Rampa de ganho estéreo de cada emissor ao longo de um bloco de mixagem
+    struct EmitterRamp { float l0, dl, r0, dr; };
+
     void MixBlock(float* out, ma_uint32 frames);
-    void MixSfx(float* mono, ma_uint32 frames);
+    void MixSfx(float* out, ma_uint32 frames, const EmitterRamp* ramps);
+    void SilenceEmitters();
 
     // Thread principal: dispara / controla os efeitos a partir do estado do ônibus
     void UpdateEffects(float dt, const Bus& bus, BusAudio::EngineState engine);
@@ -390,10 +441,23 @@ struct BusAudio::Impl
     float RandomRange(float a, float b) { return std::uniform_real_distribution<float>(a, b)(rng); }
 };
 
-// Mistura os efeitos sonoros ativos (pitch original) no buffer mono
-void BusAudio::Impl::MixSfx(float* mono, ma_uint32 frames)
+// Soma um buffer mono ao estéreo com a rampa de ganho de um emissor (peso w)
+static void AddWithEmitter(float* out, const float* mono, ma_uint32 frames,
+                           const BusAudio::Impl::EmitterRamp& ramp, float w)
+{
+    for (ma_uint32 n = 0; n < frames; ++n)
+    {
+        out[2 * n + 0] += mono[n] * w * (ramp.l0 + ramp.dl * (float)n);
+        out[2 * n + 1] += mono[n] * w * (ramp.r0 + ramp.dr * (float)n);
+    }
+}
+
+// Mistura os efeitos sonoros ativos (pitch original) no buffer estéreo, cada um
+// a partir do(s) seu(s) emissor(es)
+void BusAudio::Impl::MixSfx(float* out, ma_uint32 frames, const EmitterRamp* ramps)
 {
     const float inv_frames = 1.0f / (float)frames;
+    float mono[kMixBlock];
     for (int id = 0; id < kNumSfx; ++id)
     {
         BusAudioSfxChannel& ch   = sfx[id];
@@ -429,6 +493,7 @@ void BusAudio::Impl::MixSfx(float* mono, ma_uint32 frames)
 
         const double step = (double)(ch.clip.rate / dev_rate);
         double pos = ch.pos;
+        std::fill(mono, mono + frames, 0.0f);
         for (ma_uint32 n = 0; n < frames; ++n)
         {
             float env = 1.0f;
@@ -450,6 +515,16 @@ void BusAudio::Impl::MixSfx(float* mono, ma_uint32 frames)
         ch.gain = g1;
         if (target <= 0.0f && g1 <= 0.0f)
             ch.playing = false;
+
+        // Dois emissores (folhas de uma porta): divide a potência igualmente entre eles
+        if (info.emitter1 >= 0)
+        {
+            const float w = 0.70710678f;
+            AddWithEmitter(out, mono, frames, ramps[info.emitter0], w);
+            AddWithEmitter(out, mono, frames, ramps[info.emitter1], w);
+        }
+        else
+            AddWithEmitter(out, mono, frames, ramps[info.emitter0], 1.0f);
     }
 }
 
@@ -553,9 +628,22 @@ void BusAudio::Impl::UpdateEffects(float dt, const Bus& bus, BusAudio::EngineSta
 // Mistura um bloco de até kMixBlock quadros (estéreo intercalado)
 void BusAudio::Impl::MixBlock(float* out, ma_uint32 frames)
 {
-    float mono[kMixBlock];
+    float mono[kMixBlock];   // motor (loops + partida/desligamento)
     std::fill(mono, mono + frames, 0.0f);
+    std::fill(out, out + 2 * frames, 0.0f);
     const float inv_frames = 1.0f / (float)frames;
+
+    // Rampas de ganho de cada emissor neste bloco (do valor anterior ao publicado agora)
+    EmitterRamp ramps[kNumEmitters];
+    for (int e = 0; e < kNumEmitters; ++e)
+    {
+        const float l1 = p_em_gain_l[e].load(std::memory_order_relaxed);
+        const float r1 = p_em_gain_r[e].load(std::memory_order_relaxed);
+        ramps[e] = { em_gain_l[e], (l1 - em_gain_l[e]) * inv_frames,
+                     em_gain_r[e], (r1 - em_gain_r[e]) * inv_frames };
+        em_gain_l[e] = l1;
+        em_gain_r[e] = r1;
+    }
 
     // --- Disparos de partida / desligamento ---
     const int start_req = p_start_req.load(std::memory_order_relaxed);
@@ -655,23 +743,25 @@ void BusAudio::Impl::MixBlock(float* out, ma_uint32 frames)
         if (stop_pos >= len - 1.0) stop_playing = false;
     }
 
-    // --- Efeitos (portas, freios, ré, secador de ar) ---
-    MixSfx(mono, frames);
+    // --- Motor: volume (distância/mudo) e panorâmica do emissor do motor ---
+    AddWithEmitter(out, mono, frames, ramps[EmEngine], 1.0f);
 
-    // --- Volume (distância/mudo) e panorâmica estéreo com rampa ---
-    const float gl1 = p_gain_l.load(std::memory_order_relaxed);
-    const float gr1 = p_gain_r.load(std::memory_order_relaxed);
-    const float dgl = (gl1 - gain_l) * inv_frames;
-    const float dgr = (gr1 - gain_r) * inv_frames;
-    for (ma_uint32 n = 0; n < frames; ++n)
+    // --- Efeitos (portas, freios, ré, secador de ar), cada um no seu emissor ---
+    MixSfx(out, frames, ramps);
+
+    for (ma_uint32 n = 0; n < 2 * frames; ++n)
+        out[n] = std::max(-1.0f, std::min(1.0f, out[n]));
+}
+
+// Zera imediatamente os ganhos de todos os emissores (pausa)
+void BusAudio::Impl::SilenceEmitters()
+{
+    for (int e = 0; e < kNumEmitters; ++e)
     {
-        const float gl = gain_l + dgl * (float)n;
-        const float gr = gain_r + dgr * (float)n;
-        out[2 * n + 0] = std::max(-1.0f, std::min(1.0f, mono[n] * gl));
-        out[2 * n + 1] = std::max(-1.0f, std::min(1.0f, mono[n] * gr));
+        main_em_l[e] = main_em_r[e] = 0.0f;
+        p_em_gain_l[e].store(0.0f, std::memory_order_relaxed);
+        p_em_gain_r[e].store(0.0f, std::memory_order_relaxed);
     }
-    gain_l = gl1;
-    gain_r = gr1;
 }
 
 // Callback do miniaudio (thread de áudio): divide o pedido em blocos de mixagem
@@ -854,10 +944,7 @@ void BusAudio::SetPaused(bool p)
     {
         master_gain = 0.0f;
         if (impl)
-        {
-            impl->p_gain_l.store(0.0f, std::memory_order_relaxed);
-            impl->p_gain_r.store(0.0f, std::memory_order_relaxed);
-        }
+            impl->SilenceEmitters();
     }
 }
 
@@ -954,28 +1041,49 @@ void BusAudio::Update(double deltaT, const Bus& bus, const glm::mat4& view)
                         -(view[2][0] * t.x + view[2][1] * t.y + view[2][2] * t.z));
     const glm::vec3 right(view[0][0], view[1][0], view[2][0]);
 
-    const glm::vec4 src4 = bus.GetCenterGlobal();
-    const glm::vec3 to_src(src4.x - cam.x, src4.y - cam.y, src4.z - cam.z);
-    const float dist = std::sqrt(to_src.x * to_src.x + to_src.y * to_src.y + to_src.z * to_src.z);
-
-    float dist_gain = kRefDistance / std::max(dist, kRefDistance);
-    if (dist > kMaxDistance) dist_gain = 0.0f;
-
-    float pan = 0.0f;
-    if (dist > 1e-3f)
+    // Volume e panorâmica de um ponto no mundo, vistos da câmera
+    auto spatialize = [&](const glm::vec4& src, float& out_l, float& out_r)
     {
-        const float side   = (to_src.x * right.x + to_src.y * right.y + to_src.z * right.z) / dist;
-        const float s      = std::min(1.0f, std::max(0.0f, (dist - 1.0f) / 5.0f));
-        const float spread = s * s * (3.0f - 2.0f * s); // perto do ônibus, som centralizado
-        pan = std::min(1.0f, std::max(-1.0f, side)) * kMaxPan * spread;
+        const glm::vec3 to_src(src.x - cam.x, src.y - cam.y, src.z - cam.z);
+        const float dist = std::sqrt(to_src.x * to_src.x + to_src.y * to_src.y + to_src.z * to_src.z);
+
+        float dist_gain = (dist <= kRefDistance)
+                        ? (kRefDistance + kNearSoftness) / (dist + kNearSoftness)
+                        : kRefDistance / dist;
+        if (dist > kMaxDistance) dist_gain = 0.0f;
+
+        float pan = 0.0f;
+        if (dist > 1e-3f)
+        {
+            const float side   = (to_src.x * right.x + to_src.y * right.y + to_src.z * right.z) / dist;
+            const float s      = std::min(1.0f, std::max(0.0f, (dist - kPanNearDist) / (kPanFullDist - kPanNearDist)));
+            const float spread = s * s * (3.0f - 2.0f * s); // colado na fonte, som centralizado
+            pan = std::min(1.0f, std::max(-1.0f, side)) * kMaxPan * spread;
+        }
+        const float angle = (pan + 1.0f) * 0.25f * kPi;
+        out_l = dist_gain * std::min(1.0f, std::cos(angle) * 1.41421356f);
+        out_r = dist_gain * std::min(1.0f, std::sin(angle) * 1.41421356f);
+    };
+
+    // Posição de cada emissor no mundo (portas: topo de cada folha, seguindo a abertura)
+    const glm::mat4 bus_model = bus.GetModelMatrix();
+    glm::vec4 emitter_local[kNumEmitters];
+    emitter_local[EmEngine]  = kEngineLocal;
+    emitter_local[EmChassis] = kChassisLocal;
+    emitter_local[EmReverse] = kReverseLocal;
+    const int door_emitters[4] = { EmFrontDoorLeafA, EmFrontDoorLeafB, EmRearDoorLeafA, EmRearDoorLeafB };
+    for (int leaf = 0; leaf < 4; ++leaf)
+    {
+        glm::vec4 top;
+        // Sem a folha no modelo: usa uma posição aproximada no lado das portas
+        if (!bus.GetDoorLeafTopLocal(leaf, top))
+            top = glm::vec4(1.2f, 2.6f, (leaf < 2) ? -7.9f : -2.9f, 1.0f);
+        emitter_local[door_emitters[leaf]] = top;
     }
-    const float angle  = (pan + 1.0f) * 0.25f * kPi;
-    const float pan_l  = std::min(1.0f, std::cos(angle) * 1.41421356f);
-    const float pan_r  = std::min(1.0f, std::sin(angle) * 1.41421356f);
 
     // Slider de volume com curva quadrática (percepção de intensidade aproximadamente linear)
     const float user_gain = volume * volume;
-    master_gain = Approach(master_gain, (muted || paused) ? 0.0f : kMasterVolume * dist_gain * user_gain, 0.08f, dt);
+    master_gain = Approach(master_gain, (muted || paused) ? 0.0f : kMasterVolume * user_gain, 0.08f, dt);
 
     // --- Publica para a thread de áudio ---
     if (impl)
@@ -983,8 +1091,15 @@ void BusAudio::Update(double deltaT, const Bus& bus, const glm::mat4& view)
         impl->p_rpm.store(rpm, std::memory_order_relaxed);
         impl->p_load.store(load, std::memory_order_relaxed);
         impl->p_level.store(loop_level * engine_vol, std::memory_order_relaxed);
-        impl->p_gain_l.store(master_gain * pan_l, std::memory_order_relaxed);
-        impl->p_gain_r.store(master_gain * pan_r, std::memory_order_relaxed);
+        for (int e = 0; e < kNumEmitters; ++e)
+        {
+            float gl = 0.0f, gr = 0.0f;
+            spatialize(bus_model * emitter_local[e], gl, gr);
+            impl->main_em_l[e] = Approach(impl->main_em_l[e], master_gain * gl, kEmitterSmooth, dt);
+            impl->main_em_r[e] = Approach(impl->main_em_r[e], master_gain * gr, kEmitterSmooth, dt);
+            impl->p_em_gain_l[e].store(impl->main_em_l[e], std::memory_order_relaxed);
+            impl->p_em_gain_r[e].store(impl->main_em_r[e], std::memory_order_relaxed);
+        }
 
         impl->UpdateEffects(dt, bus, state);
     }
