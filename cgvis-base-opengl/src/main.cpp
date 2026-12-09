@@ -671,7 +671,13 @@ int main(int argc, char* argv[])
 
         // Atualiza o som do motor (RPM, carga, câmbio virtual) e sua posição relativa à câmera
         if (!menu_open)
+        {
             g_Audio.Update(deltaT, g_Bus, view);
+
+            // Ponteiros do painel: velocidade do ônibus e giro do motor (0 com o motor desligado)
+            const float gauge_rpm = (g_Audio.GetState() == BusAudio::Off) ? 0.0f : g_Audio.GetRpm();
+            g_Bus.UpdateGauges(deltaT, gauge_rpm);
+        }
 
         glm::vec3 sky_color = g_Lighting.GetSkyColor();
         const glm::vec4& tree_cull_source = is_free_cam ? g_Camera.free_position : g_Bus.position;

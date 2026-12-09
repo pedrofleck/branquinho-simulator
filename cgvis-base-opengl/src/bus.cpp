@@ -64,6 +64,9 @@ Bus::Bus(){
     direction = 0.0f;
     wheel_angle = 0.0f;
     rear_wheel_angle = 0.0f;
+    speedometer_angle = 0.0f;
+    tachometer_angle  = 0.0f;
+    gauges_initialized = false;
     turn = 0;
     air_resistance = 0.002f;
     rolling_resistance = 0.5f;
@@ -283,10 +286,128 @@ static glm::vec3 WheelCenter(const SceneObject& w) { return (w.bbox_max + w.bbox
 // da coluna é a normal do plano do aro (componente principal de menor variância):
 // (0, 0.8013, 0.5983), ou seja, inclinado 36.75° da vertical em direção ao motorista (+Z).
 // kSteeringRatio: relação de direção (giro do volante / giro das rodas). Com o limite de
-// 0.6 rad nas rodas, o volante gira até ~9 rad (~1.4 volta para cada lado).
+// 0.6 rad nas rodas e relação 10, o volante gira até 6 rad (~1 volta para cada lado).
 static const char* const kSteeringWheelShape = "17.230\\VW_Volante_Volks";
 static const glm::vec4   kSteeringColumnAxis = glm::vec4(0.0f, 0.8013f, 0.5983f, 0.0f);
 static const float       kSteeringRatio      = 10.0f;
+
+// ----------------------------------------------------------------------------
+// Ponteiros do painel: velocímetro (VW_VELOC) e conta-giros (VW_RPM)
+//
+// Cada ponteiro tem um vértice central compartilhado por várias faces (o cubo do
+// ponteiro) e uma aresta solta ("l" no .obj) que sai dele na direção do painel:
+// essa aresta é o eixo de rotação. Pivô e eixo são lidos do modelo em InitGaugeNeedles.
+//
+// Escalas: ângulos das marcações do mostrador (graus, sentido horário a partir das
+// 12 h, como vistos pelo motorista), medidos em texture/InstrumentalVolksOFF.png em
+// torno do ponto onde o pivô 3D de cada ponteiro cai na textura (UV). As escalas não
+// são uniformes no início (0–20 km/h e 0–500 rpm são comprimidos), por isso a
+// interpolação é linear por partes. kRest*Deg é a direção do ponteiro no modelo
+// (batente, ~2,7° abaixo do zero).
+// ----------------------------------------------------------------------------
+struct GaugeMark { float value; float angle_deg; };
+
+static const char* const kSpeedometerShape = "17.230\\VW_VELOC";
+static const char* const kTachometerShape  = "17.230\\VW_RPM";
+
+static const float     kSpeedometerRestDeg = -136.6f;
+static const GaugeMark kSpeedometerMarks[] = {      // km/h
+    {   0.0f, -133.9f }, {  10.0f, -116.4f }, {  20.0f, -100.9f }, {  30.0f, -79.8f },
+    {  40.0f,  -59.0f }, {  50.0f,  -36.5f }, {  60.0f,  -15.1f }, {  70.0f,   7.8f },
+    {  80.0f,   29.0f }, { 100.0f,   72.4f }, { 110.0f,   95.1f }, { 120.0f, 115.8f },
+    { 125.0f,  126.2f },
+};
+
+static const float     kTachometerRestDeg = -131.4f;
+static const GaugeMark kTachometerMarks[] = {       // rpm (mostrador em 1/min x 100)
+    {    0.0f, -128.8f }, {  500.0f, -111.8f }, {  750.0f, -90.0f }, { 1000.0f, -67.4f },
+    { 1250.0f,  -44.8f }, { 1500.0f,  -23.1f }, { 1750.0f,  -1.2f }, { 2000.0f,  19.6f },
+    { 2250.0f,   41.8f }, { 2500.0f,   60.7f }, { 2750.0f,  77.4f }, { 3000.0f,  97.6f },
+    { 3250.0f,  115.8f }, { 3500.0f,  137.5f },
+};
+
+static const float kGaugeNeedleTau = 0.12f; // constante de tempo (s) da inércia dos ponteiros
+
+// Ângulo (rad, horário a partir do repouso) para um valor, interpolando as marcações
+template <size_t N>
+static float GaugeAngle(const GaugeMark (&marks)[N], float rest_deg, float value)
+{
+    float deg = marks[0].angle_deg;
+    if (value >= marks[N - 1].value)
+        deg = marks[N - 1].angle_deg;
+    else
+    {
+        for (size_t i = 1; i < N; ++i)
+        {
+            if (value <= marks[i].value)
+            {
+                const float t = (value - marks[i - 1].value) / (marks[i].value - marks[i - 1].value);
+                deg = marks[i - 1].angle_deg + std::max(0.0f, t) * (marks[i].angle_deg - marks[i - 1].angle_deg);
+                break;
+            }
+        }
+    }
+    return (deg - rest_deg) * 3.14159265f / 180.0f;
+}
+
+void Bus::InitGaugeNeedles(const ObjModel& model)
+{
+    gauges_initialized = true;
+
+    for (const tinyobj::shape_t& shape : model.shapes)
+    {
+        GaugeNeedle* needle = nullptr;
+        if      (shape.name == kSpeedometerShape) needle = &speedometer_needle;
+        else if (shape.name == kTachometerShape)  needle = &tachometer_needle;
+        if (!needle)
+            continue;
+
+        if (shape.lines.indices.size() < 2)
+        {
+            fprintf(stderr, "AVISO: ponteiro %s sem aresta de pivo; ficara parado.\n", shape.name.c_str());
+            continue;
+        }
+
+        // Extremo da aresta que pertence a mais faces = centro do ponteiro; o outro fica no painel
+        const int a = shape.lines.indices[0].vertex_index;
+        const int b = shape.lines.indices[1].vertex_index;
+        int count_a = 0, count_b = 0;
+        for (const tinyobj::index_t& idx : shape.mesh.indices)
+        {
+            if (idx.vertex_index == a) ++count_a;
+            if (idx.vertex_index == b) ++count_b;
+        }
+        const int hub   = (count_a >= count_b) ? a : b;
+        const int panel = (hub == a) ? b : a;
+
+        const std::vector<float>& v = model.attrib.vertices;
+        const glm::vec3 p_hub  (v[3 * hub],   v[3 * hub + 1],   v[3 * hub + 2]);
+        const glm::vec3 p_panel(v[3 * panel], v[3 * panel + 1], v[3 * panel + 2]);
+        const glm::vec3 d = p_hub - p_panel;
+        const float len = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+        if (len < 1e-7f)
+            continue;
+
+        needle->pivot = p_hub;
+        needle->axis  = glm::vec4(d.x / len, d.y / len, d.z / len, 0.0f);
+        needle->valid = true;
+    }
+}
+
+void Bus::UpdateGauges(const double deltaT, float engine_rpm)
+{
+    const float speed_kmh = std::fabs(speed) * 3.6f;
+    const float target_speed = GaugeAngle(kSpeedometerMarks, kSpeedometerRestDeg, speed_kmh);
+    // Motor desligado (rpm = 0): o ponteiro volta ao batente
+    const float target_rpm = (engine_rpm > 0.0f)
+                           ? GaugeAngle(kTachometerMarks, kTachometerRestDeg, engine_rpm)
+                           : 0.0f;
+
+    // Aproximação exponencial independente da taxa de quadros
+    const float alpha = 1.0f - std::exp(-(float)deltaT / kGaugeNeedleTau);
+    speedometer_angle += (target_speed - speedometer_angle) * alpha;
+    tachometer_angle  += (target_rpm   - tachometer_angle)  * alpha;
+}
 static float     WheelRadius(const SceneObject& w) { return (w.bbox_max.y - w.bbox_min.y) * 0.5f; }
 
 // Mola amortecida de 2ª ordem (Euler semi-implícito):
@@ -901,6 +1022,9 @@ void Bus::DrawParts(ObjModel& model, bool translucent, bool exterior_only)
 {
     glm::mat4 model_mat = GetModelMatrix();
 
+    if (!gauges_initialized)
+        InitGaugeNeedles(model);
+
     // Desenha todas as partes que compõem o modelo .obj
     for (size_t s = 0; s < model.shapes.size(); ++s)
     {
@@ -941,6 +1065,19 @@ void Bus::DrawParts(ObjModel& model, bool translucent, bool exterior_only)
                           * Matrix_Translate(c.x, c.y, c.z)
                           * Matrix_Rotate(steering_angle * kSteeringRatio, kSteeringColumnAxis)
                           * Matrix_Translate(-c.x, -c.y, -c.z);
+        }
+        else if ((shape_name == kSpeedometerShape && speedometer_needle.valid) ||
+                 (shape_name == kTachometerShape  && tachometer_needle.valid))
+        {
+            // Ponteiros: giram em torno da aresta-pivô. O eixo aponta para o motorista,
+            // então o sentido horário (visto por ele) é uma rotação negativa.
+            const bool speedo = (shape_name == kSpeedometerShape);
+            const GaugeNeedle& n = speedo ? speedometer_needle : tachometer_needle;
+            const float angle    = speedo ? speedometer_angle  : tachometer_angle;
+            new_model_mat = model_mat
+                          * Matrix_Translate(n.pivot.x, n.pivot.y, n.pivot.z)
+                          * Matrix_Rotate(-angle, n.axis)
+                          * Matrix_Translate(-n.pivot.x, -n.pivot.y, -n.pivot.z);
         }
         else new_model_mat = model_mat;
 

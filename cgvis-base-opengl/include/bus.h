@@ -191,6 +191,13 @@ public:
     bool IsFrontDoorFullyOpen() const { return front_door_target && front_door_open >= 1.0f; }
     bool IsRearDoorFullyOpen() const { return rear_door_target && rear_door_open >= 1.0f; }
 
+    // Ponteiros do painel (17.230\VW_VELOC e 17.230\VW_RPM): ângulo atual (rad, sentido
+    // horário visto pelo motorista, a partir da posição de repouso do modelo), suavizado.
+    float speedometer_angle;
+    float tachometer_angle;
+    // Atualiza os ponteiros a partir da velocidade do ônibus e do giro do motor (rpm; 0 = desligado)
+    void UpdateGauges(const double deltaT, float engine_rpm);
+
     bool GetLastBadgeScreenPos(float& out_ndc_x, float& out_ndc_y, float& out_radius_px) const;
 
     // Renderiza o ícone redondo flutuante com a lotação atual do ônibus
@@ -204,6 +211,19 @@ public:
 private:
     // Desenha os materiais opacos (translucent = false) ou só os translúcidos (true)
     void DrawParts(ObjModel& model, bool translucent, bool exterior_only = false);
+
+    // Pivô de um ponteiro: ponto central (vértice compartilhado por várias faces) e eixo
+    // de rotação, dado pela aresta solta ("l" no .obj) que sai dele na direção do painel.
+    struct GaugeNeedle
+    {
+        bool      valid = false;
+        glm::vec3 pivot = glm::vec3(0.0f);
+        glm::vec4 axis  = glm::vec4(0.0f, 0.0f, 1.0f, 0.0f); // aponta do painel para o motorista
+    };
+    bool        gauges_initialized;
+    GaugeNeedle speedometer_needle;
+    GaugeNeedle tachometer_needle;
+    void InitGaugeNeedles(const ObjModel& model);
 
     mutable bool  last_badge_valid;
     mutable float last_badge_mid_x;
