@@ -87,6 +87,7 @@ static const float kAsphaltIso  = 0.45f;
 struct TreeInstanceData
 {
     glm::vec3 position;
+    float     base_scale = 1.0f;
     float     scale;
     float     yaw;
     int       species_index = -1;
@@ -4437,6 +4438,23 @@ static uint32_t HashTreePos(float wx, float wz)
     return h ^ (h >> 16);
 }
 
+static float ComputeSpeciesScaleFactor(float wx, float wz, float min_scale, float max_scale)
+{
+    uint32_t h = HashTreePos(wx, wz);
+    float t_sc = static_cast<float>((h >> 16) & 0xFFFFu) / 65535.0f;
+    return min_scale + t_sc * (max_scale - min_scale);
+}
+
+static float ComputeTreeRenderScale(float base_scale, int sp_idx, float wx, float wz)
+{
+    if (sp_idx >= 0 && sp_idx < static_cast<int>(g_ForestSpecies.size()))
+    {
+        const ForestSpeciesData& sp = g_ForestSpecies[sp_idx];
+        return base_scale * ComputeSpeciesScaleFactor(wx, wz, sp.min_scale, sp.max_scale);
+    }
+    return base_scale;
+}
+
 static PreparedTreeForestData PrepareTreeForestCPU(
     const char* obj_filename,
     const char* instances_filename
@@ -4541,9 +4559,8 @@ static PreparedTreeForestData PrepareTreeForestCPU(
                     break;
                 }
             }
-            float t_sc = static_cast<float>((h >> 16) & 0xFFFFu) / 65535.0f;
             const auto& sp = result.species[sp_idx];
-            final_scale = scale * (sp.min_scale + t_sc * (sp.max_scale - sp.min_scale));
+            final_scale = scale * ComputeSpeciesScaleFactor(wx, wz, sp.min_scale, sp.max_scale);
         }
 
         // Regra mandatória da disciplina: usar exclusivamente funções de matrices.h
@@ -4553,6 +4570,7 @@ static PreparedTreeForestData PrepareTreeForestCPU(
 
         TreeInstanceData inst;
         inst.position      = glm::vec3(wx, wy, wz);
+        inst.base_scale    = scale;
         inst.scale         = final_scale;
         inst.yaw           = yaw;
         inst.species_index = sp_idx;
@@ -5417,7 +5435,7 @@ bool GetTreeEditData(int index, TreeEditData& out_data)
         return false;
     const TreeInstanceData& t = g_TreeInstances[index];
     out_data.position = t.position;
-    out_data.scale    = t.scale;
+    out_data.scale    = t.base_scale;
     out_data.yaw_rad  = t.yaw;
     return true;
 }
@@ -5429,12 +5447,14 @@ bool UpdateTreeInstance(int index, float world_x, float world_z, float scale, fl
 
     float wy = GetTerrainHeight(world_x, world_z);
     TreeInstanceData& t = g_TreeInstances[index];
-    t.position = glm::vec3(world_x, wy, world_z);
-    t.scale    = scale;
-    t.yaw      = yaw_rad;
-    t.model    = Matrix_Translate(world_x, wy, world_z)
-               * Matrix_Rotate_Y(yaw_rad)
-               * Matrix_Scale(scale, scale, scale);
+    float final_scale = ComputeTreeRenderScale(scale, t.species_index, world_x, world_z);
+    t.position   = glm::vec3(world_x, wy, world_z);
+    t.base_scale = scale;
+    t.scale      = final_scale;
+    t.yaw        = yaw_rad;
+    t.model      = Matrix_Translate(world_x, wy, world_z)
+                 * Matrix_Rotate_Y(yaw_rad)
+                 * Matrix_Scale(final_scale, final_scale, final_scale);
 
     RebuildTreeSpatialGridAndInvalidate();
     return true;
@@ -5476,7 +5496,7 @@ int EraseTreesInRadius(float world_x, float world_z, float radius, std::vector<T
             {
                 TreeEditData ed;
                 ed.position = t.position;
-                ed.scale    = t.scale;
+                ed.scale    = t.base_scale;
                 ed.yaw_rad  = t.yaw;
                 out_erased->push_back(ed);
             }
@@ -5521,14 +5541,17 @@ static int PickForestSpeciesIndexForPos(float wx, float wz)
 int InsertTreeInstance(int index_hint, float world_x, float world_z, float scale, float yaw_rad)
 {
     float wy = GetTerrainHeight(world_x, world_z);
+    int sp_idx = PickForestSpeciesIndexForPos(world_x, world_z);
+    float final_scale = ComputeTreeRenderScale(scale, sp_idx, world_x, world_z);
     TreeInstanceData inst;
     inst.position      = glm::vec3(world_x, wy, world_z);
-    inst.scale         = scale;
+    inst.base_scale    = scale;
+    inst.scale         = final_scale;
     inst.yaw           = yaw_rad;
-    inst.species_index = PickForestSpeciesIndexForPos(world_x, world_z);
+    inst.species_index = sp_idx;
     inst.model         = Matrix_Translate(world_x, wy, world_z)
                        * Matrix_Rotate_Y(yaw_rad)
-                       * Matrix_Scale(scale, scale, scale);
+                       * Matrix_Scale(final_scale, final_scale, final_scale);
 
     int pos = std::max(0, std::min(static_cast<int>(g_TreeInstances.size()), index_hint));
     g_TreeInstances.insert(g_TreeInstances.begin() + pos, inst);
@@ -5562,7 +5585,7 @@ bool SaveTreesToFile(const char* filename)
         const TreeInstanceData& t = g_TreeInstances[i];
         char buf[160];
         std::snprintf(buf, sizeof(buf), "%.2f %.2f %.2f %.3f %.3f\n",
-                      t.position.x, t.position.y, t.position.z, t.scale, t.yaw);
+                      t.position.x, t.position.y, t.position.z, t.base_scale, t.yaw);
         file << buf;
     }
     return true;
@@ -5587,14 +5610,17 @@ bool ReloadTreesFromFile(const char* filename)
         if (!(iss >> wx >> wy >> wz >> scale >> yaw))
             continue;
         wy = GetTerrainHeight(wx, wz);
+        int sp_idx = PickForestSpeciesIndexForPos(wx, wz);
+        float final_scale = ComputeTreeRenderScale(scale, sp_idx, wx, wz);
         TreeInstanceData inst;
         inst.position      = glm::vec3(wx, wy, wz);
-        inst.scale         = scale;
+        inst.base_scale    = scale;
+        inst.scale         = final_scale;
         inst.yaw           = yaw;
-        inst.species_index = PickForestSpeciesIndexForPos(wx, wz);
+        inst.species_index = sp_idx;
         inst.model         = Matrix_Translate(wx, wy, wz)
                            * Matrix_Rotate_Y(yaw)
-                           * Matrix_Scale(scale, scale, scale);
+                           * Matrix_Scale(final_scale, final_scale, final_scale);
         loaded.push_back(inst);
     }
 

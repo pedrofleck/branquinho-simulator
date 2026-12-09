@@ -1,10 +1,10 @@
 # Catalogo de especies da floresta instanciada
 # Formato: id  obj_path  min_scale  max_scale  weight  category
-plane_sum  data/trees/models/plane_sum.obj  0.85  1.20  2.00  canopy
-beech_sum  data/trees/models/beech_sum.obj  0.85  1.20  2.00  canopy
-oak_sum  data/trees/models/oak_sum.obj  0.85  1.20  2.50  canopy
-locust_sum  data/trees/models/locust_sum.obj  0.85  1.20  2.00  canopy
-walnut_sum  data/trees/models/walnut_sum.obj  0.85  1.20  2.00  canopy
-hazel_sum  data/trees/models/hazel_sum.obj  0.85  1.20  2.50  understory
-thicket_sum  data/trees/models/thicket_sum.obj  0.85  1.20  3.00  understory
+plane_sum  data/trees/models/plane_sum.obj  0.80  1.12  2.00  canopy
+beech_sum  data/trees/models/beech_sum.obj  0.80  1.12  2.00  canopy
+oak_sum  data/trees/models/oak_sum.obj  0.80  1.12  2.50  canopy
+locust_sum  data/trees/models/locust_sum.obj  0.80  1.12  2.00  canopy
+walnut_sum  data/trees/models/walnut_sum.obj  0.80  1.12  2.00  canopy
+hazel_sum  data/trees/models/hazel_sum.obj  0.80  1.15  2.50  understory
+thicket_sum  data/trees/models/thicket_sum.obj  0.80  1.15  3.00  understory
 anthurium_prop_only  data/trees/models/anthurium.obj  0.75  1.30  0.00  understory
