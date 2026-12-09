@@ -31,6 +31,7 @@ extern std::vector<ResolutionOption> g_AvailableResolutions;
 
 void ApplyVideoMode(GLFWwindow* window, int width, int height, bool fullscreen);
 void ApplyReflectionQuality(int quality);
+void ApplyWaterQuality(int quality);
 void ToggleFullscreen(GLFWwindow* window);
 void ApplyDebugMode(bool enabled);
 
@@ -49,6 +50,13 @@ const char* const kReflectionLabels[] = {
 };
 const int kNumReflections = 3;
 
+const char* const kWaterQualityLabels[] = {
+    "Baixa",
+    "Media",
+    "Alta"
+};
+const int kNumWaterQualities = 3;
+
 const char* const kShadowLabels[] = {
     "Desligado",
     "Baixo",
@@ -64,6 +72,7 @@ enum SettingsRow
     SET_HUD_SCALE,
     SET_AA,
     SET_REFLECTIONS,
+    SET_WATER,
     SET_SHADOWS,
     SET_TREES,
     SET_TERRAIN_PBR,
@@ -409,6 +418,7 @@ void MenuSystem::Init(int fbW, int fbH)
 
     // Sincroniza estado inicial a partir de g_Config
     m_ReflectionQuality = std::max(0, std::min(2, g_Config.reflections));
+    m_WaterQuality      = std::max(0, std::min(2, g_Config.water_quality));
     m_ShadowQuality     = g_Config.shadows;
     m_ResolutionIndex   = 0;
     for (int i = 0; i < static_cast<int>(g_AvailableResolutions.size()); ++i)
@@ -421,6 +431,7 @@ void MenuSystem::Init(int fbW, int fbH)
         }
     }
     ApplyReflectionQuality(m_ReflectionQuality);
+    ApplyWaterQuality(m_WaterQuality);
 
     m_Screen        = MenuScreen::MainMenu;
     m_ReturnScreen  = MenuScreen::MainMenu;
@@ -651,9 +662,9 @@ void MenuSystem::ComputeLayout(int fbW, int fbH)
     {
         m_ItemCount = SET_COUNT;
         const float rowW    = 620.0f;
-        const float rowH    = 32.0f;
-        const float gap     = 4.0f;
-        const float startCy = 186.0f;
+        const float rowH    = 30.0f;
+        const float gap     = 3.5f;
+        const float startCy = 192.0f;
 
         for (int i = 0; i < SET_BACK; ++i)
         {
@@ -666,7 +677,7 @@ void MenuSystem::ComputeLayout(int fbW, int fbH)
 
         // Botão Voltar na base
         float bx0, by0, bx1, by1, bpxW, bpxH;
-        LogicalToNdcRect(0.0f, -234.0f, 220.0f, 42.0f, fbW, fbH, uiScale, bx0, by0, bx1, by1, bpxW, bpxH);
+        LogicalToNdcRect(0.0f, -246.0f, 220.0f, 40.0f, fbW, fbH, uiScale, bx0, by0, bx1, by1, bpxW, bpxH);
         m_HitRects[SET_BACK] = ItemHitRect{ bx0, by0, bx1, by1, bx0, bx1, true };
 
         // Layout do dropdown de resolução
@@ -879,7 +890,7 @@ void MenuSystem::Render(GLFWwindow* window)
     {
         // Painel neutro grafite translúcido
         float cx0, cy0, cx1, cy1, cpxW, cpxH;
-        LogicalToNdcRect(0.0f, 4.0f, 700.0f, 566.0f, fbW, fbH, uiScale, cx0, cy0, cx1, cy1, cpxW, cpxH);
+        LogicalToNdcRect(0.0f, 2.0f, 700.0f, 586.0f, fbW, fbH, uiScale, cx0, cy0, cx1, cy1, cpxW, cpxH);
         DrawRoundedRect(
             m_PanelProgram, m_VAO, m_VBO,
             m_PanelRectSizeLoc, m_PanelRadiusLoc, m_PanelFillLoc, m_PanelBorderLoc, m_PanelBorderWidthLoc, m_PanelAlphaLoc,
@@ -926,6 +937,7 @@ void MenuSystem::Render(GLFWwindow* window)
             "Escala da HUD (Hi-DPI)",
             "Anti-Aliasing",
             "Reflexos",
+            "Qualidade da Agua",
             "Sombras",
             "Distancia de Visao",
             "Detalhes do Terreno",
@@ -940,6 +952,7 @@ void MenuSystem::Render(GLFWwindow* window)
             hudBuf,
             g_AntiAliasing.GetModeLabel(),
             kReflectionLabels[m_ReflectionQuality],
+            kWaterQualityLabels[m_WaterQuality],
             kShadowLabels[m_ShadowQuality],
             treeLabel,
             g_TerrainPbrEnabled ? "Detalhado" : "Simples",
@@ -1161,6 +1174,12 @@ void MenuSystem::ActivateItem(GLFWwindow* window, int index, int dir)
             case SET_REFLECTIONS:
                 m_ReflectionQuality = (m_ReflectionQuality + dir + kNumReflections) % kNumReflections;
                 ApplyReflectionQuality(m_ReflectionQuality);
+                changed = true;
+                break;
+
+            case SET_WATER:
+                m_WaterQuality = (m_WaterQuality + dir + kNumWaterQualities) % kNumWaterQualities;
+                ApplyWaterQuality(m_WaterQuality);
                 changed = true;
                 break;
 

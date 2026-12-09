@@ -44,6 +44,7 @@
 
 #include "bus_materials.h"
 #include "collisions.h"
+#include "lighting.h"
 #include "matrices.h"
 #include "utils.h"
 
@@ -100,7 +101,18 @@ struct ForestSpeciesData
     bool                     is_understory = false;
     std::vector<std::string> shape_names;
     GLuint                   instance_vbo = 0;
+    size_t                   instance_vbo_capacity = 0;
     std::vector<glm::mat4>   visible_matrices;
+    glm::vec3                bbox_min = glm::vec3(-2.5f, 0.0f, -2.5f);
+    glm::vec3                bbox_max = glm::vec3( 2.5f, 8.0f,  2.5f);
+    float                    impostor_half_w = 2.5f;
+    float                    impostor_y_min  = 0.0f;
+    float                    impostor_y_max  = 8.0f;
+};
+struct TreeImpostorInstance
+{
+    glm::vec4 pos_scale; // xyz = world base, w = final_scale
+    glm::vec4 dim_layer; // x = half_w, y = y_min, z = y_max, w = signed (layer + 1)
 };
 static bool                          g_TreeLoaded          = false;
 static std::vector<TreeInstanceData> g_TreeInstances;
@@ -116,6 +128,31 @@ static bool                          g_TreeCullCacheValid  = false;
 static bool                          g_TreeLastRenderAll   = false;
 static glm::vec2                     g_TreeLastCullCenter(0.0f, 0.0f);
 static float                         g_TreeLastCullRadius  = -1.0f;
+static size_t                        g_LastVisibleTreeCount = 0;
+
+// Atlas de impostors 2D por espécie para árvores distantes
+static const GLuint                  kTreeImpostorTextureUnit = 19;
+static GLuint                        g_TreeImpostorTexArray = 0;
+static GLuint                        g_TreeImpostorProgram  = 0;
+static GLuint                        g_TreeImpostorVAO      = 0;
+static GLuint                        g_TreeImpostorQuadVBO  = 0;
+static GLuint                        g_TreeImpostorInstVBO  = 0;
+static size_t                        g_TreeImpostorInstCap  = 0;
+static std::vector<TreeImpostorInstance> g_VisibleImpostors;
+static GLint                         g_ImpLocView           = -1;
+static GLint                         g_ImpLocProj           = -1;
+static GLint                         g_ImpLocClipPlane      = -1;
+static GLint                         g_ImpLocAtlas          = -1;
+static GLint                         g_ImpLocMacroAlbedo    = -1;
+static GLint                         g_ImpLocCamPos         = -1;
+static GLint                         g_ImpLocSunDir         = -1;
+static GLint                         g_ImpLocSunCol         = -1;
+static GLint                         g_ImpLocAmbCol         = -1;
+static GLint                         g_ImpLocFogCol         = -1;
+static GLint                         g_ImpLocFogDensity     = -1;
+static GLint                         g_ImpLocLodFade        = -1;
+static GLint                         g_ImpLocOuterFade      = -1;
+static GLint                         g_ImpLocFadeCenter     = -1;
 
 // Paredes de mata fechada (Treelines)
 static std::vector<TreelineRibbon>   g_Treelines;
@@ -150,6 +187,9 @@ GLint  g_sidewalk_style_uniform      = -1;
 GLint  g_camera_pos_uniform          = -1;
 GLint  g_has_satellite_texture_uniform = -1;
 static GLint  g_has_terrain_pbr_maps_uniform = -1;
+static GLint  g_tree_lod_fade_uniform        = -1;
+static GLint  g_tree_outer_fade_uniform      = -1;
+static GLint  g_tree_fade_center_uniform     = -1;
 static GLuint g_TerrainMaterialsSamplerID  = 0;
 static int g_SidewalkStyle           = 0;
 std::vector<SceneMaterial> g_SceneMaterials;
@@ -4561,6 +4601,321 @@ static void AttachInstanceMatrixAttribs(const std::set<GLuint>& vaos, GLuint vbo
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
 
+void ReloadTreeImpostorShader()
+{
+    GLuint vs = LoadShader_Vertex("../../src/shader_tree_impostor_vertex.glsl");
+    GLuint fs = LoadShader_Fragment("../../src/shader_tree_impostor_fragment.glsl");
+    GLuint prog = CreateGpuProgram(vs, fs);
+    if (prog == 0)
+        return;
+    if (g_TreeImpostorProgram != 0)
+        glDeleteProgram(g_TreeImpostorProgram);
+    g_TreeImpostorProgram = prog;
+
+    g_ImpLocView        = glGetUniformLocation(prog, "view");
+    g_ImpLocProj        = glGetUniformLocation(prog, "projection");
+    g_ImpLocClipPlane   = glGetUniformLocation(prog, "clip_plane");
+    g_ImpLocAtlas       = glGetUniformLocation(prog, "TreeImpostorAtlas");
+    g_ImpLocMacroAlbedo = glGetUniformLocation(prog, "TerrainMacroAlbedo");
+    g_ImpLocCamPos      = glGetUniformLocation(prog, "camera_position");
+    g_ImpLocSunDir      = glGetUniformLocation(prog, "sun_direction");
+    g_ImpLocSunCol      = glGetUniformLocation(prog, "sun_color");
+    g_ImpLocAmbCol      = glGetUniformLocation(prog, "ambient_color");
+    g_ImpLocFogCol      = glGetUniformLocation(prog, "fog_color");
+    g_ImpLocFogDensity  = glGetUniformLocation(prog, "fog_density");
+    g_ImpLocLodFade     = glGetUniformLocation(prog, "tree_lod_fade");
+    g_ImpLocOuterFade   = glGetUniformLocation(prog, "tree_outer_fade");
+    g_ImpLocFadeCenter  = glGetUniformLocation(prog, "tree_fade_center");
+}
+
+void DestroyTreeImpostors()
+{
+    if (g_TreeImpostorTexArray != 0) { glDeleteTextures(1, &g_TreeImpostorTexArray); g_TreeImpostorTexArray = 0; }
+    if (g_TreeImpostorProgram != 0)  { glDeleteProgram(g_TreeImpostorProgram);   g_TreeImpostorProgram  = 0; }
+    if (g_TreeImpostorVAO != 0)      { glDeleteVertexArrays(1, &g_TreeImpostorVAO); g_TreeImpostorVAO  = 0; }
+    if (g_TreeImpostorQuadVBO != 0)  { glDeleteBuffers(1, &g_TreeImpostorQuadVBO); g_TreeImpostorQuadVBO = 0; }
+    if (g_TreeImpostorInstVBO != 0)  { glDeleteBuffers(1, &g_TreeImpostorInstVBO); g_TreeImpostorInstVBO = 0; }
+    g_TreeImpostorInstCap = 0;
+}
+
+static void BakeTreeImpostorAtlas()
+{
+    if (g_ForestSpecies.empty())
+        return;
+
+    DestroyTreeImpostors();
+
+    // Calcula bounding box combinada real de cada espécie para preservar proporção e escala exatas
+    for (size_t s = 0; s < g_ForestSpecies.size(); ++s)
+    {
+        ForestSpeciesData& sp = g_ForestSpecies[s];
+        glm::vec3 bmin( 1e9f,  1e9f,  1e9f);
+        glm::vec3 bmax(-1e9f, -1e9f, -1e9f);
+        bool any_bbox = false;
+        for (size_t k = 0; k < sp.shape_names.size(); ++k)
+        {
+            auto it = g_VirtualScene.find(sp.shape_names[k]);
+            if (it == g_VirtualScene.end())
+                continue;
+            bmin = glm::min(bmin, it->second.bbox_min);
+            bmax = glm::max(bmax, it->second.bbox_max);
+            any_bbox = true;
+        }
+        if (any_bbox)
+        {
+            sp.bbox_min = bmin;
+            sp.bbox_max = bmax;
+        }
+        const float max_xz = std::max(
+            std::max(std::fabs(sp.bbox_min.x), std::fabs(sp.bbox_max.x)),
+            std::max(std::fabs(sp.bbox_min.z), std::fabs(sp.bbox_max.z))
+        );
+        sp.impostor_half_w = std::max(0.5f, max_xz * 1.03f);
+        sp.impostor_y_min  = sp.bbox_min.y;
+        sp.impostor_y_max  = std::max(sp.bbox_min.y + 0.5f, sp.bbox_max.y * 1.03f);
+    }
+
+    const int kSize      = 256;
+    const int kViews     = 2;
+    const int total_layers = static_cast<int>(g_ForestSpecies.size()) * kViews;
+
+    GLint prev_fbo = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prev_fbo);
+    GLint prev_viewport[4] = { 0, 0, 0, 0 };
+    glGetIntegerv(GL_VIEWPORT, prev_viewport);
+    GLint prev_prog = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &prev_prog);
+
+    glGenTextures(1, &g_TreeImpostorTexArray);
+    glActiveTexture(GL_TEXTURE0 + kTreeImpostorTextureUnit);
+    glBindSampler(kTreeImpostorTextureUnit, 0);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, g_TreeImpostorTexArray);
+    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_SRGB8_ALPHA8, kSize, kSize, total_layers, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
+    const char* vs_bake_src = R"glsl(
+        #version 330 core
+        layout (location = 0) in vec4 aPos;
+        layout (location = 2) in vec2 aUv;
+        uniform mat4 u_mvp;
+        uniform float u_y_min;
+        uniform float u_y_max;
+        out vec2  v_uv;
+        out float v_h_norm;
+        void main()
+        {
+            gl_Position = u_mvp * aPos;
+            v_uv        = aUv;
+            v_h_norm    = clamp((aPos.y - u_y_min) / max(u_y_max - u_y_min, 0.1), 0.0, 1.0);
+        }
+    )glsl";
+
+    const char* fs_bake_src = R"glsl(
+        #version 330 core
+        in vec2  v_uv;
+        in float v_h_norm;
+        uniform sampler2D MaterialDiffuseTex;
+        uniform int       use_tex;
+        uniform vec3      u_kd;
+        out vec4 FragColor;
+        void main()
+        {
+            vec3 albedo = u_kd;
+            if (use_tex == 1)
+            {
+                vec4 tex = texture(MaterialDiffuseTex, v_uv);
+                if (tex.a < 0.42)
+                    discard;
+                albedo *= tex.rgb;
+            }
+            float ao = mix(0.45, 1.08, smoothstep(0.0, 0.85, v_h_norm));
+            FragColor = vec4(pow(max(albedo * ao, vec3(0.0)), vec3(1.0 / 2.2)), 1.0);
+        }
+    )glsl";
+
+    auto compile_inline = [](GLenum t, const char* s) -> GLuint {
+        GLuint sh = glCreateShader(t);
+        glShaderSource(sh, 1, &s, nullptr);
+        glCompileShader(sh);
+        return sh;
+    };
+    GLuint vs_b = compile_inline(GL_VERTEX_SHADER, vs_bake_src);
+    GLuint fs_b = compile_inline(GL_FRAGMENT_SHADER, fs_bake_src);
+    GLuint bake_prog = glCreateProgram();
+    glAttachShader(bake_prog, vs_b);
+    glAttachShader(bake_prog, fs_b);
+    glLinkProgram(bake_prog);
+    glDeleteShader(vs_b);
+    glDeleteShader(fs_b);
+
+    const GLint loc_mvp   = glGetUniformLocation(bake_prog, "u_mvp");
+    const GLint loc_ymin  = glGetUniformLocation(bake_prog, "u_y_min");
+    const GLint loc_ymax  = glGetUniformLocation(bake_prog, "u_y_max");
+    const GLint loc_tex   = glGetUniformLocation(bake_prog, "MaterialDiffuseTex");
+    const GLint loc_usetx = glGetUniformLocation(bake_prog, "use_tex");
+    const GLint loc_kd    = glGetUniformLocation(bake_prog, "u_kd");
+
+    GLuint bake_fbo = 0, bake_depth = 0;
+    glGenFramebuffers(1, &bake_fbo);
+    glGenRenderbuffers(1, &bake_depth);
+    glBindRenderbuffer(GL_RENDERBUFFER, bake_depth);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, kSize, kSize);
+    glBindFramebuffer(GL_FRAMEBUFFER, bake_fbo);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, bake_depth);
+
+    glViewport(0, 0, kSize, kSize);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_DEPTH_TEST);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+
+    glUseProgram(bake_prog);
+    glUniform1i(loc_tex, static_cast<GLint>(kMaterialTextureUnit));
+
+    const float kHalfPi = 1.5707963267948966f;
+    for (size_t s = 0; s < g_ForestSpecies.size(); ++s)
+    {
+        const ForestSpeciesData& sp = g_ForestSpecies[s];
+        const float hw       = sp.impostor_half_w;
+        const float y_min    = sp.impostor_y_min;
+        const float y_max    = sp.impostor_y_max;
+        const float y_mid    = 0.5f * (y_min + y_max);
+        const float half_h   = 0.5f * (y_max - y_min);
+        const float cam_dist = hw * 2.5f + 2.0f;
+
+        const glm::mat4 V = Matrix_Camera_View(
+            glm::vec4(0.0f, y_mid, cam_dist, 1.0f),
+            glm::vec4(0.0f, 0.0f, -1.0f, 0.0f),
+            glm::vec4(0.0f, 1.0f, 0.0f, 0.0f)
+        );
+        const glm::mat4 P = Matrix_Orthographic(-hw, hw, -half_h, half_h, -0.1f, -(cam_dist + hw * 2.5f + 2.0f));
+
+        glUniform1f(loc_ymin, y_min);
+        glUniform1f(loc_ymax, y_max);
+
+        for (int v_idx = 0; v_idx < kViews; ++v_idx)
+        {
+            const int layer = static_cast<int>(s) * kViews + v_idx;
+            glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, g_TreeImpostorTexArray, 0, layer);
+
+            // Limpa com cor escura de folhagem e alfa 0 para evitar halo preto nos mipmaps
+            glClearColor(0.14f, 0.21f, 0.09f, 0.0f);
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+            const glm::mat4 M = (v_idx == 0) ? Matrix_Identity() : Matrix_Rotate_Y(kHalfPi);
+            const glm::mat4 MVP = P * V * M;
+            glUniformMatrix4fv(loc_mvp, 1, GL_FALSE, glm::value_ptr(MVP));
+
+            for (size_t k = 0; k < sp.shape_names.size(); ++k)
+            {
+                auto it = g_VirtualScene.find(sp.shape_names[k]);
+                if (it == g_VirtualScene.end())
+                    continue;
+                const SceneObject& obj = it->second;
+                glBindVertexArray(obj.vertex_array_object_id);
+
+                if (obj.submeshes.empty())
+                {
+                    glUniform1i(loc_usetx, 0);
+                    glUniform3f(loc_kd, 0.25f, 0.45f, 0.18f);
+                    glDrawElements(
+                        obj.rendering_mode,
+                        static_cast<GLsizei>(obj.num_indices),
+                        GL_UNSIGNED_INT,
+                        reinterpret_cast<const void*>(obj.first_index * sizeof(GLuint))
+                    );
+                }
+                else
+                {
+                    for (size_t sm_idx = 0; sm_idx < obj.submeshes.size(); ++sm_idx)
+                    {
+                        const SceneSubMesh& sm = obj.submeshes[sm_idx];
+                        bool has_tex = false;
+                        glm::vec3 kd(1.0f);
+                        if (sm.material_index >= 0 && sm.material_index < static_cast<int>(g_SceneMaterials.size()))
+                        {
+                            const SceneMaterial& mat = g_SceneMaterials[sm.material_index];
+                            kd = mat.Kd;
+                            if (mat.diffuse_texture != 0)
+                            {
+                                BindSceneMaterialTexture(&mat);
+                                has_tex = true;
+                            }
+                        }
+                        glUniform1i(loc_usetx, has_tex ? 1 : 0);
+                        glUniform3f(loc_kd, std::pow(kd.r, 2.2f), std::pow(kd.g, 2.2f), std::pow(kd.b, 2.2f));
+                        glDrawElements(
+                            obj.rendering_mode,
+                            static_cast<GLsizei>(sm.num_indices),
+                            GL_UNSIGNED_INT,
+                            reinterpret_cast<const void*>(sm.first_index * sizeof(GLuint))
+                        );
+                    }
+                }
+                glBindVertexArray(0);
+            }
+        }
+    }
+
+    glActiveTexture(GL_TEXTURE0 + kTreeImpostorTextureUnit);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, g_TreeImpostorTexArray);
+    glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+
+    glDeleteFramebuffers(1, &bake_fbo);
+    glDeleteRenderbuffers(1, &bake_depth);
+    glDeleteProgram(bake_prog);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(prev_fbo));
+    glViewport(prev_viewport[0], prev_viewport[1], prev_viewport[2], prev_viewport[3]);
+    glEnable(GL_CULL_FACE);
+    glUseProgram(static_cast<GLuint>(prev_prog));
+    glActiveTexture(GL_TEXTURE0);
+
+    // Prepara shader e VAO instanciado dos impostors
+    ReloadTreeImpostorShader();
+    static const float kQuadVerts[12] = {
+        -1.0f, 0.0f,
+         1.0f, 0.0f,
+         1.0f, 1.0f,
+        -1.0f, 0.0f,
+         1.0f, 1.0f,
+        -1.0f, 1.0f
+    };
+    glGenVertexArrays(1, &g_TreeImpostorVAO);
+    glGenBuffers(1, &g_TreeImpostorQuadVBO);
+    glGenBuffers(1, &g_TreeImpostorInstVBO);
+
+    glBindVertexArray(g_TreeImpostorVAO);
+    glBindBuffer(GL_ARRAY_BUFFER, g_TreeImpostorQuadVBO);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(kQuadVerts), kQuadVerts, GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), reinterpret_cast<const void*>(0));
+
+    glBindBuffer(GL_ARRAY_BUFFER, g_TreeImpostorInstVBO);
+    glBufferData(GL_ARRAY_BUFFER, 256 * sizeof(TreeImpostorInstance), nullptr, GL_STREAM_DRAW);
+    g_TreeImpostorInstCap = 256;
+
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, sizeof(TreeImpostorInstance),
+                          reinterpret_cast<const void*>(offsetof(TreeImpostorInstance, pos_scale)));
+    glVertexAttribDivisor(1, 1);
+
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(TreeImpostorInstance),
+                          reinterpret_cast<const void*>(offsetof(TreeImpostorInstance, dim_layer)));
+    glVertexAttribDivisor(2, 1);
+
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindVertexArray(0);
+
+    printf("Tree impostor atlas baked: %zu especies (%d layers %dx%d SRGB8_ALPHA8).\n",
+           g_ForestSpecies.size(), total_layers, kSize, kSize);
+}
+
 static void UploadTreeForestGPU(PreparedTreeForestData& data)
 {
     if (!data.loaded || data.instances.empty())
@@ -4640,11 +4995,14 @@ static void UploadTreeForestGPU(PreparedTreeForestData& data)
     AttachInstanceMatrixAttribs(tree_vaos, g_TreeInstanceVBO);
 
     g_VisibleTreeMatrices.reserve(g_TreeInstances.size());
+    g_VisibleImpostors.reserve(g_TreeInstances.size());
     g_TreeCullCacheValid = false;
     g_TreeLastRenderAll  = false;
     g_TreeLoaded = true;
 
-    printf("Floresta 3D carregada (%zu especies + LOD, SpatialGrid %dx%d): %zu arvores, raio padrao %.0fm.\n",
+    BakeTreeImpostorAtlas();
+
+    printf("Floresta 3D carregada (%zu especies + Impostor 2D LOD, SpatialGrid %dx%d): %zu arvores, raio padrao %.0fm.\n",
            g_ForestSpecies.size(),
            g_TreeSpatialGrid.GetGridWidth(),
            g_TreeSpatialGrid.GetGridHeight(),
@@ -4661,7 +5019,17 @@ void BuildTreeForestAndAddToVirtualScene(
     UploadTreeForestGPU(data);
 }
 
-void DrawTreeForest(const glm::vec3& center, float radius)
+void DrawTreeForest(
+    const glm::mat4& view,
+    const glm::mat4& projection,
+    const glm::vec3& cam_pos,
+    const glm::vec3& center,
+    float            radius,
+    bool             reduced_detail,
+    bool             water_reflection,
+    bool             fog_enabled,
+    const glm::vec4& clip_plane
+)
 {
     const bool multi_species = !g_ForestSpecies.empty();
     if (!g_TreeLoaded || g_TreeInstances.empty() || (!multi_species && g_TreeInstanceVBO == 0))
@@ -4670,111 +5038,170 @@ void DrawTreeForest(const glm::vec3& center, float radius)
     const float effective_radius = (radius < 0.0f) ? g_TreeDrawRadius : radius;
     const bool  render_all       = (effective_radius <= 0.0f);
 
-    bool needs_update = !g_TreeCullCacheValid || (render_all != g_TreeLastRenderAll);
-    if (!needs_update && !render_all)
+    // Extrai os 6 planos do frustum (Gribb & Hartmann) para descartar árvores fora da câmera
+    const glm::mat4 vp = projection * view;
+    const glm::vec4 row0(vp[0][0], vp[1][0], vp[2][0], vp[3][0]);
+    const glm::vec4 row1(vp[0][1], vp[1][1], vp[2][1], vp[3][1]);
+    const glm::vec4 row2(vp[0][2], vp[1][2], vp[2][2], vp[3][2]);
+    const glm::vec4 row3(vp[0][3], vp[1][3], vp[2][3], vp[3][3]);
+    glm::vec4 planes[6] = {
+        row3 + row0,
+        row3 - row0,
+        row3 + row1,
+        row3 - row1,
+        row3 + row2,
+        row3 - row2
+    };
+    for (int p = 0; p < 6; ++p)
     {
-        const float move_dx = center.x - g_TreeLastCullCenter.x;
-        const float move_dz = center.z - g_TreeLastCullCenter.y;
-        needs_update = (std::fabs(effective_radius - g_TreeLastCullRadius) > 1e-3f)
-                    || (move_dx * move_dx + move_dz * move_dz >= 1.0f);
+        const float len = std::sqrt(planes[p].x * planes[p].x + planes[p].y * planes[p].y + planes[p].z * planes[p].z);
+        if (len > 1e-6f)
+            planes[p] /= len;
     }
 
-    if (needs_update)
+    auto sphere_in_frustum = [&](const glm::vec3& c, float r) -> bool {
+        for (int p = 0; p < 6; ++p)
+        {
+            if (planes[p].x * c.x + planes[p].y * c.y + planes[p].z * c.z + planes[p].w < -r)
+                return false;
+        }
+        return true;
+    };
+
+    g_VisibleTreeMatrices.clear();
+    g_VisibleImpostors.clear();
+    for (size_t s = 0; s < g_ForestSpecies.size(); ++s)
+        g_ForestSpecies[s].visible_matrices.clear();
+
+    const bool  use_impostors = multi_species && (g_TreeImpostorTexArray != 0) && (g_TreeImpostorProgram != 0);
+    const float lod_fade_start = (reduced_detail || water_reflection) ? 28.0f : 115.0f;
+    const float lod_fade_end   = (reduced_detail || water_reflection) ? 44.0f : 155.0f;
+    const float emit_3d_max    = lod_fade_end + 10.0f;
+    const float emit_2d_min    = std::max(0.0f, lod_fade_start - 10.0f);
+    const float emit_3d_max2   = emit_3d_max * emit_3d_max;
+    const float emit_2d_min2   = emit_2d_min * emit_2d_min;
+    const float understory_r   = (reduced_detail || water_reflection) ? 35.0f : 95.0f;
+    const float understory_r2  = understory_r * understory_r;
+
+    const float outer_fade_end   = render_all ? 1e6f : effective_radius;
+    const float outer_fade_start = render_all ? 1e6f : std::max(0.0f, effective_radius - 35.0f);
+
+    size_t visible_total = 0;
+    auto push_tree = [&](size_t idx, float cam_dist_sq) {
+        const TreeInstanceData& inst = g_TreeInstances[idx];
+        const int sp_idx = inst.species_index;
+
+        float half_w = 4.0f;
+        float y_max  = 9.0f;
+        bool  is_under = false;
+        if (multi_species && sp_idx >= 0 && sp_idx < static_cast<int>(g_ForestSpecies.size()))
+        {
+            const ForestSpeciesData& sp = g_ForestSpecies[sp_idx];
+            half_w   = sp.impostor_half_w;
+            y_max    = sp.impostor_y_max;
+            is_under = sp.is_understory;
+        }
+
+        const float sph_r = std::max(half_w, 0.5f * y_max) * inst.scale + 1.5f;
+        const glm::vec3 sph_c(inst.position.x, inst.position.y + 0.5f * y_max * inst.scale, inst.position.z);
+        if (!sphere_in_frustum(sph_c, sph_r))
+            return;
+
+        if (is_under && cam_dist_sq > understory_r2)
+            return;
+
+        if (multi_species && sp_idx >= 0 && sp_idx < static_cast<int>(g_ForestSpecies.size()))
+        {
+            ForestSpeciesData& sp = g_ForestSpecies[sp_idx];
+            const bool want_3d = !use_impostors || (cam_dist_sq <= emit_3d_max2);
+            const bool want_2d = use_impostors && (cam_dist_sq >= emit_2d_min2);
+
+            if (want_3d)
+                sp.visible_matrices.push_back(inst.model);
+
+            if (want_2d)
+            {
+                const uint32_t h = HashTreePos(inst.position.x, inst.position.z);
+                const int view_var = static_cast<int>(h & 1u);
+                const int layer    = sp_idx * 2 + view_var;
+                const float signed_layer = ((h & 2u) != 0u) ? -static_cast<float>(layer + 1) : static_cast<float>(layer + 1);
+
+                TreeImpostorInstance imp;
+                imp.pos_scale = glm::vec4(inst.position, inst.scale);
+                imp.dim_layer = glm::vec4(sp.impostor_half_w, sp.impostor_y_min, sp.impostor_y_max, signed_layer);
+                g_VisibleImpostors.push_back(imp);
+            }
+
+            if (want_3d || want_2d)
+                ++visible_total;
+            return;
+        }
+
+        g_VisibleTreeMatrices.push_back(inst.model);
+        ++visible_total;
+    };
+
+    if (render_all)
     {
-        g_VisibleTreeMatrices.clear();
+        for (size_t i = 0; i < g_TreeInstances.size(); ++i)
+        {
+            const float dx = g_TreeInstances[i].position.x - cam_pos.x;
+            const float dz = g_TreeInstances[i].position.z - cam_pos.z;
+            push_tree(i, dx * dx + dz * dz);
+        }
+    }
+    else
+    {
+        g_TreeSpatialGrid.QueryRadius(
+            center.x,
+            center.z,
+            effective_radius,
+            [&](size_t idx, float /*grid_dist_sq*/)
+            {
+                const float dx = g_TreeInstances[idx].position.x - cam_pos.x;
+                const float dz = g_TreeInstances[idx].position.z - cam_pos.z;
+                push_tree(idx, dx * dx + dz * dz);
+            }
+        );
+    }
+
+    g_LastVisibleTreeCount = visible_total;
+
+    if (multi_species)
+    {
         for (size_t s = 0; s < g_ForestSpecies.size(); ++s)
-            g_ForestSpecies[s].visible_matrices.clear();
-
-        float detail_r = 260.0f;
-        if (!render_all)
-            detail_r = (effective_radius <= 125.0f) ? std::min(effective_radius, 90.0f) : std::min(effective_radius, 260.0f);
-        const float detail_r2     = detail_r * detail_r;
-        const float understory_r  = std::min(detail_r, 140.0f);
-        const float understory_r2 = understory_r * understory_r;
-
-        auto push_tree = [&](size_t idx, float dist_sq, const glm::mat4& mat) {
-            if (multi_species && dist_sq <= detail_r2)
-            {
-                int sp_idx = g_TreeInstances[idx].species_index;
-                if (sp_idx >= 0 && sp_idx < static_cast<int>(g_ForestSpecies.size()))
-                {
-                    if (g_ForestSpecies[sp_idx].is_understory && dist_sq > understory_r2)
-                        return;
-                    g_ForestSpecies[sp_idx].visible_matrices.push_back(mat);
-                    return;
-                }
-            }
-            g_VisibleTreeMatrices.push_back(mat);
-        };
-
-        if (render_all)
         {
-            for (size_t i = 0; i < g_TreeInstances.size(); ++i)
+            ForestSpeciesData& sp = g_ForestSpecies[s];
+            if (!sp.visible_matrices.empty())
             {
-                const float dx = g_TreeInstances[i].position.x - center.x;
-                const float dz = g_TreeInstances[i].position.z - center.z;
-                push_tree(i, dx * dx + dz * dz, g_TreeInstances[i].model);
+                glBindBuffer(GL_ARRAY_BUFFER, sp.instance_vbo);
+                if (sp.visible_matrices.size() > sp.instance_vbo_capacity)
+                {
+                    sp.instance_vbo_capacity = sp.visible_matrices.size() + 64;
+                    glBufferData(GL_ARRAY_BUFFER, sp.instance_vbo_capacity * sizeof(glm::mat4), nullptr, GL_STREAM_DRAW);
+                }
+                glBufferSubData(GL_ARRAY_BUFFER, 0, sp.visible_matrices.size() * sizeof(glm::mat4), sp.visible_matrices.data());
             }
         }
-        else
-        {
-            const float fade_band = std::min(30.0f, effective_radius * 0.25f);
-            const float inner_r   = std::max(0.0f, effective_radius - fade_band);
-            const float inner_r2  = inner_r * inner_r;
-
-            g_TreeSpatialGrid.QueryRadius(
-                center.x,
-                center.z,
-                effective_radius,
-                [&](size_t idx, float dist_sq)
-                {
-                    if (dist_sq <= inner_r2 || fade_band <= 1e-3f)
-                    {
-                        push_tree(idx, dist_sq, g_TreeInstances[idx].model);
-                    }
-                    else
-                    {
-                        const float dist = std::sqrt(dist_sq);
-                        const float t    = std::max(0.0f, std::min(1.0f, (effective_radius - dist) / fade_band));
-                        const float s    = t * t * (3.0f - 2.0f * t);
-                        if (s >= 0.05f)
-                            push_tree(idx, dist_sq, g_TreeInstances[idx].model * Matrix_Scale(s, s, s));
-                    }
-                }
-            );
-        }
-
-        if (multi_species)
-        {
-            for (size_t s = 0; s < g_ForestSpecies.size(); ++s)
-            {
-                ForestSpeciesData& sp = g_ForestSpecies[s];
-                if (!sp.visible_matrices.empty())
-                {
-                    glBindBuffer(GL_ARRAY_BUFFER, sp.instance_vbo);
-                    glBufferData(GL_ARRAY_BUFFER, sp.visible_matrices.size() * sizeof(glm::mat4), sp.visible_matrices.data(), GL_STREAM_DRAW);
-                }
-            }
-            glBindBuffer(GL_ARRAY_BUFFER, 0);
-        }
-        if (!g_VisibleTreeMatrices.empty())
-        {
-            glBindBuffer(GL_ARRAY_BUFFER, g_TreeInstanceVBO);
-            glBufferData(GL_ARRAY_BUFFER, g_TreeInstances.size() * sizeof(glm::mat4), nullptr, GL_STREAM_DRAW);
-            glBufferSubData(GL_ARRAY_BUFFER, 0, g_VisibleTreeMatrices.size() * sizeof(glm::mat4), g_VisibleTreeMatrices.data());
-            glBindBuffer(GL_ARRAY_BUFFER, 0);
-        }
-
-        g_TreeLastCullCenter = glm::vec2(center.x, center.z);
-        g_TreeLastCullRadius = effective_radius;
-        g_TreeLastRenderAll  = render_all;
-        g_TreeCullCacheValid = true;
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+    }
+    if (!g_VisibleTreeMatrices.empty())
+    {
+        glBindBuffer(GL_ARRAY_BUFFER, g_TreeInstanceVBO);
+        glBufferSubData(GL_ARRAY_BUFFER, 0, g_VisibleTreeMatrices.size() * sizeof(glm::mat4), g_VisibleTreeMatrices.data());
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
     }
 
     if (multi_species)
     {
         glUniform1i(g_use_instancing_uniform, 1);
         glUniform1i(g_object_id_uniform, 22); // TREE_FOLIAGE
+        if (g_tree_lod_fade_uniform >= 0)
+            glUniform2f(g_tree_lod_fade_uniform, use_impostors ? lod_fade_start : 1e6f, use_impostors ? lod_fade_end : 1e6f);
+        if (g_tree_outer_fade_uniform >= 0)
+            glUniform2f(g_tree_outer_fade_uniform, outer_fade_start, outer_fade_end);
+        if (g_tree_fade_center_uniform >= 0)
+            glUniform3f(g_tree_fade_center_uniform, center.x, center.y, center.z);
         glDisable(GL_CULL_FACE);
 
         for (size_t s = 0; s < g_ForestSpecies.size(); ++s)
@@ -4787,21 +5214,56 @@ void DrawTreeForest(const glm::vec3& center, float radius)
                 DrawVirtualObjectInstancedWithMaterials(sp.shape_names[k].c_str(), cnt);
         }
 
-        glEnable(GL_CULL_FACE);
+        glUniform1i(g_use_instancing_uniform, 0);
 
-        if (!g_VisibleTreeMatrices.empty())
+        // Renderiza todas as árvores distantes em 1 único draw instanciado com impostor 2D por espécie
+        if (!g_VisibleImpostors.empty() && g_TreeImpostorProgram != 0 && g_TreeImpostorTexArray != 0)
         {
-            const GLsizei lod_count = static_cast<GLsizei>(g_VisibleTreeMatrices.size());
-            glUniform1i(g_object_id_uniform, TREE_TRUNK);
-            for (size_t i = 0; i < g_TreeTrunkShapes.size(); ++i)
-                DrawVirtualObjectInstanced(g_TreeTrunkShapes[i].c_str(), lod_count);
+            glBindBuffer(GL_ARRAY_BUFFER, g_TreeImpostorInstVBO);
+            if (g_VisibleImpostors.size() > g_TreeImpostorInstCap)
+            {
+                g_TreeImpostorInstCap = g_VisibleImpostors.size() + 256;
+                glBufferData(GL_ARRAY_BUFFER, g_TreeImpostorInstCap * sizeof(TreeImpostorInstance), nullptr, GL_STREAM_DRAW);
+            }
+            glBufferSubData(GL_ARRAY_BUFFER, 0, g_VisibleImpostors.size() * sizeof(TreeImpostorInstance), g_VisibleImpostors.data());
+            glBindBuffer(GL_ARRAY_BUFFER, 0);
 
-            glUniform1i(g_object_id_uniform, TREE_CANOPY);
-            for (size_t i = 0; i < g_TreeCanopyShapes.size(); ++i)
-                DrawVirtualObjectInstanced(g_TreeCanopyShapes[i].c_str(), lod_count);
+            const glm::vec4 sun_dir = g_Lighting.GetSunDirection();
+            const glm::vec3 sun_col = g_Lighting.GetSunColor();
+            const glm::vec3 amb_col = g_Lighting.GetAmbientColor();
+            const glm::vec3 fog_col = g_Lighting.GetSkyColor();
+            const float     fog_den = fog_enabled ? g_Lighting.GetEffectiveFogDensity() : 0.0f;
+
+            glUseProgram(g_TreeImpostorProgram);
+            if (g_ImpLocView >= 0)       glUniformMatrix4fv(g_ImpLocView, 1, GL_FALSE, glm::value_ptr(view));
+            if (g_ImpLocProj >= 0)       glUniformMatrix4fv(g_ImpLocProj, 1, GL_FALSE, glm::value_ptr(projection));
+            if (g_ImpLocClipPlane >= 0)  glUniform4fv(g_ImpLocClipPlane, 1, glm::value_ptr(clip_plane));
+            if (g_ImpLocCamPos >= 0)     glUniform4f(g_ImpLocCamPos, cam_pos.x, cam_pos.y, cam_pos.z, 1.0f);
+            if (g_ImpLocSunDir >= 0)     glUniform4fv(g_ImpLocSunDir, 1, glm::value_ptr(sun_dir));
+            if (g_ImpLocSunCol >= 0)     glUniform3fv(g_ImpLocSunCol, 1, glm::value_ptr(sun_col));
+            if (g_ImpLocAmbCol >= 0)     glUniform3fv(g_ImpLocAmbCol, 1, glm::value_ptr(amb_col));
+            if (g_ImpLocFogCol >= 0)     glUniform3fv(g_ImpLocFogCol, 1, glm::value_ptr(fog_col));
+            if (g_ImpLocFogDensity >= 0) glUniform1f(g_ImpLocFogDensity, fog_den);
+            if (g_ImpLocLodFade >= 0)    glUniform2f(g_ImpLocLodFade, lod_fade_start, lod_fade_end);
+            if (g_ImpLocOuterFade >= 0)  glUniform2f(g_ImpLocOuterFade, outer_fade_start, outer_fade_end);
+            if (g_ImpLocFadeCenter >= 0) glUniform3f(g_ImpLocFadeCenter, center.x, center.y, center.z);
+
+            glActiveTexture(GL_TEXTURE0 + kTreeImpostorTextureUnit);
+            glBindSampler(kTreeImpostorTextureUnit, 0);
+            glBindTexture(GL_TEXTURE_2D_ARRAY, g_TreeImpostorTexArray);
+            if (g_ImpLocAtlas >= 0)
+                glUniform1i(g_ImpLocAtlas, static_cast<GLint>(kTreeImpostorTextureUnit));
+            if (g_ImpLocMacroAlbedo >= 0)
+                glUniform1i(g_ImpLocMacroAlbedo, 5); // TerrainMacroAlbedo já ligado na unidade 5
+
+            glBindVertexArray(g_TreeImpostorVAO);
+            glDrawArraysInstanced(GL_TRIANGLES, 0, 6, static_cast<GLsizei>(g_VisibleImpostors.size()));
+            glBindVertexArray(0);
+            glActiveTexture(GL_TEXTURE0);
+            glUseProgram(g_GpuProgramID);
         }
 
-        glUniform1i(g_use_instancing_uniform, 0);
+        glEnable(GL_CULL_FACE);
 
         if (g_SelectedTreeIndex >= 0 && g_SelectedTreeIndex < static_cast<int>(g_TreeInstances.size()))
         {
@@ -4863,7 +5325,7 @@ void DrawTreeForest(const glm::vec3& center, float radius)
 
 size_t GetVisibleTreeCount()
 {
-    return g_VisibleTreeMatrices.size();
+    return g_LastVisibleTreeCount;
 }
 
 size_t GetTotalTreeCount()
@@ -5750,6 +6212,9 @@ void LoadShadersFromFiles()
     g_clip_plane_uniform           = glGetUniformLocation(g_GpuProgramID, "clip_plane");
     g_has_water_system_uniform     = glGetUniformLocation(g_GpuProgramID, "has_water_system");
     g_sidewalk_style_uniform       = glGetUniformLocation(g_GpuProgramID, "sidewalk_style");
+    g_tree_lod_fade_uniform        = glGetUniformLocation(g_GpuProgramID, "tree_lod_fade");
+    g_tree_outer_fade_uniform      = glGetUniformLocation(g_GpuProgramID, "tree_outer_fade");
+    g_tree_fade_center_uniform     = glGetUniformLocation(g_GpuProgramID, "tree_fade_center");
     g_camera_pos_uniform           = glGetUniformLocation(g_GpuProgramID, "camera_position");
     g_has_satellite_texture_uniform = glGetUniformLocation(g_GpuProgramID, "has_satellite_texture");
     g_has_terrain_pbr_maps_uniform  = glGetUniformLocation(g_GpuProgramID, "has_terrain_pbr_maps");

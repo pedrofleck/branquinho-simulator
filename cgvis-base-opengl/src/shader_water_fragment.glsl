@@ -34,6 +34,7 @@ uniform float u_Time;
 uniform vec3  u_CameraPos;
 uniform float u_WaterPlaneY;
 uniform int   u_HasPlanarReflection;
+uniform int   u_HasRefraction;
 uniform float u_NearPlane;
 uniform float u_FarPlane;
 uniform int   u_IsPerspective;
@@ -241,47 +242,48 @@ void main()
     float water_depth_ndc    = gl_FragCoord.z;
     float water_linear_depth = LinearizeDepth(water_depth_ndc);
 
-    // Distorção proporcional à proximidade, suavizada perto das margens
-    float shore_distort_damp = smoothstep(0.05, 1.25, v_ShoreDist);
-    vec2  refract_offset     = perturb_xz * u_RefractionDistortion * shore_distort_damp;
-    vec2  refract_uv         = clamp(screen_uv + refract_offset, vec2(0.002), vec2(0.998));
-
-    float scene_depth_sample = texture(u_RefractionDepthTex, refract_uv).r;
-    float scene_linear_depth = LinearizeDepth(scene_depth_sample);
-
-    // Evita vazamento de objetos acima da água na refração
-    if (scene_linear_depth < water_linear_depth - 0.02)
-    {
-        refract_uv         = screen_uv;
-        scene_depth_sample = texture(u_RefractionDepthTex, screen_uv).r;
-        scene_linear_depth = LinearizeDepth(scene_depth_sample);
-    }
-
-    float real_water_depth = max(0.0, scene_linear_depth - water_linear_depth);
-
     // Ruído orgânico para variar a profundidade aparente e a linha de espuma
     float organic_noise = texture(u_WaterDetailMap, world_xz * u_FoamScale + u_FlowSpeed1 * (u_Time * 0.35)).a;
     float fake_depth    = clamp(v_ShoreDist * u_FakeDepthSlope + (organic_noise - 0.5) * 0.45, 0.0, u_FakeDepthMax);
-    float effective_depth = max(real_water_depth, fake_depth);
 
-    // ------------------------------------------------------------------------
-    // 3. Refração + Absorção Física Beer-Lambert (Paleta Escura/Abissal)
-    // ------------------------------------------------------------------------
-    vec3 refract_srgb   = texture(u_RefractionColorTex, refract_uv).rgb;
-    vec3 refract_linear = pow(max(refract_srgb, vec3(0.0)), vec3(2.2));
-
-    // Atenuação exponencial por canal RGB (Beer-Lambert)
-    vec3 transmittance = exp(-effective_depth * u_Extinction);
-    vec3 bed_tinted    = refract_linear * mix(u_ShallowColor, vec3(1.0), 0.38);
-
-    // No fundo, transita rapidamente da cor rasa azul-petróleo escuro para azul-abissal quase preto
-    float deep_blend = 1.0 - exp(-effective_depth * 0.42);
-    vec3  water_body_col = mix(u_ShallowColor, u_DeepColor, clamp(deep_blend, 0.0, 1.0));
-    vec3  subsurface     = mix(water_body_col, bed_tinted, transmittance);
+    float effective_depth = fake_depth;
+    vec3  subsurface      = mix(u_ShallowColor, u_DeepColor, clamp(1.0 - exp(-effective_depth * 0.48), 0.0, 1.0));
 
     // Iluminação difusa suave no volume raso (respeita ciclo solar dia/noite)
     float sun_wrap = max(0.10, dot(n, l) * 0.55 + 0.45);
     vec3  water_illumination = ambient_color + sun_color * sun_wrap;
+
+    if (u_HasRefraction == 1)
+    {
+        // Distorção proporcional à proximidade, suavizada perto das margens
+        float shore_distort_damp = smoothstep(0.05, 1.25, v_ShoreDist);
+        vec2  refract_offset     = perturb_xz * u_RefractionDistortion * shore_distort_damp;
+        vec2  refract_uv         = clamp(screen_uv + refract_offset, vec2(0.002), vec2(0.998));
+
+        float scene_depth_sample = texture(u_RefractionDepthTex, refract_uv).r;
+        float scene_linear_depth = LinearizeDepth(scene_depth_sample);
+
+        // Evita vazamento de objetos acima da água na refração
+        if (scene_linear_depth < water_linear_depth - 0.02)
+        {
+            refract_uv         = screen_uv;
+            scene_depth_sample = texture(u_RefractionDepthTex, screen_uv).r;
+            scene_linear_depth = LinearizeDepth(scene_depth_sample);
+        }
+
+        float real_water_depth = max(0.0, scene_linear_depth - water_linear_depth);
+        effective_depth = max(real_water_depth, fake_depth);
+
+        // Refração + Absorção Física Beer-Lambert (Paleta Escura/Abissal)
+        vec3 refract_srgb   = texture(u_RefractionColorTex, refract_uv).rgb;
+        vec3 refract_linear = pow(max(refract_srgb, vec3(0.0)), vec3(2.2));
+
+        vec3 transmittance  = exp(-effective_depth * u_Extinction);
+        vec3 bed_tinted     = refract_linear * mix(u_ShallowColor, vec3(1.0), 0.38);
+        float deep_blend    = 1.0 - exp(-effective_depth * 0.42);
+        vec3 water_body_col = mix(u_ShallowColor, u_DeepColor, clamp(deep_blend, 0.0, 1.0));
+        subsurface          = mix(water_body_col, bed_tinted, transmittance);
+    }
     subsurface *= mix(vec3(1.0), water_illumination, 0.65);
 
     // ------------------------------------------------------------------------

@@ -957,8 +957,31 @@ void Lighting::RestoreStreetLamps(const std::vector<LightPoleInstance>& snapshot
 // Renderiza a estrutura metálica (pole_Cube) e o bulbo luminoso (light_Cube.001)
 // dos postes dentro do raio max_dist (<= 0 desativa culling).
 // ----------------------------------------------------------------------------
-void Lighting::DrawLightPoles(const glm::vec3& cull_pos, float max_dist) const
+void Lighting::DrawLightPoles(const glm::mat4& view, const glm::mat4& projection, const glm::vec3& cull_pos, float max_dist) const
 {
+    if (light_poles.empty())
+        return;
+
+    const glm::mat4 vp = projection * view;
+    const glm::vec4 row0(vp[0][0], vp[1][0], vp[2][0], vp[3][0]);
+    const glm::vec4 row1(vp[0][1], vp[1][1], vp[2][1], vp[3][1]);
+    const glm::vec4 row2(vp[0][2], vp[1][2], vp[2][2], vp[3][2]);
+    const glm::vec4 row3(vp[0][3], vp[1][3], vp[2][3], vp[3][3]);
+    glm::vec4 planes[6] = {
+        row3 + row0,
+        row3 - row0,
+        row3 + row1,
+        row3 - row1,
+        row3 + row2,
+        row3 - row2
+    };
+    for (int p = 0; p < 6; ++p)
+    {
+        const float len = std::sqrt(planes[p].x * planes[p].x + planes[p].y * planes[p].y + planes[p].z * planes[p].z);
+        if (len > 1e-6f)
+            planes[p] /= len;
+    }
+
     const float max_dist2 = (max_dist > 0.0f) ? (max_dist * max_dist) : 0.0f;
 
     for (size_t i = 0; i < light_poles.size(); ++i)
@@ -970,6 +993,24 @@ void Lighting::DrawLightPoles(const glm::vec3& cull_pos, float max_dist) const
             if (dx * dx + dz * dz > max_dist2)
                 continue;
         }
+
+        const float sph_r = 7.5f * light_poles[i].scale + 1.5f;
+        const glm::vec3 sph_c(
+            light_poles[i].ground_position.x,
+            light_poles[i].ground_position.y + 5.5f * light_poles[i].scale,
+            light_poles[i].ground_position.z
+        );
+        bool visible = true;
+        for (int p = 0; p < 6; ++p)
+        {
+            if (planes[p].x * sph_c.x + planes[p].y * sph_c.y + planes[p].z * sph_c.z + planes[p].w < -sph_r)
+            {
+                visible = false;
+                break;
+            }
+        }
+        if (!visible)
+            continue;
 
         glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(light_poles[i].model_matrix));
 

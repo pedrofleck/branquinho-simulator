@@ -274,6 +274,7 @@ Water::Water()
     , m_CameraPosUniform(-1)
     , m_WaterPlaneYUniform(-1)
     , m_HasPlanarReflUniform(-1)
+    , m_HasRefractionUniform(-1)
     , m_NearPlaneUniform(-1)
     , m_FarPlaneUniform(-1)
     , m_IsPerspectiveUniform(-1)
@@ -320,6 +321,8 @@ Water::Water()
     , m_RefractionFbo(0)
     , m_RefractionColorTex(0)
     , m_RefractionDepthTex(0)
+    , m_LastReflRenderTime(-1.0)
+    , m_HasValidReflection(false)
 {
     for (int i = 0; i < kMaxRipples; ++i)
         m_Ripples[i] = glm::vec4(0.0f, 0.0f, -100.0f, 0.0f);
@@ -366,6 +369,7 @@ void Water::ReloadShaders()
     m_CameraPosUniform        = glGetUniformLocation(m_ProgramID, "u_CameraPos");
     m_WaterPlaneYUniform      = glGetUniformLocation(m_ProgramID, "u_WaterPlaneY");
     m_HasPlanarReflUniform    = glGetUniformLocation(m_ProgramID, "u_HasPlanarReflection");
+    m_HasRefractionUniform    = glGetUniformLocation(m_ProgramID, "u_HasRefraction");
     m_NearPlaneUniform        = glGetUniformLocation(m_ProgramID, "u_NearPlane");
     m_FarPlaneUniform         = glGetUniformLocation(m_ProgramID, "u_FarPlane");
     m_IsPerspectiveUniform    = glGetUniformLocation(m_ProgramID, "u_IsPerspective");
@@ -458,7 +462,41 @@ bool Water::IsPointInWater(float world_x, float world_z) const
     return w >= 0.30f;
 }
 
-bool Water::ShouldRenderPlanarReflection(const glm::vec3& cam_pos) const
+void Water::SetQuality(int quality)
+{
+    if (quality < 0) quality = 0;
+    if (quality > 2) quality = 2;
+
+    if (quality == 2) // Alta: reflexo 50% a 60 FPS + refração completa
+    {
+        config.reflection_scale   = 0.50f;
+        config.reflection_max_fps = 0.0f;
+        config.enable_refraction  = true;
+    }
+    else if (quality == 1) // Média: reflexo 33% a 30 FPS + refração completa
+    {
+        config.reflection_scale   = 0.33f;
+        config.reflection_max_fps = 30.0f;
+        config.enable_refraction  = true;
+    }
+    else // Baixa: sem CaptureSceneRefraction (profundidade sintética), reflexo 33% a 30 FPS
+    {
+        config.reflection_scale   = 0.33f;
+        config.reflection_max_fps = 30.0f;
+        config.enable_refraction  = false;
+    }
+
+    if (m_Initialized && m_Width > 0 && m_Height > 0)
+    {
+        const float rscale = ClampF(config.reflection_scale, 0.25f, 1.0f);
+        const int new_rw = std::max(1, static_cast<int>(static_cast<float>(m_Width)  * rscale));
+        const int new_rh = std::max(1, static_cast<int>(static_cast<float>(m_Height) * rscale));
+        if (new_rw != m_ReflWidth || new_rh != m_ReflHeight)
+            RebuildFramebuffers();
+    }
+}
+
+bool Water::ShouldRenderPlanarReflection(const glm::vec3& cam_pos, double cur_time) const
 {
     if (!IsReady() || !config.enable_planar_reflection || m_ReflectionFbo == 0)
         return false;
@@ -467,7 +505,16 @@ bool Water::ShouldRenderPlanarReflection(const glm::vec3& cam_pos) const
     float dx = cam_pos.x - m_WaterCenterXZ.x;
     float dz = cam_pos.z - m_WaterCenterXZ.z;
     float max_r = std::sqrt(m_WaterMaxDistSq) + 850.0f;
-    return (dx * dx + dz * dz) <= (max_r * max_r);
+    if ((dx * dx + dz * dz) > (max_r * max_r))
+        return false;
+
+    if (cur_time >= 0.0 && config.reflection_max_fps > 0.0f && m_HasValidReflection)
+    {
+        const double min_interval = 1.0 / static_cast<double>(config.reflection_max_fps);
+        if ((cur_time - m_LastReflRenderTime) < min_interval)
+            return false;
+    }
+    return true;
 }
 
 glm::mat4 Water::ComputeReflectionViewMatrix(const Camera& camera, const Bus& bus) const
@@ -482,10 +529,14 @@ glm::mat4 Water::ComputeReflectionViewMatrix(const Camera& camera, const Bus& bu
     return Matrix_Camera_View(refl_pos, refl_dir, refl_up);
 }
 
-void Water::BeginReflectionPass() const
+void Water::BeginReflectionPass(double cur_time) const
 {
     if (m_ReflectionFbo == 0)
         return;
+
+    if (cur_time >= 0.0)
+        m_LastReflRenderTime = cur_time;
+    m_HasValidReflection = true;
 
     glDisable(GL_MULTISAMPLE);
     glBindFramebuffer(GL_FRAMEBUFFER, m_ReflectionFbo);
@@ -553,7 +604,9 @@ void Water::Draw(
     glUniform1f(m_TimeUniform,          m_Time);
     glUniform3fv(m_CameraPosUniform,    1, glm::value_ptr(camera_pos));
     glUniform1f(m_WaterPlaneYUniform,   m_WaterPlaneY);
-    glUniform1i(m_HasPlanarReflUniform, (config.enable_planar_reflection && m_ReflectionColorTex != 0) ? 1 : 0);
+    glUniform1i(m_HasPlanarReflUniform, (config.enable_planar_reflection && m_HasValidReflection && m_ReflectionColorTex != 0) ? 1 : 0);
+    if (m_HasRefractionUniform >= 0)
+        glUniform1i(m_HasRefractionUniform, (config.enable_refraction && m_RefractionColorTex != 0 && m_RefractionDepthTex != 0) ? 1 : 0);
     glUniform1f(m_NearPlaneUniform,     std::fabs(near_plane));
     glUniform1f(m_FarPlaneUniform,      std::fabs(far_plane));
     glUniform1i(m_IsPerspectiveUniform, is_perspective ? 1 : 0);
@@ -973,6 +1026,8 @@ void Water::DestroyFramebuffers()
 void Water::RebuildFramebuffers()
 {
     DestroyFramebuffers();
+    m_HasValidReflection = false;
+    m_LastReflRenderTime = -1.0;
 
     if (m_Width <= 0 || m_Height <= 0)
         return;

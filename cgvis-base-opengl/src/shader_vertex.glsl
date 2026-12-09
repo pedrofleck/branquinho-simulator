@@ -78,10 +78,13 @@ void main()
     // Posição do vértice atual no sistema de coordenadas local do modelo.
     position_model = model_coefficients;
 
-    // Normal do vértice atual no sistema de coordenadas global (World).
-    // Veja slides 123-151 do documento Aula_07_Transformacoes_Geometricas_3D.pdf.
-    normal = inverse(transpose(active_model)) * vec4(normal_coefficients.xyz, 0.0);
-    normal.w = 0.0;
+    // Normal do vértice atual no sistema de coordenadas global (World) via matriz adjunta 3x3 (evita inverse(mat4) por vértice).
+    mat3 m3 = mat3(active_model);
+    vec3 c0 = cross(m3[1], m3[2]);
+    vec3 c1 = cross(m3[2], m3[0]);
+    vec3 c2 = cross(m3[0], m3[1]);
+    float det_sign = (dot(m3[0], c0) < 0.0) ? -1.0 : 1.0;
+    normal = vec4((mat3(c0, c1, c2) * normal_coefficients.xyz) * det_sign, 0.0);
 
     // Coordenadas de textura obtidas do arquivo OBJ (se existirem!)
     texcoords = texture_coefficients;

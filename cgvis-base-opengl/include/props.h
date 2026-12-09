@@ -57,6 +57,10 @@ struct PropCatalogEntry
     bool                     random_yaw    = false;
     bool                     fence_mode    = false;
     bool                     is_treeline_strip = false;
+    GLuint                   instance_vbo          = 0;
+    size_t                   instance_vbo_capacity = 0;
+    mutable std::vector<glm::mat4> visible_matrices;
+    bool                     instancing_ready      = false;
 };
 
 struct PropInstance
@@ -91,6 +95,7 @@ public:
     PropManager();
 
     bool Init(const char* catalog_path, const char* instances_path);
+    void Destroy();
     bool ReloadInstances();
     void ReloadAllEditable();
     void RefreshTerrainHeights();
@@ -105,7 +110,7 @@ public:
     bool UndoLastAction();
 
     void Update(GLFWwindow* window, double deltaT, const Camera& camera, const Bus& bus);
-    void Draw(const glm::vec3& focus_pos, float max_dist) const;
+    void Draw(const glm::mat4& view, const glm::mat4& projection, const glm::vec3& focus_pos, float max_dist) const;
     void DrawGhostPreview() const;
     void SetStopPassengers(int prop_id, int count);
     int  GetStopPassengers(int prop_id) const;
@@ -210,6 +215,8 @@ private:
     void FlipSelectedOrGhost180();
 
     void DrawPropObject(const PropCatalogEntry& cat, const glm::mat4& model_mat, const glm::vec3& tint, float alpha) const;
+    void InitCatalogInstancing(PropCatalogEntry& cat);
+    void DrawCatalogInstanced(const PropCatalogEntry& cat, GLsizei instance_count) const;
 };
 
 extern PropManager g_Props;

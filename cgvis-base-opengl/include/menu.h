@@ -101,6 +101,7 @@ private:
     // Configurações mantidas pelo menu
     int  m_ResolutionIndex;      // índice em g_AvailableResolutions
     int  m_ReflectionQuality;    // 0 = Desativados, 1 = Medio (padrão), 2 = Alto
+    int  m_WaterQuality;         // 0 = Baixa, 1 = Media (padrão), 2 = Alta
     int  m_ShadowQuality;        // 0 = Desligado (padrão), 1 = Baixo, 2 = Alto (placeholder)
 
     // Recursos OpenGL

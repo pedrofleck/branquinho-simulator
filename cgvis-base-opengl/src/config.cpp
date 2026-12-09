@@ -192,6 +192,12 @@ bool Config_Load(GameConfig& cfg, int desktopW, int desktopH)
                     cfg.reflections = v;
             }
         }
+        else if (key == "water_quality")
+        {
+            int v = std::atoi(val.c_str());
+            if (v >= 0 && v <= 2)
+                cfg.water_quality = v;
+        }
         else if (key == "shadows")
         {
             int v = std::atoi(val.c_str());
@@ -252,6 +258,7 @@ bool Config_Save(const GameConfig& cfg)
     std::fprintf(f, "hud_scale=%.1f\n", SnapHudScale(cfg.hud_scale));
     std::fprintf(f, "aa_mode=%d\n", cfg.aa_mode);
     std::fprintf(f, "reflections=%d\n", cfg.reflections);
+    std::fprintf(f, "water_quality=%d\n", cfg.water_quality);
     std::fprintf(f, "shadows=%d\n", cfg.shadows);
     std::fprintf(f, "view_distance=%d\n", cfg.view_distance);
     std::fprintf(f, "terrain_pbr=%d\n", cfg.terrain_pbr ? 1 : 0);

@@ -517,3 +517,17 @@ Pré carregue isso que faz o FPS ficar baixo antes mesmo do menu inicial do jogo
 # Ajuste do Ângulo Padrão da Câmera Orbit
 
 PROMPT: Pode baixar um pouco a altura do ângulo da câmera que segue o ônibus?
+
+
+---
+
+# Otimizações de GPU e Impostor 2D por Espécie para Árvores Distantes
+
+PROMPT: Procure melhorias que possam aumentar o desempenho de GPU, ultimamente foi reduzido fortemente o desempenho, caso encontre coisas que mudem nada ou pouco a qualidade gráfica, já as aplique e me diga o que foi feito e o que preciso testar, caso afetem algo, me liste tudo o que pode ser feito para considerarmos opções gráficas para isso. Faça também um LOD para árvores distante fazendo uma textura 2D dela para quando estiverem longe, considere que elas podem ter tamanhos diferentes no mesmo modelo e não podem trocar de tamanho, atualmente o LOD usa árvores genéricas que estão muito feias e talvez usem mais recursos que uma textura 2D.
+
+
+---
+
+# Crossfade Bayer no LOD das Árvores, Qualidade da Água e Instancing de Props
+
+PROMPT: Faça o pop-in do LOD ser mais sutil e faça uma versão com qualidade da água alta (atual) ou média (reduzindo o reflexo para 33% e atualizando a 30 FPS) e baixo (CaptureSceneRefraction desligado). Se conseguir fazer instancing dos props repetidos sem afetar qualidade gráfica, faça também sem ter uma configuração para isso

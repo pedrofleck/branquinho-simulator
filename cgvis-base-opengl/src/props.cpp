@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <random>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -396,6 +397,7 @@ bool PropManager::Init(const char* catalog_path, const char* instances_path)
             glm::vec3 ext = entry.bbox_max - entry.bbox_min;
             float diag = std::sqrt(ext.x * ext.x + ext.y * ext.y + ext.z * ext.z);
             entry.pick_radius = std::max(1.5f, 0.55f * diag);
+            InitCatalogInstancing(entry);
             printf("Loaded prop type '%s' (%zu shapes) from %s\n",
                    entry.type.c_str(), entry.shape_names.size(), resolved_obj.c_str());
         }
@@ -1847,13 +1849,224 @@ void PropManager::DrawPropObject(
     }
 }
 
-void PropManager::Draw(const glm::vec3& focus_pos, float max_dist) const
+void PropManager::InitCatalogInstancing(PropCatalogEntry& cat)
+{
+    if (!cat.loaded || cat.shape_names.empty() || cat.is_treeline_strip)
+        return;
+
+    std::set<GLuint> vaos;
+    for (size_t s = 0; s < cat.shape_names.size(); ++s)
+    {
+        auto it = g_VirtualScene.find(cat.shape_names[s]);
+        if (it != g_VirtualScene.end() && it->second.vertex_array_object_id != 0)
+            vaos.insert(it->second.vertex_array_object_id);
+    }
+    if (vaos.empty())
+        return;
+
+    glGenBuffers(1, &cat.instance_vbo);
+    glBindBuffer(GL_ARRAY_BUFFER, cat.instance_vbo);
+    cat.instance_vbo_capacity = 32;
+    glBufferData(GL_ARRAY_BUFFER, cat.instance_vbo_capacity * sizeof(glm::mat4), nullptr, GL_STREAM_DRAW);
+
+    for (std::set<GLuint>::const_iterator vit = vaos.begin(); vit != vaos.end(); ++vit)
+    {
+        glBindVertexArray(*vit);
+        glBindBuffer(GL_ARRAY_BUFFER, cat.instance_vbo);
+        for (GLuint col = 0; col < 4; ++col)
+        {
+            const GLuint loc = 4 + col;
+            glEnableVertexAttribArray(loc);
+            glVertexAttribPointer(
+                loc,
+                4,
+                GL_FLOAT,
+                GL_FALSE,
+                sizeof(glm::mat4),
+                reinterpret_cast<const void*>(sizeof(glm::vec4) * col)
+            );
+            glVertexAttribDivisor(loc, 1);
+        }
+        glBindVertexArray(0);
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    cat.instancing_ready = true;
+}
+
+void PropManager::Destroy()
+{
+    for (size_t i = 0; i < catalog.size(); ++i)
+    {
+        if (catalog[i].instance_vbo != 0)
+        {
+            glDeleteBuffers(1, &catalog[i].instance_vbo);
+            catalog[i].instance_vbo = 0;
+        }
+        catalog[i].instance_vbo_capacity = 0;
+        catalog[i].visible_matrices.clear();
+        catalog[i].instancing_ready = false;
+    }
+}
+
+void PropManager::DrawCatalogInstanced(const PropCatalogEntry& cat, GLsizei instance_count) const
+{
+    if (instance_count <= 0)
+        return;
+
+    const bool is_bridge_prop = (cat.type == "ponte" || cat.type == "ponte_sem_guarda" || cat.type == "guarda_peito");
+    glUniform1i(g_object_id_uniform, PROP);
+    glUniform3f(g_prop_tint_uniform, 1.0f, 1.0f, 1.0f);
+    glUniform1f(g_prop_alpha_uniform, 1.0f);
+
+    // Passa 1: submeshes opacos instanciados
+    for (size_t s = 0; s < cat.shape_names.size(); ++s)
+    {
+        auto it = g_VirtualScene.find(cat.shape_names[s]);
+        if (it == g_VirtualScene.end())
+            continue;
+        const SceneObject& obj = it->second;
+        glBindVertexArray(obj.vertex_array_object_id);
+        glUniform4f(g_bbox_min_uniform, obj.bbox_min.x, obj.bbox_min.y, obj.bbox_min.z, 1.0f);
+        glUniform4f(g_bbox_max_uniform, obj.bbox_max.x, obj.bbox_max.y, obj.bbox_max.z, 1.0f);
+
+        for (size_t k = 0; k < obj.submeshes.size(); ++k)
+        {
+            const SceneSubMesh& sub = obj.submeshes[k];
+            const SceneMaterial* mat = GetSceneMaterial(sub.material_index);
+            float mat_alpha = mat ? mat->alpha : 1.0f;
+            if (mat_alpha < 0.99f)
+                continue;
+
+            glm::vec3 kd = mat ? mat->Kd : glm::vec3(0.85f);
+            glm::vec3 ks = mat ? mat->Ks : glm::vec3(0.10f);
+            float     q  = mat ? mat->Ns : 32.0f;
+            float rough  = std::max(0.12f, std::min(0.96f, std::sqrt(2.0f / (std::max(1.0f, q) + 2.0f))));
+            float max_ks = std::max(ks.x, std::max(ks.y, ks.z));
+            float t_m    = std::max(0.0f, std::min(1.0f, (max_ks - 0.25f) / 0.45f));
+            float metal  = t_m * t_m * (3.0f - 2.0f * t_m);
+            glUniform3f(g_material_kd_uniform, kd.x, kd.y, kd.z);
+            if (g_material_metallic_uniform >= 0)        glUniform1f(g_material_metallic_uniform, metal);
+            if (g_material_roughness_uniform >= 0)       glUniform1f(g_material_roughness_uniform, rough);
+            if (g_material_clearcoat_uniform >= 0)       glUniform1f(g_material_clearcoat_uniform, 0.0f);
+            if (g_material_clearcoat_gloss_uniform >= 0) glUniform1f(g_material_clearcoat_gloss_uniform, 0.5f);
+            if (is_bridge_prop)
+            {
+                const bool is_asph = (mat && mat->name == "asfalto");
+                glUniform1i(g_object_id_uniform, is_asph ? BRIDGE_ASPHALT : BRIDGE_CONCRETE);
+            }
+            BindSceneMaterialTexture(mat);
+            glDrawElementsInstanced(
+                obj.rendering_mode,
+                static_cast<GLsizei>(sub.num_indices),
+                GL_UNSIGNED_INT,
+                reinterpret_cast<const void*>(sub.first_index * sizeof(GLuint)),
+                instance_count
+            );
+        }
+        glBindVertexArray(0);
+    }
+
+    // Passa 2: submeshes translucidos instanciados
+    bool has_translucent = false;
+    for (size_t s = 0; s < cat.shape_names.size() && !has_translucent; ++s)
+    {
+        auto it = g_VirtualScene.find(cat.shape_names[s]);
+        if (it == g_VirtualScene.end()) continue;
+        for (size_t k = 0; k < it->second.submeshes.size(); ++k)
+        {
+            const SceneMaterial* mat = GetSceneMaterial(it->second.submeshes[k].material_index);
+            if (mat && mat->alpha < 0.99f)
+            {
+                has_translucent = true;
+                break;
+            }
+        }
+    }
+
+    if (has_translucent)
+    {
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(GL_FALSE);
+
+        for (size_t s = 0; s < cat.shape_names.size(); ++s)
+        {
+            auto it = g_VirtualScene.find(cat.shape_names[s]);
+            if (it == g_VirtualScene.end())
+                continue;
+            const SceneObject& obj = it->second;
+            glBindVertexArray(obj.vertex_array_object_id);
+            glUniform4f(g_bbox_min_uniform, obj.bbox_min.x, obj.bbox_min.y, obj.bbox_min.z, 1.0f);
+            glUniform4f(g_bbox_max_uniform, obj.bbox_max.x, obj.bbox_max.y, obj.bbox_max.z, 1.0f);
+
+            for (size_t k = 0; k < obj.submeshes.size(); ++k)
+            {
+                const SceneSubMesh& sub = obj.submeshes[k];
+                const SceneMaterial* mat = GetSceneMaterial(sub.material_index);
+                if (!mat || mat->alpha >= 0.99f)
+                    continue;
+
+                glUniform1f(g_prop_alpha_uniform, mat->alpha);
+                glUniform3f(g_material_kd_uniform, mat->Kd.x, mat->Kd.y, mat->Kd.z);
+                float rough  = std::max(0.12f, std::min(0.96f, std::sqrt(2.0f / (std::max(1.0f, mat->Ns) + 2.0f))));
+                float max_ks = std::max(mat->Ks.x, std::max(mat->Ks.y, mat->Ks.z));
+                float t_m    = std::max(0.0f, std::min(1.0f, (max_ks - 0.25f) / 0.45f));
+                float metal  = t_m * t_m * (3.0f - 2.0f * t_m);
+                if (g_material_metallic_uniform >= 0)        glUniform1f(g_material_metallic_uniform, metal);
+                if (g_material_roughness_uniform >= 0)       glUniform1f(g_material_roughness_uniform, rough);
+                if (g_material_clearcoat_uniform >= 0)       glUniform1f(g_material_clearcoat_uniform, 0.0f);
+                if (g_material_clearcoat_gloss_uniform >= 0) glUniform1f(g_material_clearcoat_gloss_uniform, 0.5f);
+                BindSceneMaterialTexture(mat);
+                glDrawElementsInstanced(
+                    obj.rendering_mode,
+                    static_cast<GLsizei>(sub.num_indices),
+                    GL_UNSIGNED_INT,
+                    reinterpret_cast<const void*>(sub.first_index * sizeof(GLuint)),
+                    instance_count
+                );
+            }
+            glBindVertexArray(0);
+        }
+
+        glDepthMask(GL_TRUE);
+        glDisable(GL_BLEND);
+    }
+}
+
+void PropManager::Draw(const glm::mat4& view, const glm::mat4& projection, const glm::vec3& focus_pos, float max_dist) const
 {
     if (instances.empty())
         return;
 
+    // Extrai os 6 planos do frustum (Gribb & Hartmann)
+    const glm::mat4 vp = projection * view;
+    const glm::vec4 row0(vp[0][0], vp[1][0], vp[2][0], vp[3][0]);
+    const glm::vec4 row1(vp[0][1], vp[1][1], vp[2][1], vp[3][1]);
+    const glm::vec4 row2(vp[0][2], vp[1][2], vp[2][2], vp[3][2]);
+    const glm::vec4 row3(vp[0][3], vp[1][3], vp[2][3], vp[3][3]);
+    glm::vec4 planes[6] = {
+        row3 + row0,
+        row3 - row0,
+        row3 + row1,
+        row3 - row1,
+        row3 + row2,
+        row3 - row2
+    };
+    for (int p = 0; p < 6; ++p)
+    {
+        const float len = std::sqrt(planes[p].x * planes[p].x + planes[p].y * planes[p].y + planes[p].z * planes[p].z);
+        if (len > 1e-6f)
+            planes[p] /= len;
+    }
+
     const float max_dist2 = (max_dist > 0.0f) ? (max_dist * max_dist) : 0.0f;
     glDisable(GL_CULL_FACE);
+
+    for (size_t c = 0; c < catalog.size(); ++c)
+        catalog[c].visible_matrices.clear();
+
+    static std::vector<size_t> s_individual_indices;
+    s_individual_indices.clear();
 
     for (size_t i = 0; i < instances.size(); ++i)
     {
@@ -1873,6 +2086,71 @@ void PropManager::Draw(const glm::vec3& focus_pos, float max_dist) const
             if (dx * dx + dz * dz > max_dist2)
                 continue;
         }
+
+        // Frustum culling por esfera envolvente conservadora
+        {
+            const float y_mid = 0.5f * (cat.bbox_min.y + cat.bbox_max.y);
+            const glm::vec3 ext = cat.bbox_max - cat.bbox_min;
+            const float sph_r   = 0.5f * std::sqrt(ext.x * ext.x + ext.y * ext.y + ext.z * ext.z) * inst.scale + 2.0f;
+            const glm::vec3 sph_c(
+                inst.ground_pos.x,
+                inst.ground_pos.y + y_mid * inst.scale + inst.y_offset,
+                inst.ground_pos.z
+            );
+            bool visible = true;
+            for (int p = 0; p < 6; ++p)
+            {
+                if (planes[p].x * sph_c.x + planes[p].y * sph_c.y + planes[p].z * sph_c.z + planes[p].w < -sph_r)
+                {
+                    visible = false;
+                    break;
+                }
+            }
+            if (!visible)
+                continue;
+        }
+
+        bool is_selected = editor_active && (sel_kind == SEL_PROP) && (static_cast<int>(i) == selected_index);
+        if (cat.instancing_ready && !cat.editor_only && !is_selected)
+            cat.visible_matrices.push_back(inst.model_matrix);
+        else
+            s_individual_indices.push_back(i);
+    }
+
+    // Desenha todas as instâncias repetidas por tipo em chamadas instanciadas
+    bool any_instanced = false;
+    for (size_t c = 0; c < catalog.size(); ++c)
+    {
+        PropCatalogEntry& cat = const_cast<PropCatalogEntry&>(catalog[c]);
+        if (cat.visible_matrices.empty())
+            continue;
+
+        if (!any_instanced)
+        {
+            glUniform1i(g_use_instancing_uniform, 1);
+            any_instanced = true;
+        }
+
+        glBindBuffer(GL_ARRAY_BUFFER, cat.instance_vbo);
+        if (cat.visible_matrices.size() > cat.instance_vbo_capacity)
+        {
+            cat.instance_vbo_capacity = cat.visible_matrices.size() + 32;
+            glBufferData(GL_ARRAY_BUFFER, cat.instance_vbo_capacity * sizeof(glm::mat4), nullptr, GL_STREAM_DRAW);
+        }
+        glBufferSubData(GL_ARRAY_BUFFER, 0, cat.visible_matrices.size() * sizeof(glm::mat4), cat.visible_matrices.data());
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+
+        DrawCatalogInstanced(cat, static_cast<GLsizei>(cat.visible_matrices.size()));
+    }
+    if (any_instanced)
+        glUniform1i(g_use_instancing_uniform, 0);
+
+    // Desenha props selecionados ou editor_only individualmente
+    for (size_t k = 0; k < s_individual_indices.size(); ++k)
+    {
+        const size_t i = s_individual_indices[k];
+        const PropInstance& inst = instances[i];
+        const PropCatalogEntry& cat = catalog[inst.catalog_index];
 
         bool is_selected = editor_active && (sel_kind == SEL_PROP) && (static_cast<int>(i) == selected_index);
         glm::vec3 tint = is_selected ? glm::vec3(1.25f, 0.95f, 0.35f) : glm::vec3(1.0f);

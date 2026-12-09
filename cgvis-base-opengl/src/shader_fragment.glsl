@@ -134,6 +134,9 @@ uniform int has_terrain_splatmaps;    // 1 quando os ativos de terreno multi-mat
 uniform int has_terrain_pbr_maps;     // 1 quando TerrainNormals e TerrainARM foram carregados
 uniform int has_water_system;         // 1 quando o sistema dedicado de água está ativo
 uniform int sidewalk_style;           // 0 = Concreto, 1 = Pedra de Basalto
+uniform vec2 tree_lod_fade;           // (start_m, end_m) para crossfade 3D -> impostor 2D
+uniform vec2 tree_outer_fade;         // (inner_m, outer_m) para dissolução na borda do raio
+uniform vec3 tree_fade_center;        // centro (XZ) da área de desenho das árvores
 
 // ----------------------------------------------------------------------------
 // Uniforms do Sistema de Iluminação Solar, Luzes Pontuais e Névoa (lighting.cpp)
@@ -181,6 +184,20 @@ float Pow5(float x)
 float G1_GGX(float NdotX, float k)
 {
     return NdotX / max(NdotX * (1.0 - k) + k, 0.0001);
+}
+
+float TreeBayer4(vec2 p)
+{
+    int x = int(mod(p.x, 4.0));
+    int y = int(mod(p.y, 4.0));
+    int idx = y * 4 + x;
+    const float m[16] = float[16](
+         0.5/16.0,  8.5/16.0,  2.5/16.0, 10.5/16.0,
+        12.5/16.0,  4.5/16.0, 14.5/16.0,  6.5/16.0,
+         3.5/16.0, 11.5/16.0,  1.5/16.0,  9.5/16.0,
+        15.5/16.0,  7.5/16.0, 13.5/16.0,  5.5/16.0
+    );
+    return m[idx];
 }
 
 // ----------------------------------------------------------------------------
@@ -266,7 +283,7 @@ vec3 CalcPointLight(
         return vec3(0.0);
 
     bool is_street_lamp = (light.direction.y < -0.9);
-    if (is_street_lamp && light_vec.y <= 0.0)
+    if (is_street_lamp && (dist2 > 3600.0 || light_vec.y <= 0.0))
         return vec3(0.0);
 
     float inv_dist = inversesqrt(dist2);
@@ -338,7 +355,9 @@ void main()
     vec4 p = position_world;
     vec4 n = normalize(normal);
     vec4 l = normalize(sun_direction);
-    vec4 v = normalize(camera_position - p);
+    vec3  cam_to_p      = camera_position.xyz - p.xyz;
+    float frag_cam_dist = length(cam_to_p);
+    vec4  v             = vec4(cam_to_p / max(frag_cam_dist, 1e-5), 0.0);
 
     // ========================================================================
     // 2. Mapeamento de Textura e Propriedades Ópticas (Disney BRDF)
@@ -551,45 +570,53 @@ void main()
                 vec3 c_sidewalk_base = textureGrad(TerrainMaterials, vec3(world_m * inv_sw, 2.0), dx_m * inv_sw, dy_m * inv_sw).rgb;
                 vec3 c_sidewalk      = c_sidewalk_base;
 
-                // Alinha o padrao de textura da calcada (basalto/juntas) a direcao do asfalto
-                const float sw_eps = 2.0 / 2048.0;
-                float a_px = texture(TerrainSplat0, vec2(U + sw_eps, V)).r;
-                float a_mx = texture(TerrainSplat0, vec2(U - sw_eps, V)).r;
-                float a_pz = texture(TerrainSplat0, vec2(U, V + sw_eps)).r;
-                float a_mz = texture(TerrainSplat0, vec2(U, V - sw_eps)).r;
-                vec2 g_asph = vec2((a_px - a_mx) / 1930.0, (a_pz - a_mz) / 1703.0);
-                vec2 sw_m = world_m;
-                if (dot(g_asph, g_asph) > 1e-10)
+                if (frag_cam_dist < 75.0)
                 {
-                    vec2 dir_perp = normalize(g_asph);
-                    vec2 dir_tang = vec2(-dir_perp.y, dir_perp.x);
-                    sw_m = vec2(dot(world_m, dir_tang), dot(world_m, dir_perp));
-                }
+                    // Alinha o padrao de textura da calcada (basalto/juntas) a direcao do asfalto
+                    const float sw_eps = 2.0 / 2048.0;
+                    float a_px = texture(TerrainSplat0, vec2(U + sw_eps, V)).r;
+                    float a_mx = texture(TerrainSplat0, vec2(U - sw_eps, V)).r;
+                    float a_pz = texture(TerrainSplat0, vec2(U, V + sw_eps)).r;
+                    float a_mz = texture(TerrainSplat0, vec2(U, V - sw_eps)).r;
+                    vec2 g_asph = vec2((a_px - a_mx) / 1930.0, (a_pz - a_mz) / 1703.0);
+                    vec2 sw_m = world_m;
+                    if (dot(g_asph, g_asph) > 1e-10)
+                    {
+                        vec2 dir_perp = normalize(g_asph);
+                        vec2 dir_tang = vec2(-dir_perp.y, dir_perp.x);
+                        sw_m = vec2(dot(world_m, dir_tang), dot(world_m, dir_perp));
+                    }
 
-                if (sidewalk_style == 1)
-                {
-                    // Pedra de Basalto (lajotas irregulares cinza-azuladas alinhadas ao asfalto)
-                    vec2 tile_uv = sw_m / vec2(0.42, 0.56);
-                    float row = floor(tile_uv.y);
-                    tile_uv.x += mod(row, 2.0) * 0.5;
-                    vec2 cell = floor(tile_uv);
-                    vec2 f    = fract(tile_uv);
-                    float h_stone = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
-                    float seam_x  = smoothstep(0.0, 0.06, f.x) * smoothstep(1.0, 0.94, f.x);
-                    float seam_y  = smoothstep(0.0, 0.05, f.y) * smoothstep(1.0, 0.95, f.y);
-                    basalt_seam   = seam_x * seam_y;
-                    vec3 basalt   = mix(vec3(0.23, 0.25, 0.28), vec3(0.35, 0.37, 0.41), h_stone);
-                    float grain   = dot(c_sidewalk_base, vec3(0.333));
-                    basalt *= mix(0.84, 1.16, grain);
-                    vec3 mortar   = vec3(0.11, 0.11, 0.12);
-                    c_sidewalk    = mix(mortar, basalt, basalt_seam);
+                    if (sidewalk_style == 1)
+                    {
+                        // Pedra de Basalto (lajotas irregulares cinza-azuladas alinhadas ao asfalto)
+                        vec2 tile_uv = sw_m / vec2(0.42, 0.56);
+                        float row = floor(tile_uv.y);
+                        tile_uv.x += mod(row, 2.0) * 0.5;
+                        vec2 cell = floor(tile_uv);
+                        vec2 f    = fract(tile_uv);
+                        float h_stone = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
+                        float seam_x  = smoothstep(0.0, 0.06, f.x) * smoothstep(1.0, 0.94, f.x);
+                        float seam_y  = smoothstep(0.0, 0.05, f.y) * smoothstep(1.0, 0.95, f.y);
+                        basalt_seam   = seam_x * seam_y;
+                        vec3 basalt   = mix(vec3(0.23, 0.25, 0.28), vec3(0.35, 0.37, 0.41), h_stone);
+                        float grain   = dot(c_sidewalk_base, vec3(0.333));
+                        basalt *= mix(0.84, 1.16, grain);
+                        vec3 mortar   = vec3(0.11, 0.11, 0.12);
+                        c_sidewalk    = mix(mortar, basalt, basalt_seam);
+                    }
+                    else
+                    {
+                        // Concreto com juntas sutis de 1.0 m alinhadas ao asfalto
+                        vec2 jc  = abs(fract(sw_m) - 0.5);
+                        sw_joint = smoothstep(0.47, 0.50, max(jc.x, jc.y));
+                        c_sidewalk = mix(c_sidewalk_base, c_sidewalk_base * 0.78, sw_joint * 0.55);
+                    }
                 }
-                else
+                else if (sidewalk_style == 1)
                 {
-                    // Concreto com juntas sutis de 1.0 m alinhadas ao asfalto
-                    vec2 jc  = abs(fract(sw_m) - 0.5);
-                    sw_joint = smoothstep(0.47, 0.50, max(jc.x, jc.y));
-                    c_sidewalk = mix(c_sidewalk_base, c_sidewalk_base * 0.78, sw_joint * 0.55);
+                    float grain = dot(c_sidewalk_base, vec3(0.333));
+                    c_sidewalk  = vec3(0.28, 0.30, 0.34) * mix(0.84, 1.16, grain);
                 }
                 mat_color += w_sidewalk * c_sidewalk;
                 w_accum   += w_sidewalk;
@@ -679,10 +706,9 @@ void main()
             float min_rough = w_asph * 0.84 + w_paved * 0.76 + w_org * 0.85 + w_wat * 0.12;
             roughness      = clamp(min_rough, 0.12, 0.98);
 
-            if (has_terrain_pbr_maps == 1)
+            if (has_terrain_pbr_maps == 1 && frag_cam_dist < 75.0)
             {
-                float cam_dist = length(camera_position.xyz - p.xyz);
-                if (cam_dist < 75.0)
+                float cam_dist = frag_cam_dist;
                 {
                     vec2 dom_uv = world_m * dom_inv_scale;
                     vec2 dom_dx = dx_m * dom_inv_scale;
@@ -1001,6 +1027,21 @@ void main()
         if (!gl_FrontFacing)
             n = -n;
 
+        float bayer = TreeBayer4(gl_FragCoord.xy);
+        if (frag_cam_dist > tree_lod_fade.x)
+        {
+            float lod_t = clamp((frag_cam_dist - tree_lod_fade.x) / max(tree_lod_fade.y - tree_lod_fade.x, 1.0), 0.0, 1.0);
+            if (bayer < lod_t)
+                discard;
+        }
+        float outer_d = length(p.xz - tree_fade_center.xz);
+        if (outer_d > tree_outer_fade.x)
+        {
+            float out_t = clamp((outer_d - tree_outer_fade.x) / max(tree_outer_fade.y - tree_outer_fade.x, 1.0), 0.0, 1.0);
+            if (bayer < out_t)
+                discard;
+        }
+
         Kd0             = material_Kd;
         metallic        = 0.0;
         roughness       = 0.90;
@@ -1035,9 +1076,15 @@ void main()
     vec3 lit_color = Kd0 * (1.0 - metallic) * ambient_color * surface_ao;
     lit_color     += EvalDisneyBRDF(n.xyz, v.xyz, l.xyz, Kd0, metallic, roughness, clearcoat, clearcoat_gloss, specular_scale) * sun_color * mix(1.0, surface_ao, 0.30);
 
-    for (int i = 0; i < num_point_lights; ++i)
+    bool eval_point_lights = (object_id != TREELINE) &&
+                             !((object_id == TREE_FOLIAGE || object_id == TREE_CANOPY || object_id == TREE_TRUNK) && frag_cam_dist > 95.0) &&
+                             !(object_id == PLANE && frag_cam_dist > 220.0);
+    if (eval_point_lights)
     {
-        lit_color += CalcPointLight(point_lights[i], n, p, v, Kd0, metallic, roughness, clearcoat, clearcoat_gloss, specular_scale);
+        for (int i = 0; i < num_point_lights; ++i)
+        {
+            lit_color += CalcPointLight(point_lights[i], n, p, v, Kd0, metallic, roughness, clearcoat, clearcoat_gloss, specular_scale);
+        }
     }
 
     lit_color += emissive;
@@ -1080,8 +1127,7 @@ void main()
     // ========================================================================
     // 5. Névoa Atmosférica Exponencial (Distance Fog)
     // ========================================================================
-    float dist = length(camera_position - p);
-    float fog_factor = exp(-fog_density * dist);
+    float fog_factor = exp(-fog_density * frag_cam_dist);
     fog_factor = clamp(fog_factor, 0.0, 1.0);
 
     color.rgb = mix(fog_color, lit_color, fog_factor);

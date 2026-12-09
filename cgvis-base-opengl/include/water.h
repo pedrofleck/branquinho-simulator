@@ -71,9 +71,11 @@ struct WaterConfig
     float wave_frequency = 0.42f;
     float wave_speed     = 1.15f;
 
-    // Passada de reflexo planar em resolução reduzida
+    // Passada de reflexo planar e refração
     bool  enable_planar_reflection = true;
-    float reflection_scale         = 0.5f;
+    bool  enable_refraction        = true;
+    float reflection_scale         = 0.33f;
+    float reflection_max_fps       = 30.0f;
 };
 
 class Water
@@ -96,14 +98,15 @@ public:
     // Consulta rápida na grade do lago para detectar contato de objetos/veículos com a água.
     bool IsPointInWater(float world_x, float world_z) const;
 
+    void SetQuality(int quality);
     bool  IsReady() const { return m_Initialized && m_HasWaterMesh && m_ProgramID != 0; }
     float GetWaterPlaneY() const { return m_WaterPlaneY; }
-    bool  ShouldRenderPlanarReflection(const glm::vec3& cam_pos) const;
+    bool  ShouldRenderPlanarReflection(const glm::vec3& cam_pos, double cur_time = -1.0) const;
 
     // Calcula a matriz View espelhada no plano da água usando apenas matrices.h.
     glm::mat4 ComputeReflectionViewMatrix(const Camera& camera, const Bus& bus) const;
 
-    void BeginReflectionPass() const;
+    void BeginReflectionPass(double cur_time = -1.0) const;
     void EndReflectionPass() const;
     void CaptureSceneRefraction(GLuint src_fbo, int fb_width, int fb_height) const;
 
@@ -146,6 +149,9 @@ private:
     float              m_WorldH;
     std::vector<float> m_WaterMaskGrid;
 
+    mutable double m_LastReflRenderTime;
+    mutable bool   m_HasValidReflection;
+
     // Ring buffer de ripples reativos: (x, z, startTime, strength)
     glm::vec4 m_Ripples[kMaxRipples];
     int       m_NextRippleIndex;
@@ -164,6 +170,7 @@ private:
     GLint  m_CameraPosUniform;
     GLint  m_WaterPlaneYUniform;
     GLint  m_HasPlanarReflUniform;
+    GLint  m_HasRefractionUniform;
     GLint  m_NearPlaneUniform;
     GLint  m_FarPlaneUniform;
     GLint  m_IsPerspectiveUniform;

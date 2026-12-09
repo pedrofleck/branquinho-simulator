@@ -275,7 +275,19 @@ void BuildTreeForestAndAddToVirtualScene(
     const char* obj_filename       = "../../../data/tree.obj",
     const char* instances_filename = "../../../data/terrain/trees.txt"
 );
-void DrawTreeForest(const glm::vec3& center, float radius = -1.0f);
+void DrawTreeForest(
+    const glm::mat4& view,
+    const glm::mat4& projection,
+    const glm::vec3& cam_pos,
+    const glm::vec3& center,
+    float            radius           = -1.0f,
+    bool             reduced_detail   = false,
+    bool             water_reflection = false,
+    bool             fog_enabled      = true,
+    const glm::vec4& clip_plane       = glm::vec4(0.0f)
+);
+void ReloadTreeImpostorShader();
+void DestroyTreeImpostors();
 size_t GetVisibleTreeCount();
 size_t GetTotalTreeCount();
 struct TreeEditData

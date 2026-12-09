@@ -199,7 +199,7 @@ public:
     );
 
     // Renderiza os postes de luz dentro de max_dist (<= 0 desativa culling) de cull_pos.
-    void DrawLightPoles(const glm::vec3& cull_pos = glm::vec3(0.0f), float max_dist = 450.0f) const;
+    void DrawLightPoles(const glm::mat4& view, const glm::mat4& projection, const glm::vec3& cull_pos = glm::vec3(0.0f), float max_dist = 450.0f) const;
 
     // Renderiza rótulos "#ID" flutuantes acima dos postes próximos a focus_pos.
     void DrawLightPoleIDs(GLFWwindow* window, const glm::mat4& view, const glm::mat4& projection, const glm::vec3& focus_pos, float max_dist = 130.0f) const;
