@@ -543,3 +543,9 @@ PROMPT: Adicione um slider de volume no menu de configurações do jogo, substit
 # Câmera do Motorista (Driver)
 
 PROMPT: Adicione mais uma câmera, na posição do motorista, no interior do ônibus. Faça com que o jogador possa olhar em volta com o mouse. A tecla C alterna entre as câmeras orbit, bumper e driver.
+
+---
+
+# Volante Girando com as Rodas
+
+PROMPT: Faça o volante girar junto com as rodas da frente quando o jogador pressiona A ou D.

@@ -277,6 +277,16 @@ void Bus::OnKey(int key, int action){
 
 // Centro da roda e raio, em coordenadas locais do modelo
 static glm::vec3 WheelCenter(const SceneObject& w) { return (w.bbox_max + w.bbox_min) * 0.5f; }
+
+// Volante (17.230\VW_Volante_Volks): o centro da caixa envolvente coincide com o centro
+// do aro (diferença < 2 mm, conferida por ajuste de círculo nos vértices do aro). O eixo
+// da coluna é a normal do plano do aro (componente principal de menor variância):
+// (0, 0.8013, 0.5983), ou seja, inclinado 36.75° da vertical em direção ao motorista (+Z).
+// kSteeringRatio: relação de direção (giro do volante / giro das rodas). Com o limite de
+// 0.6 rad nas rodas, o volante gira até ~9 rad (~1.4 volta para cada lado).
+static const char* const kSteeringWheelShape = "17.230\\VW_Volante_Volks";
+static const glm::vec4   kSteeringColumnAxis = glm::vec4(0.0f, 0.8013f, 0.5983f, 0.0f);
+static const float       kSteeringRatio      = 10.0f;
 static float     WheelRadius(const SceneObject& w) { return (w.bbox_max.y - w.bbox_min.y) * 0.5f; }
 
 // Mola amortecida de 2ª ordem (Euler semi-implícito):
@@ -918,6 +928,19 @@ void Bus::DrawParts(ObjModel& model, bool translucent, bool exterior_only)
                           * Matrix_Rotate_Y(steer)
                           * Matrix_Rotate_X(-spin)
                           * Matrix_Translate(-wheel_c.x, -wheel_c.y, -wheel_c.z);
+        }
+        else if (shape_name == kSteeringWheelShape)
+        {
+            // Volante: gira em torno do eixo da coluna de direção (inclinada ~37° em
+            // relação à vertical, apontando para o motorista), proporcional ao
+            // esterçamento das rodas dianteiras. steering_angle > 0 = rodas para a
+            // esquerda = volante anti-horário visto pelo motorista (rotação positiva
+            // em torno de +kSteeringColumnAxis, pela regra da mão direita).
+            const glm::vec3 c = WheelCenter(g_VirtualScene[shape_name]);
+            new_model_mat = model_mat
+                          * Matrix_Translate(c.x, c.y, c.z)
+                          * Matrix_Rotate(steering_angle * kSteeringRatio, kSteeringColumnAxis)
+                          * Matrix_Translate(-c.x, -c.y, -c.z);
         }
         else new_model_mat = model_mat;
 
