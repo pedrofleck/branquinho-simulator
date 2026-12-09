@@ -94,6 +94,7 @@ uniform vec4 camera_position; // Posição da câmera no mundo (evita inverse(vi
 #define TREE_FOLIAGE             22
 #define BRIDGE_ASPHALT           23
 #define BRIDGE_CONCRETE          24
+#define SPEED_BUMP               25
 uniform int object_id;
 
 uniform vec4 bbox_min;  // Menor coordenada XYZ da caixa delimitadora do objeto
@@ -946,6 +947,49 @@ void main()
         clearcoat_gloss = 0.5;
         specular_scale  = TERRAIN_SPECULAR_SCALE;
     }
+    else if ( object_id == SPEED_BUMP )
+    {
+        if (!gl_FrontFacing)
+            n = -n;
+
+        if (has_terrain_splatmaps == 1)
+        {
+            vec2 world_m = p.xz + 0.5 * TERRAIN_WORLD_METERS;
+            vec2 asph_uv = world_m * (1.0 / 4.8);
+            Kd0 = texture(TerrainMaterials, vec3(asph_uv, 0.0)).rgb;
+            roughness = 0.84;
+
+            if (has_terrain_pbr_maps == 1 && frag_cam_dist < 75.0)
+            {
+                vec3 nor_ts = texture(TerrainNormals, vec3(asph_uv, 0.0)).xyz * 2.0 - 1.0;
+                if (dot(nor_ts, nor_ts) > 1e-6)
+                {
+                    nor_ts = normalize(nor_ts);
+                    vec3 N_geom = n.xyz;
+                    vec3 T_terr = normalize(vec3(1.0, 0.0, 0.0) - N_geom * N_geom.x);
+                    vec3 B_terr = normalize(cross(T_terr, N_geom));
+                    float n_str = TERRAIN_NORMAL_STRENGTH * smoothstep(75.0, 15.0, frag_cam_dist);
+                    n.xyz = normalize(T_terr * (nor_ts.x * n_str)
+                                    + B_terr * (nor_ts.y * n_str)
+                                    + N_geom * max(nor_ts.z, 0.05));
+                }
+
+                vec3 arm = texture(TerrainARM, vec3(asph_uv, 0.0)).rgb;
+                float ao_fade = TERRAIN_AO_STRENGTH * smoothstep(75.0, 20.0, frag_cam_dist);
+                surface_ao = clamp(mix(1.0, arm.r, ao_fade), 0.25, 1.0);
+                roughness  = clamp(max(arm.g, 0.84), 0.12, 0.98);
+            }
+        }
+        else
+        {
+            Kd0       = vec3(0.08);
+            roughness = 0.88;
+        }
+        metallic        = 0.0;
+        clearcoat       = 0.0;
+        clearcoat_gloss = 0.5;
+        specular_scale  = TERRAIN_SPECULAR_SCALE;
+    }
     else if ( object_id == BRIDGE_CONCRETE )
     {
         if (!gl_FrontFacing)
@@ -1131,11 +1175,11 @@ void main()
     fog_factor = clamp(fog_factor, 0.0, 1.0);
 
     color.rgb = mix(fog_color, lit_color, fog_factor);
-    if ( object_id == PROP || object_id == BRIDGE_ASPHALT || object_id == BRIDGE_CONCRETE || object_id == LIGHTPOLE || object_id == TREE_TRUNK || object_id == TREE_CANOPY )
+    if ( object_id == PROP || object_id == BRIDGE_ASPHALT || object_id == BRIDGE_CONCRETE || object_id == SPEED_BUMP || object_id == LIGHTPOLE || object_id == TREE_TRUNK || object_id == TREE_CANOPY )
     {
         float tint_strength = clamp(length(prop_tint - vec3(1.0)), 0.0, 1.0);
         if (tint_strength > 0.001)
             color.rgb = mix(color.rgb, color.rgb * prop_tint + prop_tint * 0.18, tint_strength);
     }
-    color.a = (object_id == PROP || object_id == BRIDGE_ASPHALT || object_id == BRIDGE_CONCRETE) ? prop_alpha : alpha;
+    color.a = (object_id == PROP || object_id == BRIDGE_ASPHALT || object_id == BRIDGE_CONCRETE || object_id == SPEED_BUMP) ? prop_alpha : alpha;
 }

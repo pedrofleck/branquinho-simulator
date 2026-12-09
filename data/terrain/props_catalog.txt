@@ -34,3 +34,4 @@ palmeira          data/trees/models/palm_tree.obj   1.00   0.00   2.00  +Z   4.5
 anthurium         data/trees/models/anthurium.obj   1.00   0.00   1.20  +Z   1.40   1.40  #8BC34A  curb  random_yaw
 cerca_concreto    data/cerca_concreto/cerca_3m.obj  1.00   0.00   0.60  +Z   3.00   0.20  #B0BEC5  curb  fence
 mata_fundo        none                              1.00   0.00   0.00  +Z  10.00   0.50  #2E7D32  curb  treeline_strip fence
+quebra_molas      none                              1.00   0.00   0.00  +X   8.00   3.70  #FFC107  road  speed_bump

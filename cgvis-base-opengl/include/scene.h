@@ -38,6 +38,7 @@
 #define MIRROR                   20 // Vidro dos retrovisores externos (textura da câmera traseira em FBO)
 #define BRIDGE_ASPHALT           23 // Topo asfaltado de pontes (ponte, ponte_sem_guarda)
 #define BRIDGE_CONCRETE          24 // Base, laterais e guarda-corpo em concreto de pontes
+#define SPEED_BUMP               25 // Quebra-molas procedural com material de asfalto contínuo
 
 // Estrutura que representa um modelo geométrico carregado a partir de um arquivo .obj
 struct ObjModel

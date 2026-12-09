@@ -41,9 +41,14 @@ PropManager g_Props;
 
 namespace
 {
-const float kPi       = 3.14159265358979323846f;
-const float kDegToRad = kPi / 180.0f;
-const float kRadToDeg = 180.0f / kPi;
+const float kPi                  = 3.14159265358979323846f;
+const float kDegToRad            = kPi / 180.0f;
+const float kRadToDeg            = 180.0f / kPi;
+const float kSpeedBumpLength     = 3.70f;
+const float kSpeedBumpHeight     = 0.10f;
+const float kSpeedBumpCurbMargin = 0.16f;
+const int   kSpeedBumpGridX      = 24;
+const int   kSpeedBumpGridZ      = 24;
 
 float WrapDeg360(float deg)
 {
@@ -107,6 +112,7 @@ PropManager::PropManager()
     , ghost_rot_offset_deg(0.0f)
     , ghost_scale(1.0f)
     , ghost_y_offset(0.0f)
+    , ghost_bump_width(8.0f)
     , ghost_valid(false)
     , ghost_snapped_to_curb(false)
     , ghost_pos(0.0f)
@@ -159,6 +165,16 @@ void PropManager::RebuildInstanceTransform(PropInstance& inst) const
         Matrix_Translate(inst.ground_pos.x, inst.ground_pos.y, inst.ground_pos.z) *
         Matrix_Rotate_Y(inst.rotation_y_deg * kDegToRad) *
         Matrix_Scale(inst.scale, inst.scale, inst.scale);
+
+    if (inst.type == "quebra_molas")
+    {
+        glm::vec4 center, n_cross;
+        float road_w = 0.0f;
+        if (Collisions::FindRoadCenter(inst.ground_pos.x, inst.ground_pos.z, 22.0f, center, n_cross, road_w))
+            inst.bump_width = std::max(2.0f, road_w - kSpeedBumpCurbMargin) * inst.scale;
+        else
+            inst.bump_width = 8.0f * inst.scale;
+    }
 }
 
 void PropManager::SyncBridgeColliders() const
@@ -166,6 +182,11 @@ void PropManager::SyncBridgeColliders() const
     std::vector<BridgeCollider> bridges;
     std::vector<GuardrailOBB> guardrails;
     std::vector<BusStopZone> stop_zones;
+    std::vector<SpeedBumpCollider> speed_bumps;
+
+    for (size_t i = 0; i < speed_bump_meshes.size(); ++i)
+        DestroySpeedBumpMesh(speed_bump_meshes[i]);
+    speed_bump_meshes.clear();
 
     auto make_rail_obb = [](const glm::vec4& center, const glm::vec4& ax, const glm::vec4& az,
                             float half_x, float half_z, float y_min, float y_max) -> GuardrailOBB {
@@ -192,7 +213,8 @@ void PropManager::SyncBridgeColliders() const
         const bool is_ponte            = (inst.type == "ponte");
         const bool is_ponte_sem_guarda = (inst.type == "ponte_sem_guarda");
         const bool is_zona_parada      = (inst.type == "zona_parada");
-        if (!is_ponte && !is_ponte_sem_guarda && inst.type != "guarda_peito" && !is_zona_parada)
+        const bool is_speed_bump       = (inst.type == "quebra_molas");
+        if (!is_ponte && !is_ponte_sem_guarda && inst.type != "guarda_peito" && !is_zona_parada && !is_speed_bump)
             continue;
 
         glm::mat4 R = Matrix_Rotate_Y(inst.rotation_y_deg * kDegToRad);
@@ -270,6 +292,39 @@ void PropManager::SyncBridgeColliders() const
             zone.world_bbox.max_z = zone.center.z + ext_z;
             stop_zones.push_back(zone);
         }
+        else if (is_speed_bump)
+        {
+            const float half_x = 0.5f * inst.bump_width;
+            const float half_z = 0.5f * kSpeedBumpLength * inst.scale;
+            const float height = kSpeedBumpHeight * inst.scale;
+
+            SpeedBumpCollider sb;
+            sb.center = glm::vec4(inst.ground_pos.x, 0.0f, inst.ground_pos.z, 1.0f);
+            sb.axis_x = ax;
+            sb.axis_z = az;
+            sb.half_x = half_x;
+            sb.half_z = half_z;
+            sb.height = height;
+            float ext_x = std::fabs(ax.x) * half_x + std::fabs(az.x) * half_z;
+            float ext_z = std::fabs(ax.z) * half_x + std::fabs(az.z) * half_z;
+            sb.world_bbox.min_x = sb.center.x - ext_x;
+            sb.world_bbox.max_x = sb.center.x + ext_x;
+            sb.world_bbox.min_z = sb.center.z - ext_z;
+            sb.world_bbox.max_z = sb.center.z + ext_z;
+            speed_bumps.push_back(sb);
+
+            SpeedBumpGpuMesh gpu_mesh;
+            gpu_mesh.prop_id = inst.id;
+            BuildSpeedBumpMesh(
+                gpu_mesh,
+                inst.ground_pos,
+                inst.rotation_y_deg,
+                inst.bump_width,
+                kSpeedBumpLength * inst.scale,
+                height
+            );
+            speed_bump_meshes.push_back(gpu_mesh);
+        }
         else // guarda_peito
         {
             glm::vec4 c_rail(inst.ground_pos.x, 0.0f, inst.ground_pos.z, 1.0f);
@@ -285,6 +340,7 @@ void PropManager::SyncBridgeColliders() const
     Collisions::SetBridgeColliders(bridges);
     Collisions::SetGuardrailColliders(guardrails);
     Collisions::SetBusStopZones(stop_zones);
+    Collisions::SetSpeedBumpColliders(speed_bumps);
 }
 
 void PropManager::ClearSelection()
@@ -372,12 +428,24 @@ bool PropManager::Init(const char* catalog_path, const char* instances_path)
                 entry.fence_mode = true;
             else if (flag_str == "treeline_strip")
                 entry.is_treeline_strip = true;
+            else if (flag_str == "speed_bump")
+                entry.is_speed_bump = true;
         }
 
         if (entry.is_treeline_strip)
         {
             entry.loaded = true;
             entry.pick_radius = 4.0f;
+            catalog.push_back(entry);
+            continue;
+        }
+
+        if (entry.is_speed_bump)
+        {
+            entry.loaded = true;
+            entry.pick_radius = 4.0f;
+            entry.bbox_min = glm::vec3(-4.0f, 0.0f, -1.85f);
+            entry.bbox_max = glm::vec3( 4.0f, 0.12f, 1.85f);
             catalog.push_back(entry);
             continue;
         }
@@ -705,6 +773,7 @@ void PropManager::UpdateGhostFromCursor(GLFWwindow* window, const Camera& camera
     float px = hit.x;
     float pz = hit.z;
     float rot_deg = ghost_rot_offset_deg;
+    float bump_w  = cat.footprint_w * ghost_scale;
 
     if (curb_snap_enabled)
     {
@@ -718,6 +787,7 @@ void PropManager::UpdateGhostFromCursor(GLFWwindow* window, const Camera& camera
                 pz = center.z + n_cross.z * cat.curb_offset;
                 float base_deg = ComputeYawDegFromRoadNormal(n_cross.x, n_cross.z, cat.front_axis);
                 rot_deg = WrapDeg360(base_deg + ghost_rot_offset_deg);
+                bump_w = std::max(2.0f, road_w - kSpeedBumpCurbMargin) * ghost_scale;
                 ghost_snapped_to_curb = true;
             }
         }
@@ -738,7 +808,17 @@ void PropManager::UpdateGhostFromCursor(GLFWwindow* window, const Camera& camera
     else
     {
         rot_deg = WrapDeg360(camera.theta * kRadToDeg + ghost_rot_offset_deg);
+        if (cat.is_speed_bump)
+        {
+            glm::vec4 center, n_cross;
+            float road_w = 0.0f;
+            if (Collisions::FindRoadCenter(px, pz, 22.0f, center, n_cross, road_w))
+                bump_w = std::max(2.0f, road_w - kSpeedBumpCurbMargin) * ghost_scale;
+        }
     }
+
+    if (cat.is_speed_bump)
+        ghost_bump_width = bump_w;
 
     float py = GetTerrainHeight(px, pz) + ghost_y_offset;
     ghost_pos     = glm::vec3(px, py, pz);
@@ -1893,8 +1973,164 @@ void PropManager::InitCatalogInstancing(PropCatalogEntry& cat)
     cat.instancing_ready = true;
 }
 
+void PropManager::DestroySpeedBumpMesh(SpeedBumpGpuMesh& mesh) const
+{
+    if (mesh.ebo != 0) { glDeleteBuffers(1, &mesh.ebo); mesh.ebo = 0; }
+    if (mesh.vbo != 0) { glDeleteBuffers(1, &mesh.vbo); mesh.vbo = 0; }
+    if (mesh.vao != 0) { glDeleteVertexArrays(1, &mesh.vao); mesh.vao = 0; }
+    mesh.index_count = 0;
+    mesh.prop_id = -1;
+}
+
+void PropManager::DestroySpeedBumpMeshes() const
+{
+    for (size_t i = 0; i < speed_bump_meshes.size(); ++i)
+        DestroySpeedBumpMesh(speed_bump_meshes[i]);
+    speed_bump_meshes.clear();
+    DestroySpeedBumpMesh(ghost_bump_mesh);
+}
+
+void PropManager::BuildSpeedBumpMesh(
+    SpeedBumpGpuMesh& mesh,
+    const glm::vec3&  center,
+    float             rot_y_deg,
+    float             width,
+    float             length,
+    float             height
+) const
+{
+    struct SpeedBumpVertex
+    {
+        float px, py, pz, pw;
+        float nx, ny, nz, nw;
+        float u, v;
+    };
+
+    const float half_x = 0.5f * std::max(0.5f, width);
+    const float half_z = 0.5f * std::max(0.5f, length);
+    const float h_safe = std::max(1e-4f, height);
+
+    glm::mat4 R = Matrix_Rotate_Y(rot_y_deg * kDegToRad);
+    glm::vec4 ax = R * glm::vec4(1.0f, 0.0f, 0.0f, 0.0f);
+    glm::vec4 az = R * glm::vec4(0.0f, 0.0f, 1.0f, 0.0f);
+    ax.y = 0.0f; ax.w = 0.0f;
+    az.y = 0.0f; az.w = 0.0f;
+    float lx_len = norm(ax);
+    float lz_len = norm(az);
+    if (lx_len > 1e-6f) ax = ax / lx_len;
+    if (lz_len > 1e-6f) az = az / lz_len;
+
+    auto eval_surface = [&](float wx, float wz) -> float {
+        glm::vec4 rel(wx - center.x, 0.0f, wz - center.z, 0.0f);
+        float lx = dotproduct(rel, ax);
+        float lz = dotproduct(rel, az);
+        return GetTerrainHeight(wx, wz) + Collisions::EvaluateSpeedBumpHeight(lx, lz, half_x, half_z, height);
+    };
+
+    const int nx_verts = kSpeedBumpGridX + 1;
+    const int nz_verts = kSpeedBumpGridZ + 1;
+    std::vector<SpeedBumpVertex> verts(static_cast<size_t>(nx_verts * nz_verts));
+    const float eps = 0.08f;
+
+    for (int iz = 0; iz <= kSpeedBumpGridZ; ++iz)
+    {
+        const float vz = static_cast<float>(iz) / static_cast<float>(kSpeedBumpGridZ);
+        const float lz = -half_z + 2.0f * half_z * vz;
+        for (int ix = 0; ix <= kSpeedBumpGridX; ++ix)
+        {
+            const float ux = static_cast<float>(ix) / static_cast<float>(kSpeedBumpGridX);
+            const float lx = -half_x + 2.0f * half_x * ux;
+
+            const float wx = center.x + ax.x * lx + az.x * lz;
+            const float wz = center.z + ax.z * lx + az.z * lz;
+
+            const float base_y = GetTerrainHeight(wx, wz);
+            const float bump_h = Collisions::EvaluateSpeedBumpHeight(lx, lz, half_x, half_z, height);
+            const float frac   = bump_h / h_safe;
+            const float y_off  = -0.004f + 0.006f * std::min(1.0f, frac / 0.08f);
+            const float wy     = base_y + bump_h + y_off;
+
+            const float dh_dx = (eval_surface(wx + eps, wz) - eval_surface(wx - eps, wz)) / (2.0f * eps);
+            const float dh_dz = (eval_surface(wx, wz + eps) - eval_surface(wx, wz - eps)) / (2.0f * eps);
+            glm::vec3 nrm = glm::normalize(glm::vec3(-dh_dx, 1.0f, -dh_dz));
+
+            SpeedBumpVertex& v = verts[static_cast<size_t>(iz * nx_verts + ix)];
+            v.px = wx;    v.py = wy;    v.pz = wz;    v.pw = 1.0f;
+            v.nx = nrm.x; v.ny = nrm.y; v.nz = nrm.z; v.nw = 0.0f;
+            v.u  = ux;    v.v  = vz;
+        }
+    }
+
+    std::vector<unsigned int> indices;
+    indices.reserve(static_cast<size_t>(kSpeedBumpGridX * kSpeedBumpGridZ * 6));
+    for (int iz = 0; iz < kSpeedBumpGridZ; ++iz)
+    {
+        for (int ix = 0; ix < kSpeedBumpGridX; ++ix)
+        {
+            unsigned int i00 = static_cast<unsigned int>(iz * nx_verts + ix);
+            unsigned int i10 = i00 + 1;
+            unsigned int i01 = i00 + static_cast<unsigned int>(nx_verts);
+            unsigned int i11 = i01 + 1;
+
+            indices.push_back(i00);
+            indices.push_back(i01);
+            indices.push_back(i10);
+
+            indices.push_back(i10);
+            indices.push_back(i01);
+            indices.push_back(i11);
+        }
+    }
+
+    if (mesh.vao == 0)
+    {
+        glGenVertexArrays(1, &mesh.vao);
+        glGenBuffers(1, &mesh.vbo);
+        glGenBuffers(1, &mesh.ebo);
+    }
+
+    glBindVertexArray(mesh.vao);
+
+    glBindBuffer(GL_ARRAY_BUFFER, mesh.vbo);
+    glBufferData(GL_ARRAY_BUFFER, verts.size() * sizeof(SpeedBumpVertex), verts.data(), GL_DYNAMIC_DRAW);
+
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh.ebo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(unsigned int), indices.data(), GL_DYNAMIC_DRAW);
+
+    const GLsizei stride = static_cast<GLsizei>(sizeof(SpeedBumpVertex));
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(0));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(4 * sizeof(float)));
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(8 * sizeof(float)));
+
+    glBindVertexArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+
+    mesh.index_count = static_cast<GLsizei>(indices.size());
+}
+
+void PropManager::DrawSpeedBumpMesh(const SpeedBumpGpuMesh& mesh, const glm::vec3& tint, float alpha) const
+{
+    if (mesh.vao == 0 || mesh.index_count <= 0)
+        return;
+
+    glUniform1i(g_use_instancing_uniform, 0);
+    glm::mat4 identity = Matrix_Identity();
+    glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(identity));
+    glUniform1i(g_object_id_uniform, SPEED_BUMP);
+    glUniform3f(g_prop_tint_uniform, tint.x, tint.y, tint.z);
+    glUniform1f(g_prop_alpha_uniform, alpha);
+
+    glBindVertexArray(mesh.vao);
+    glDrawElements(GL_TRIANGLES, mesh.index_count, GL_UNSIGNED_INT, 0);
+    glBindVertexArray(0);
+}
+
 void PropManager::Destroy()
 {
+    DestroySpeedBumpMeshes();
     for (size_t i = 0; i < catalog.size(); ++i)
     {
         if (catalog[i].instance_vbo != 0)
@@ -2089,12 +2325,16 @@ void PropManager::Draw(const glm::mat4& view, const glm::mat4& projection, const
 
         // Frustum culling por esfera envolvente conservadora
         {
-            const float y_mid = 0.5f * (cat.bbox_min.y + cat.bbox_max.y);
-            const glm::vec3 ext = cat.bbox_max - cat.bbox_min;
-            const float sph_r   = 0.5f * std::sqrt(ext.x * ext.x + ext.y * ext.y + ext.z * ext.z) * inst.scale + 2.0f;
+            const float y_mid = cat.is_speed_bump
+                ? (0.05f * inst.scale)
+                : (0.5f * (cat.bbox_min.y + cat.bbox_max.y) * inst.scale);
+            const glm::vec3 ext = cat.is_speed_bump
+                ? glm::vec3(inst.bump_width, 0.25f * inst.scale, kSpeedBumpLength * inst.scale)
+                : (cat.bbox_max - cat.bbox_min) * inst.scale;
+            const float sph_r   = 0.5f * std::sqrt(ext.x * ext.x + ext.y * ext.y + ext.z * ext.z) + 2.0f;
             const glm::vec3 sph_c(
                 inst.ground_pos.x,
-                inst.ground_pos.y + y_mid * inst.scale + inst.y_offset,
+                inst.ground_pos.y + y_mid + inst.y_offset,
                 inst.ground_pos.z
             );
             bool visible = true;
@@ -2154,7 +2394,18 @@ void PropManager::Draw(const glm::mat4& view, const glm::mat4& projection, const
 
         bool is_selected = editor_active && (sel_kind == SEL_PROP) && (static_cast<int>(i) == selected_index);
         glm::vec3 tint = is_selected ? glm::vec3(1.25f, 0.95f, 0.35f) : glm::vec3(1.0f);
-        if (cat.editor_only)
+        if (cat.is_speed_bump)
+        {
+            for (size_t m = 0; m < speed_bump_meshes.size(); ++m)
+            {
+                if (speed_bump_meshes[m].prop_id == inst.id)
+                {
+                    DrawSpeedBumpMesh(speed_bump_meshes[m], tint, 1.0f);
+                    break;
+                }
+            }
+        }
+        else if (cat.editor_only)
         {
             glEnable(GL_BLEND);
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -2183,7 +2434,7 @@ void PropManager::DrawGhostPreview() const
         return;
 
     const PropCatalogEntry& cat = catalog[active_catalog_idx];
-    if (!cat.loaded || cat.shape_names.empty())
+    if (!cat.loaded || (cat.shape_names.empty() && !cat.is_speed_bump))
         return;
 
     glDisable(GL_CULL_FACE);
@@ -2191,7 +2442,19 @@ void PropManager::DrawGhostPreview() const
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDepthMask(GL_FALSE);
 
-    if (fence_dragging && fence_pts.size() >= 2 && !cat.is_treeline_strip)
+    if (cat.is_speed_bump)
+    {
+        BuildSpeedBumpMesh(
+            ghost_bump_mesh,
+            ghost_pos,
+            ghost_rot_deg,
+            ghost_bump_width,
+            kSpeedBumpLength * ghost_scale,
+            kSpeedBumpHeight * ghost_scale
+        );
+        DrawSpeedBumpMesh(ghost_bump_mesh, glm::vec3(0.35f, 1.15f, 0.55f), 0.60f);
+    }
+    else if (fence_dragging && fence_pts.size() >= 2 && !cat.is_treeline_strip)
     {
         const float seg_len = std::max(0.5f, cat.footprint_w * ghost_scale);
         std::vector<float> cum_dist(fence_pts.size(), 0.0f);

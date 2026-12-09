@@ -57,6 +57,7 @@ struct PropCatalogEntry
     bool                     random_yaw    = false;
     bool                     fence_mode    = false;
     bool                     is_treeline_strip = false;
+    bool                     is_speed_bump     = false;
     GLuint                   instance_vbo          = 0;
     size_t                   instance_vbo_capacity = 0;
     mutable std::vector<glm::mat4> visible_matrices;
@@ -74,6 +75,7 @@ struct PropInstance
     float       scale                = 1.0f;
     glm::mat4   model_matrix         = glm::mat4(1.0f);
     int         waiting_passengers   = 0;
+    float       bump_width           = 8.0f;
 };
 
 struct EditorUndoEntry
@@ -154,6 +156,7 @@ private:
     float               ghost_rot_offset_deg;
     float               ghost_scale;
     float               ghost_y_offset;
+    float               ghost_bump_width;
 
     bool        ghost_valid;
     bool        ghost_snapped_to_curb;
@@ -217,6 +220,22 @@ private:
     void DrawPropObject(const PropCatalogEntry& cat, const glm::mat4& model_mat, const glm::vec3& tint, float alpha) const;
     void InitCatalogInstancing(PropCatalogEntry& cat);
     void DrawCatalogInstanced(const PropCatalogEntry& cat, GLsizei instance_count) const;
+
+    struct SpeedBumpGpuMesh
+    {
+        int     prop_id     = -1;
+        GLuint  vao         = 0;
+        GLuint  vbo         = 0;
+        GLuint  ebo         = 0;
+        GLsizei index_count = 0;
+    };
+    mutable std::vector<SpeedBumpGpuMesh> speed_bump_meshes;
+    mutable SpeedBumpGpuMesh              ghost_bump_mesh;
+
+    void BuildSpeedBumpMesh(SpeedBumpGpuMesh& mesh, const glm::vec3& center, float rot_y_deg, float width, float length, float height) const;
+    void DestroySpeedBumpMesh(SpeedBumpGpuMesh& mesh) const;
+    void DestroySpeedBumpMeshes() const;
+    void DrawSpeedBumpMesh(const SpeedBumpGpuMesh& mesh, const glm::vec3& tint, float alpha) const;
 };
 
 extern PropManager g_Props;

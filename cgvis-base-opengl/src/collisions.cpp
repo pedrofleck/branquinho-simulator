@@ -17,8 +17,9 @@ struct BVHNode {
 
 static std::vector<CurbSegment>    g_CurbSegments;
 static std::vector<BVHNode>        g_BVHNodes;
-static std::vector<BridgeCollider> g_BridgeColliders;
-static std::vector<GuardrailOBB>   g_GuardrailOBBs;
+static std::vector<BridgeCollider>    g_BridgeColliders;
+static std::vector<SpeedBumpCollider> g_SpeedBumpColliders;
+static std::vector<GuardrailOBB>      g_GuardrailOBBs;
 static std::vector<BusStopZone>    g_BusStopZones;
 
 static bool OverlapAABB(const AABB2D& a, const AABB2D& b)
@@ -114,6 +115,30 @@ void SetBridgeColliders(const std::vector<BridgeCollider>& bridges)
     g_BridgeColliders = bridges;
 }
 
+void SetSpeedBumpColliders(const std::vector<SpeedBumpCollider>& bumps)
+{
+    g_SpeedBumpColliders = bumps;
+}
+
+float EvaluateSpeedBumpHeight(float lx, float lz, float half_x, float half_z, float height)
+{
+    if (half_x <= 1e-4f || half_z <= 1e-4f || height <= 0.0f)
+        return 0.0f;
+    const float ax = std::fabs(lx);
+    const float az = std::fabs(lz);
+    if (ax >= half_x || az >= half_z)
+        return 0.0f;
+
+    const float uz = az / half_z;
+    const float fz = 0.5f * (1.0f + std::cos(3.14159265f * uz));
+
+    const float edge_dist = half_x - ax;
+    const float tx = std::min(1.0f, std::max(0.0f, edge_dist / 0.25f));
+    const float fx = tx * tx * (3.0f - 2.0f * tx);
+
+    return height * fz * fx;
+}
+
 void SetGuardrailColliders(const std::vector<GuardrailOBB>& guardrails)
 {
     g_GuardrailOBBs = guardrails;
@@ -121,7 +146,8 @@ void SetGuardrailColliders(const std::vector<GuardrailOBB>& guardrails)
 
 float GetDriveableSurfaceHeight(float world_x, float world_z, float reference_y)
 {
-    float best_y = GetTerrainHeight(world_x, world_z);
+    float terrain_y = GetTerrainHeight(world_x, world_z);
+    float best_y    = terrain_y;
 
     for (size_t i = 0; i < g_BridgeColliders.size(); ++i)
     {
@@ -141,6 +167,26 @@ float GetDriveableSurfaceHeight(float world_x, float world_z, float reference_y)
             float deck_y = b.center.y + b.deck_local_y * b.scale;
             if (deck_y > best_y && deck_y <= reference_y + 2.0f)
                 best_y = deck_y;
+        }
+    }
+
+    for (size_t i = 0; i < g_SpeedBumpColliders.size(); ++i)
+    {
+        const SpeedBumpCollider& sb = g_SpeedBumpColliders[i];
+        if (world_x < sb.world_bbox.min_x || world_x > sb.world_bbox.max_x ||
+            world_z < sb.world_bbox.min_z || world_z > sb.world_bbox.max_z)
+            continue;
+
+        glm::vec4 rel(world_x - sb.center.x, 0.0f, world_z - sb.center.z, 0.0f);
+        float lx = dotproduct(rel, sb.axis_x);
+        float lz = dotproduct(rel, sb.axis_z);
+
+        float dy = EvaluateSpeedBumpHeight(lx, lz, sb.half_x, sb.half_z, sb.height);
+        if (dy > 0.0f)
+        {
+            float bump_y = terrain_y + dy;
+            if (bump_y > best_y && bump_y <= reference_y + 2.0f)
+                best_y = bump_y;
         }
     }
 

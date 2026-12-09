@@ -38,6 +38,16 @@ struct BridgeCollider {
     AABB2D    world_bbox;     // AABB XZ no mundo para broadphase
 };
 
+struct SpeedBumpCollider {
+    glm::vec4 center;     // (world_x, 0, world_z, 1.0f)
+    glm::vec4 axis_x;     // eixo +X local unitário no plano XZ (transversal à pista, w = 0)
+    glm::vec4 axis_z;     // eixo +Z local unitário no plano XZ (longitudinal à pista, w = 0)
+    float     half_x;     // meia-largura no mundo (m)
+    float     half_z;     // meio-comprimento no mundo (m)
+    float     height;     // altura máxima sobre o asfalto (m)
+    AABB2D    world_bbox; // AABB XZ no mundo para broadphase
+};
+
 struct GuardrailOBB {
     glm::vec4 center;     // (world_x, 0, world_z, 1)
     glm::vec4 axis_x;     // eixo +X local unitário no plano XZ do mundo (w = 0)
@@ -75,6 +85,10 @@ namespace Collisions {
     void BuildCurbBVH(const std::vector<CurbSegment>& segments);
 
     void SetBridgeColliders(const std::vector<BridgeCollider>& bridges);
+
+    void SetSpeedBumpColliders(const std::vector<SpeedBumpCollider>& bumps);
+
+    float EvaluateSpeedBumpHeight(float lx, float lz, float half_x, float half_z, float height);
 
     void SetGuardrailColliders(const std::vector<GuardrailOBB>& guardrails);
 

@@ -182,22 +182,23 @@ int main(int argc, char* argv[])
     else if (g_Config.view_distance == 2) g_TreeDrawRadius = kTreeRadiusAll;
     else                                  g_TreeDrawRadius = kTreeRadiusMed;
 
-    g_WindowedWidth  = std::min(g_Config.resolution_width, g_DesktopWidth);
-    g_WindowedHeight = std::min(g_Config.resolution_height, g_DesktopHeight);
+    g_Config.resolution_width  = std::max(800, std::min(g_Config.resolution_width, g_DesktopWidth));
+    g_Config.resolution_height = std::max(600, std::min(g_Config.resolution_height, g_DesktopHeight));
+
+    g_WindowedWidth  = g_Config.resolution_width;
+    g_WindowedHeight = g_Config.resolution_height;
     g_WindowedX      = std::max(0, (g_DesktopWidth - g_WindowedWidth) / 2);
     g_WindowedY      = std::max(30, (g_DesktopHeight - g_WindowedHeight) / 2);
 
-    // Mantém o mesmo formato de cor/refresh do desktop
+    // Mantém o mesmo formato de cor do desktop
     glfwWindowHint(GLFW_RED_BITS, mode->redBits);
     glfwWindowHint(GLFW_GREEN_BITS, mode->greenBits);
     glfwWindowHint(GLFW_BLUE_BITS, mode->blueBits);
-    glfwWindowHint(GLFW_REFRESH_RATE, mode->refreshRate);
+    glfwWindowHint(GLFW_AUTO_ICONIFY, GLFW_FALSE);
 
-    GLFWwindow* window = g_IsFullscreen
-        ? glfwCreateWindow(g_Config.resolution_width, g_Config.resolution_height,
-                           "INF01047 - Branquinho Simulator", monitor, NULL)
-        : glfwCreateWindow(g_WindowedWidth, g_WindowedHeight,
-                           "INF01047 - Branquinho Simulator", NULL, NULL);
+    GLFWwindow* window = glfwCreateWindow(
+        g_WindowedWidth, g_WindowedHeight,
+        "INF01047 - Branquinho Simulator", NULL, NULL);
     if (!window)
     {
         glfwTerminate();
@@ -205,14 +206,12 @@ int main(int argc, char* argv[])
         std::exit(EXIT_FAILURE);
     }
 
-    if (!g_IsFullscreen)
-        glfwSetWindowPos(window, g_WindowedX, g_WindowedY);
-
-    // Registramos os tratadores de eventos de entrada
+    // Registramos os tratadores de eventos de entrada e tamanho de framebuffer
     glfwSetKeyCallback(window, KeyCallback);
     glfwSetMouseButtonCallback(window, MouseButtonCallback);
     glfwSetCursorPosCallback(window, CursorPosCallback);
     glfwSetScrollCallback(window, ScrollCallback);
+    glfwSetFramebufferSizeCallback(window, FramebufferSizeCallback);
 
     // Definimos o contexto OpenGL da janela criada como o ativo na thread atual
     glfwMakeContextCurrent(window);
@@ -220,14 +219,27 @@ int main(int argc, char* argv[])
     // Carregamos todos os ponteiros de funções OpenGL 3.3 via GLAD
     gladLoadGLLoader((GLADloadproc)glfwGetProcAddress);
 
-    // Configuração inicial do V-Sync (1 = ativado limitando à taxa do monitor, 0 = desativado)
-    glfwSwapInterval(g_VsyncEnabled ? 1 : 0);
+    // Exibe e foca a janela antes de aplicar fullscreen (evita que o DWM/Windows reverta o modo ao exibir)
+    if (!g_IsFullscreen)
+        glfwSetWindowPos(window, g_WindowedX, g_WindowedY);
+    glfwShowWindow(window);
+    glfwFocusWindow(window);
+    glfwPollEvents();
 
-    // Registramos e forçamos o callback de redimensionamento usando o tamanho real do framebuffer
-    glfwSetFramebufferSizeCallback(window, FramebufferSizeCallback);
-    int fbWidth, fbHeight;
+    if (g_IsFullscreen)
+        ApplyVideoMode(window, g_Config.resolution_width, g_Config.resolution_height, true);
+    else
+        glfwSwapInterval(g_VsyncEnabled ? 1 : 0);
+
+    glfwPollEvents();
+
+    // Garante sincronização imediata de viewport, câmera e subsistemas com o framebuffer real
+    int fbWidth = 0, fbHeight = 0;
     glfwGetFramebufferSize(window, &fbWidth, &fbHeight);
     FramebufferSizeCallback(window, fbWidth, fbHeight);
+    printf("Video: configurado %dx%d (%s), framebuffer real %dx%d\n",
+           g_Config.resolution_width, g_Config.resolution_height,
+           g_IsFullscreen ? "fullscreen" : "janela", fbWidth, fbHeight);
 
     // Exibimos informações da GPU no terminal para diagnóstico
     const GLubyte *vendor      = glGetString(GL_VENDOR);
@@ -346,6 +358,12 @@ int main(int argc, char* argv[])
 
     int curFbW = 800, curFbH = 600;
     glfwGetFramebufferSize(window, &curFbW, &curFbH);
+    if (g_IsFullscreen && (curFbW != g_Config.resolution_width || curFbH != g_Config.resolution_height))
+    {
+        ApplyVideoMode(window, g_Config.resolution_width, g_Config.resolution_height, true);
+        glfwPollEvents();
+        glfwGetFramebufferSize(window, &curFbW, &curFbH);
+    }
     g_AntiAliasing.Init(curFbW, curFbH);
     {
         const AAMode modes[5] = {
@@ -554,6 +572,7 @@ int main(int argc, char* argv[])
 
     splash.Destroy();
     g_SplashActive = false;
+    glfwSetWindowAttrib(window, GLFW_AUTO_ICONIFY, GLFW_TRUE);
 
     // ------------------------------------------------------------------------
     // 3. Configuração de Estado Global do OpenGL
@@ -1045,6 +1064,27 @@ void ApplyDebugMode(bool enabled)
     printf("Modo Debug: %s\n", g_DebugMode ? "ATIVADO" : "DESATIVADO");
 }
 
+static int FindBestRefreshRate(GLFWmonitor* monitor, int width, int height, int preferredRefresh)
+{
+    if (!monitor)
+        return GLFW_DONT_CARE;
+
+    int vmCount = 0;
+    const GLFWvidmode* modes = glfwGetVideoModes(monitor, &vmCount);
+    int bestRefresh = -1;
+    for (int i = 0; i < vmCount; ++i)
+    {
+        if (modes[i].width == width && modes[i].height == height)
+        {
+            if (modes[i].refreshRate == preferredRefresh)
+                return preferredRefresh;
+            if (modes[i].refreshRate > bestRefresh)
+                bestRefresh = modes[i].refreshRate;
+        }
+    }
+    return (bestRefresh > 0) ? bestRefresh : GLFW_DONT_CARE;
+}
+
 void ApplyVideoMode(GLFWwindow* window, int width, int height, bool fullscreen)
 {
     width  = std::max(800, std::min(width, g_DesktopWidth));
@@ -1060,7 +1100,8 @@ void ApplyVideoMode(GLFWwindow* window, int width, int height, bool fullscreen)
 
     if (fullscreen)
     {
-        glfwSetWindowMonitor(window, monitor, 0, 0, width, height, mode->refreshRate);
+        int targetRefresh = FindBestRefreshRate(monitor, width, height, mode ? mode->refreshRate : GLFW_DONT_CARE);
+        glfwSetWindowMonitor(window, monitor, 0, 0, width, height, targetRefresh);
     }
     else
     {
@@ -1073,6 +1114,10 @@ void ApplyVideoMode(GLFWwindow* window, int width, int height, bool fullscreen)
 
     // Reaplica V-Sync, pois alguns drivers resetam ao trocar de modo
     glfwSwapInterval(g_VsyncEnabled ? 1 : 0);
+
+    int fbW = 0, fbH = 0;
+    glfwGetFramebufferSize(window, &fbW, &fbH);
+    FramebufferSizeCallback(window, fbW, fbH);
 }
 
 void ToggleFullscreen(GLFWwindow* window)
