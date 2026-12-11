@@ -20,7 +20,7 @@ Legenda: ✅ feito · 🟡 parcial · ⬜ pendente
 - [x] ✅ Orbit cam, com controle pelo mouse e retorno automático à traseira
 - [x] ✅ Bumper cam (plano B previsto na seção "Limitações esperadas")
 - [x] ✅ Câmera livre (debug, `F11`)
-- [ ] ⬜ Dashboard cam (primeira pessoa no assento do motorista, com painel). Ver a seção 2.
+- [x] ✅ Dashboard cam (primeira pessoa no assento do motorista, com painel).
 
 ### Instâncias de objetos
 - [x] ✅ Árvores (`trees.txt`)
@@ -49,37 +49,24 @@ Legenda: ✅ feito · 🟡 parcial · ⬜ pendente
 - [x] ✅ Água animada, reflexiva e refrativa
 
 ### Movimentação com curva Bézier cúbica
-- [ ] ⬜ Pedestres caminhando na calçada com Bézier cúbica. Não há pedestres nem Bézier no código. Os passageiros das paradas só esperam, embarcam e desembarcam.
+- [x] 🟡 Pedestres caminhando na calçada com Bézier cúbica. Não há pedestres nem Bézier no código. Os passageiros das paradas só esperam, embarcam e desembarcam. - Entrega parcial, patos seguem Bézier cúbica.
 
 ### Animações baseadas em Δt
 - [x] ✅ Cinemática, câmera, passageiros e água usam `glfwGetTime()`
 - [x] ✅ Relevo: subida e descida (a suspensão lê a altura do terreno em cada roda e calcula pitch e roll, em `Bus::UpdateSuspension`)
 - [x] ✅ Gravidade na rampa (`terrain_pitch`)
-- [ ] ⬜ **Quebra-molas e desníveis pontuais**. Estão na SPEC (linha 82, "quebra-molas e desníveis de terreno"). Não encontrei nenhum quebra-molas, lombada ou degrau no código, no catálogo de props nem no terreno. A suspensão só reage ao relevo suave do heightmap.
+- [x] ✅ Quebra-molas em que a suspensão do ônibus obedece a diferença de relevo.
 
 ### Funcionalidade extra obrigatória
 - [x] ✅ **Sistema de partículas e fumaça nos pneus** (arrancadas, frenagens e curvas em alta velocidade + escapamento sutil). Implementado com billboards instanciados Option A+C em `particles.cpp` e `shader_smoke_*.glsl`.
 
 ---
 
-## 2. Pendências em ordem sugerida
+## 2. Opcionais / melhorias
 
-| # | Item | Obrigatório? | Observação |
-|---|------|--------------|------------|
-| 1 | ✅ Sistema de partículas e fumaça nos pneus | Sim (extra obrigatório) | Concluído (`particles.cpp` e `shader_smoke_*.glsl`) |
-| 2 | Quebra-molas e desníveis | Sim (SPEC, física) | Pode ser feito como bump no heightmap ou como props com perfil de altura lido pela suspensão |
-| 3 | ✅ Espelhos retrovisores | Sim (comentário do professor) | Concluído (`mirrors.cpp`, câmera traseira fixa em FBO nos retrovisores externos) |
-| 4 | Pedestres com Bézier cúbica | Sim | Caminho em Bézier cúbica, avanço por Δt e animação simples (limitação já aceita na SPEC) |
-| 5 | ✅ Disney BRDF | Sim ("iluminação global") | Concluído (`shader_fragment.glsl`, `bus_materials.cpp`, `props.cpp`, `lighting.cpp`) |
-| 6 | Dashboard cam | Não, desde que a Bumper cam fique como plano B | Escolher entre implementar ou documentar a Bumper cam no relatório |
-
----
-
-## 3. Opcionais / melhorias
-
-- [ ] ⬜ **Névoa volumétrica de verdade**. A névoa por distância atende ao pedido de forma básica. Um upgrade possível é névoa por altura (analítica, barata) ou raymarching no pós-processamento usando a textura de profundidade. Ambos funcionam em OpenGL 3.3.
-- [ ] ⬜ Raios de luz volumétricos (god rays) nos postes e no sol
-- [ ] ⬜ Dashboard cam completa, se a Bumper cam for considerada suficiente
-- [ ] ⬜ Animação elaborada de pedestres e passageiros (esqueleto, ciclo de caminhada)
-- [ ] ⬜ Fotografias reais do campus como texturas (a SPEC admite visual minimalista)
+- [x] 🟡 **Névoa volumétrica de verdade**. A névoa por distância atende ao pedido de forma básica. Um upgrade possível é névoa por altura (analítica, barata) ou raymarching no pós-processamento usando a textura de profundidade. Ambos funcionam em OpenGL 3.3.
+- [x] ✅ Raios de luz volumétricos (god rays) nos postes e no sol.
+- [x] ✅ Dashboard cam completa.
+- [ ] ⬜ Animação elaborada de pedestres e passageiros (esqueleto, ciclo de caminhada).
+- [ ] ⬜ Fotografias reais do campus como texturas (a SPEC admite visual minimalista).
 - [ ] ⬜ Sombras projetadas (shadow mapping)

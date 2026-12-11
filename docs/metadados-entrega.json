@@ -1,0 +1,23 @@
+   {
+     "titulo_trabalho": "Branquinho: Rota do Vale",
+     "git_hash_commit_final": "a1b2c3d4e5f678901234567890abcdef12345678",
+     "url_github": "https://github.com/usuario/repositorio",
+     "local_do_video": "https://youtu.be/identificador-do-video",
+     "periodo_letivo": "2026/2",
+     "integrantes": [
+       {
+         "nome": "Pedro Henrique Freitas Fleck",
+         "cartao_ufrgs": "00233700",
+         "turma": "A",
+         "nome_de_usuario_no_github": "pedrofleck",
+         "email": "phffleck@gmail.com"
+       },
+       {
+         "nome": "Nome do Segundo Integrante",
+         "cartao_ufrgs": "00987654",
+         "turma": "A",
+         "nome_de_usuario_no_github": "segundo-integrante",
+         "email": "segundo.integrante@ufrgs.br"
+       }
+     ]
+   }
