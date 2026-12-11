@@ -325,18 +325,22 @@ void DuckSystem::Update(double deltaT, Water& water, const glm::vec3& camera_pos
                           * Matrix_Rotate_Z(duck.roll)
                           * Matrix_Scale(duck.scale, duck.scale, duck.scale);
 
-        // Esteira: só perto da câmera (os slots de ripple são compartilhados com o ônibus)
+        // Esteira sutil: pontos emitidos por distância nadada, na traseira do pato, só perto da câmera
         const float cdx = duck.position.x - camera_pos.x;
         const float cdz = duck.position.z - camera_pos.z;
-        const bool  near_camera = (cdx * cdx + cdz * cdz) < (160.0f * 160.0f);
+        const bool  near_camera = (cdx * cdx + cdz * cdz) < (90.0f * 90.0f);
 
         duck.ripple_timer -= dt;
-        if (near_camera && duck.ripple_timer <= 0.0f)
+        if (duck.ripple_timer <= 0.0f)
         {
-            const float base = duck.duckling ? 0.12f : 0.24f;
-            water.AddRipple(duck.position.x, duck.position.z, base);
-            const float interval = duck.duckling ? 1.7f : 1.1f;
-            duck.ripple_timer = interval * (0.75f + 0.5f * Hash01(static_cast<unsigned int>(m_Time * 1000.0f) + static_cast<unsigned int>(i) * 131U));
+            if (near_camera)
+            {
+                const float tail = 0.35f * (m_ModelMax.z - m_ModelMin.z) * duck.scale;
+                water.AddWakePoint(pos.x - fwd.x * tail, pos.z - fwd.z * tail, duck.duckling ? 0.30f : 0.55f);
+            }
+            const float spacing  = duck.duckling ? 0.16f : 0.22f;
+            const float interval = spacing / std::max(0.05f, route.speed);
+            duck.ripple_timer = interval * (0.85f + 0.3f * Hash01(static_cast<unsigned int>(m_Time * 1000.0f) + static_cast<unsigned int>(i) * 131U));
         }
     }
 }

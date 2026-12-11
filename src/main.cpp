@@ -684,16 +684,20 @@ int main(int argc, char* argv[])
         // Dispara ripples reativos caso o ônibus toque a lâmina d'água
         static float s_BusRippleCooldown = 0.0f;
         s_BusRippleCooldown = std::max(0.0f, s_BusRippleCooldown - static_cast<float>(deltaT));
+        // Só reage se o ônibus estiver na altura da lâmina d'água (não sobre a ponte)
+        float bus_water_y = 0.0f;
+        const bool bus_touches_water =
+            g_Water.SampleSurfaceHeight(g_Bus.position.x, g_Bus.position.z, bus_water_y) &&
+            g_Bus.position.y < bus_water_y + 0.5f;
         if (water_active && s_BusRippleCooldown <= 0.0f &&
-            std::fabs(g_Bus.speed) > 0.25f &&
-            g_Water.IsPointInWater(g_Bus.position.x, g_Bus.position.z))
+            std::fabs(g_Bus.speed) > 0.25f && bus_touches_water)
         {
             float strength = std::min(1.6f, 0.45f + std::fabs(g_Bus.speed) * 0.12f);
             g_Water.AddRipple(g_Bus.position.x, g_Bus.position.z, strength);
             s_BusRippleCooldown = 0.18f;
         }
 
-        // Patos: avançam nas rotas de Bézier, flutuam nas ondas/ripples (inclusive as do ônibus) e deixam esteira
+        // Patos: avançam nas rotas de Bézier, flutuam nas ondas/ripples (inclusive as do ônibus) e deixam esteira sutil (pontos de wake)
         if (!menu_open && water_active)
             g_Ducks.Update(deltaT, g_Water, cam_pos);
 

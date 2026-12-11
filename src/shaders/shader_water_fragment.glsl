@@ -74,6 +74,8 @@ uniform vec3  u_FoamColor;
 
 #define MAX_WATER_RIPPLES 32 // igual a Water::kMaxRipples
 uniform vec4 u_Ripples[MAX_WATER_RIPPLES]; // (x, z, startTime, strength)
+#define MAX_WATER_WAKES 64 // igual a Water::kMaxWakePoints
+uniform vec4 u_WakePoints[MAX_WATER_WAKES]; // esteira dos patos: (x, z, startTime, strength)
 
 // Iluminação solar, postes, faróis e névoa (mesmos uniforms de shader_fragment.glsl)
 uniform vec4  sun_direction;
@@ -226,6 +228,26 @@ void main()
             perturb_xz    += dir_xz * slope * 1.15;
             ripple_foam   += max(0.0, sin(phase)) * envelope * strength * 0.25;
         }
+    }
+
+    // Esteira dos patos: anéis curtos e lentos (mais lentos que o nado) que, somados, formam um V fino
+    for (int i = 0; i < MAX_WATER_WAKES; ++i)
+    {
+        float wstrength = u_WakePoints[i].w;
+        if (wstrength <= 0.001)
+            continue;
+        float wage = u_Time - u_WakePoints[i].z;
+        if (wage < 0.0 || wage > 2.6)
+            continue;
+        vec2  wdelta  = world_xz - u_WakePoints[i].xy;
+        float wd      = length(wdelta);
+        float wradius = 0.06 + wage * 0.30;
+        if (wd < 0.01 || abs(wd - wradius) > 0.35)
+            continue;
+        float wband = exp(-abs(wd - wradius) * 9.0);
+        float wfade = (1.0 - smoothstep(1.4, 2.6, wage)) * exp(-wage * 0.9);
+        float wslope = cos((wd - wradius) * 16.0) * wband * wfade * wstrength;
+        perturb_xz += (wdelta / wd) * wslope * 0.22;
     }
 
     // Constrói a normal perturbada em torno da normal da superfície (base_n ~ +Y)

@@ -308,6 +308,7 @@ Water::Water()
     , m_WaveFrequencyUniform(-1)
     , m_WaveSpeedUniform(-1)
     , m_RipplesUniform(-1)
+    , m_WakePointsUniform(-1)
     , m_Vao(0)
     , m_Vbo(0)
     , m_Ebo(0)
@@ -325,6 +326,8 @@ Water::Water()
 {
     for (int i = 0; i < kMaxRipples; ++i)
         m_Ripples[i] = glm::vec4(0.0f, 0.0f, -100.0f, 0.0f);
+    for (int i = 0; i < kMaxWakePoints; ++i)
+        m_WakePoints[i] = glm::vec4(0.0f, 0.0f, -100.0f, 0.0f);
 }
 
 void Water::Init(int fb_width, int fb_height)
@@ -403,6 +406,7 @@ void Water::ReloadShaders()
     m_WaveFrequencyUniform    = glGetUniformLocation(m_ProgramID, "u_WaveFrequency");
     m_WaveSpeedUniform        = glGetUniformLocation(m_ProgramID, "u_WaveSpeed");
     m_RipplesUniform          = glGetUniformLocation(m_ProgramID, "u_Ripples[0]");
+    m_WakePointsUniform       = glGetUniformLocation(m_ProgramID, "u_WakePoints[0]");
 }
 
 void Water::Resize(int fb_width, int fb_height)
@@ -455,6 +459,29 @@ void Water::AddRipple(float world_x, float world_z, float strength)
     }
 
     m_Ripples[best_slot] = glm::vec4(world_x, world_z, m_Time, ClampF(strength, 0.05f, 2.5f));
+}
+
+static const float kWakeLifetime = 2.6f; // igual ao limite de idade em shader_water_fragment.glsl
+
+void Water::AddWakePoint(float world_x, float world_z, float strength)
+{
+    if (!m_Initialized || strength <= 0.0f)
+        return;
+
+    int   best_slot = 0;
+    float best_age  = -1.0f;
+    for (int i = 0; i < kMaxWakePoints; ++i)
+    {
+        const float age = (m_WakePoints[i].w > 0.001f) ? (m_Time - m_WakePoints[i].z) : 1.0e9f;
+        if (age > best_age)
+        {
+            best_age  = age;
+            best_slot = i;
+            if (age > kWakeLifetime)
+                break;
+        }
+    }
+    m_WakePoints[best_slot] = glm::vec4(world_x, world_z, m_Time, ClampF(strength, 0.0f, 1.0f));
 }
 
 float Water::VertexSurfaceY(int gx, int gz) const
@@ -754,6 +781,7 @@ void Water::Draw(
     glUniform1f(m_WaveSpeedUniform,         config.wave_speed);
 
     glUniform4fv(m_RipplesUniform, kMaxRipples, glm::value_ptr(m_Ripples[0]));
+    glUniform4fv(m_WakePointsUniform, kMaxWakePoints, glm::value_ptr(m_WakePoints[0]));
 
     // Liga texturas nas unidades dedicadas 9..13
     glActiveTexture(GL_TEXTURE0 + kUnitNormalMap);

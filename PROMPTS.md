@@ -593,3 +593,5 @@ Em seguida, quero que vc remova o submodule cgvis-base-trabalho-final, pois ele 
 Depois, remova o cgvis-base-vulkan, e reestruture o projeto movendo os condeúdos de cgvis-base-opengl para a pasta raíz do repositório. MUITA ATENÇÂO nessa parte: vários trechos do código referenciam arquivos que estão em outras pastas usando caminho relativo, verifique o código inteiro buscando essas referências e ajuste para que tudo continue funcionanco como está. Também tome cuidado com o CMake.
 Confira se os arquivos da pasta cgvis-base-opengl/data não estão sendo utilizados mais. e remova-os se for possível, já que restará apenas a pasta data/ da raíz do repositório.
 Na raíz do projeto, mova os arquivos markdown e as imagens para dentro de uma pasta docs/, deixe na raíz apenas o README.md, SPEC.md, PROMPTS.md, CHECKLIST.md e agents.md.
+
+PROMPT: A água está reagindo demais com os patos, ela deveria deixar um traçado sutil atrás do nado deles, não ser como se eles fossem uma pedra caindo na água. Além disso, o ônibus está reagindo com a água de cima da ponte, remova isso.

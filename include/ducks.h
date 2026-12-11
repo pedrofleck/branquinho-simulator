@@ -18,7 +18,7 @@
 //   - Altura, arfagem e rolagem seguem a superfície renderizada
 //     (Water::SampleSurfaceHeight), incluindo as ondas e os ripples ativos;
 //     assim os patos balançam com as ondas geradas pelo ônibus;
-//   - Cada pato próximo da câmera emite ripples fracos (esteira).
+//   - Cada pato próximo da câmera emite pontos de esteira sutis (Water::AddWakePoint).
 // ============================================================================
 
 #include <string>

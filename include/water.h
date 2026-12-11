@@ -83,6 +83,8 @@ class Water
 public:
     // Deve ser igual a MAX_WATER_RIPPLES em shader_water_{vertex,fragment}.glsl
     static const int kMaxRipples = 32;
+    // Deve ser igual a MAX_WATER_WAKES em shader_water_fragment.glsl (esteira dos patos)
+    static const int kMaxWakePoints = 64;
 
     WaterConfig config;
 
@@ -97,6 +99,10 @@ public:
     // Com todos os slots ocupados, substitui o ripple com menor energia restante, de modo
     // que esteiras fracas (patos) não apagam ondas fortes recentes (ônibus).
     void AddRipple(float world_x, float world_z, float strength = 1.0f);
+
+    // Ponto de esteira sutil (só normal no fragment shader, não desloca a malha).
+    // Ocupa um slot expirado ou substitui o ponto mais antigo.
+    void AddWakePoint(float world_x, float world_z, float strength = 1.0f);
 
     // Consulta rápida na grade do lago para detectar contato de objetos/veículos com a água.
     bool IsPointInWater(float world_x, float world_z) const;
@@ -165,6 +171,8 @@ private:
 
     // Slots de ripples reativos: (x, z, startTime, strength)
     glm::vec4 m_Ripples[kMaxRipples];
+    // Pontos de esteira: (x, z, startTime, strength)
+    glm::vec4 m_WakePoints[kMaxWakePoints];
 
     // Programa de shader e uniforms da água
     GLuint m_ProgramID;
@@ -215,6 +223,7 @@ private:
     GLint  m_WaveFrequencyUniform;
     GLint  m_WaveSpeedUniform;
     GLint  m_RipplesUniform;
+    GLint  m_WakePointsUniform;
 
     // Geometria da superfície
     GLuint  m_Vao;
