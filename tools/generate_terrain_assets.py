@@ -1339,18 +1339,20 @@ def generate_placeholder_textures(terrain_dir: str):
 
 def generate_placeholder_tree_obj(data_dir: str):
     """
-    Gera um modelo 3D low-poly estilizado e bem proporcionado de árvore (`data/tree.obj`
-    e `data/tree.mtl`) com dois objetos nomeados (`tree_trunk` e `tree_canopy`).
+    Gera um modelo 3D low-poly estilizado e bem proporcionado de árvore (`data/trees/models/tree.obj`
+    e `data/trees/models/tree.mtl`) com dois objetos nomeados (`tree_trunk` e `tree_canopy`).
     """
-    mtl_path = os.path.join(data_dir, "tree.mtl")
-    obj_path = os.path.join(data_dir, "tree.obj")
+    models_dir = os.path.join(data_dir, "trees", "models")
+    os.makedirs(models_dir, exist_ok=True)
+    mtl_path = os.path.join(models_dir, "tree.mtl")
+    obj_path = os.path.join(models_dir, "tree.obj")
 
     with open(mtl_path, "w", encoding="utf-8") as f:
         f.write("# Placeholder Tree Material - Branquinho Simulator\n")
         f.write("newmtl tree_bark\nKa 0.35 0.26 0.19\nKd 0.42 0.31 0.22\nKs 0.04 0.04 0.04\nNs 8.0\n")
-        f.write("map_Kd terrain/tree_bark.png\n\n")
+        f.write("map_Kd ../../terrain/tree_bark.png\n\n")
         f.write("newmtl tree_foliage\nKa 0.24 0.40 0.18\nKd 0.30 0.48 0.22\nKs 0.05 0.05 0.05\nNs 12.0\n")
-        f.write("map_Kd terrain/tree_foliage.png\n")
+        f.write("map_Kd ../../terrain/tree_foliage.png\n")
 
     verts, uvs, norms = [], [], []
     trunk_faces, canopy_faces = [], []
@@ -1615,7 +1617,7 @@ def main():
     h_uint16 = process_heightmap_16bit(args.heightmap, splat0, water_bin_2k, vale_proc_path)
 
     # 6. 8 Texturas placeholder seamless + árvore 3D + instâncias
-    print("[6/6] Gerando as 8 texturas placeholder (mat_0..mat_7), 'data/tree.obj' e instâncias...")
+    print("[6/6] Gerando as 8 texturas placeholder (mat_0..mat_7), 'data/trees/models/tree.obj' e instâncias...")
     generate_placeholder_textures(args.outdir)
     generate_placeholder_tree_obj(data_dir)
     num_trees = sample_trees_and_export_instances(canopy_mask_2k, road_clear_grid, valid_grid, h_uint16, args.outdir)

@@ -583,3 +583,13 @@ PROMPT: Façam com que os efeitos sonoros saiam do lugar certo no ônibus:
 # Patos na Represa com Rotas de Bézier
 
 PROMPT: Adicionei na pasta data/duck/ um modelo de um pato. Implemente patos no jogo que ficam andando em rotas pré-definidas na superfície da água da represa. A trajetória dos patos deve ser obrigatoriamente definida por curvas de Bezier. A água já possui lógica de ondas quando um objeto interage com ela (por exemplo o próprio ônibus), certifique-se de que essa funcionalidade funciona em conjunto com os patos.
+
+---
+
+# Reestruturação do Repositório
+
+PROMPT: Atualmente a estrutura do repositório está bem bagunçada. Primeiro, crie uma branch nova para salvar o estado atual do projeto. Quero guardar a pasta cgvis-base-vulkan, que é a base convertida para Vulkan a partir do cgvis-base-trabalho-final. Ela não foi desenvolvido, mas podemos usar futuramente. Por enquanto essa branch ficará presa no commit atual, todos os novos desenvolvimentos, inclusive as próximas tarefas que vou escrever em seguida, serão feitos na branch main.
+Em seguida, quero que vc remova o submodule cgvis-base-trabalho-final, pois ele não é mais necessário. Salve apenas uma referência dele no README.md, dizendo que o projeto foi baseado nesse template.
+Depois, remova o cgvis-base-vulkan, e reestruture o projeto movendo os condeúdos de cgvis-base-opengl para a pasta raíz do repositório. MUITA ATENÇÂO nessa parte: vários trechos do código referenciam arquivos que estão em outras pastas usando caminho relativo, verifique o código inteiro buscando essas referências e ajuste para que tudo continue funcionanco como está. Também tome cuidado com o CMake.
+Confira se os arquivos da pasta cgvis-base-opengl/data não estão sendo utilizados mais. e remova-os se for possível, já que restará apenas a pasta data/ da raíz do repositório.
+Na raíz do projeto, mova os arquivos markdown e as imagens para dentro de uma pasta docs/, deixe na raíz apenas o README.md, SPEC.md, PROMPTS.md, CHECKLIST.md e agents.md.

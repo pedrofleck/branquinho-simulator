@@ -17,7 +17,7 @@
 //       `splatmap_0.png` e `splatmap_1.png`.
 //
 // Compilação standalone (MSYS2 UCRT64, sem DLL externa):
-//   g++ -O3 -static tools/terrain_psd_tool.cpp -Icgvis-base-opengl/include -lz -o tools/terrain_psd_tool.exe
+//   g++ -O3 -static tools/terrain_psd_tool.cpp -Iinclude -lz -o tools/terrain_psd_tool.exe
 // ============================================================================
 
 #define STB_IMAGE_IMPLEMENTATION
@@ -97,8 +97,8 @@ std::string DetectRepoPrefix()
 {
     if (FileExists("data/terrain/splatmap_0.png"))
         return "";
-    if (FileExists("../../../data/terrain/splatmap_0.png"))
-        return "../../../";
+    if (FileExists("../../data/terrain/splatmap_0.png"))
+        return "../../";
     return "";
 }
 

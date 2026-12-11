@@ -1,51 +1,49 @@
-# --- Ficheiros e Diretórios Locais do VS Code / Workspace ---
-.vscode/
-*.code-workspace
+# =============================================================================
+# Whitelist: tudo na raiz do repositório é ignorado por padrão. Só entram os
+# arquivos e pastas liberados abaixo com "!". Para versionar um novo item na
+# raiz, adicione uma linha "!/<nome>" (pastas terminam com "/").
+# =============================================================================
+/*
 
-# --- CMake ---
-build/
-CMakeUserPresets.json
-CMakeCache.txt
-CMakeFiles/
-cmake_install.cmake
-Makefile
+# --- Arquivos da raiz ---
+!/.gitignore
+!/CMakeLists.txt
+!/CMakePresets.json
+!/*.md
 
-# --- Binários e Executáveis ---
-bin/
+# --- Pastas do projeto ---
+!/src/
+!/include/
+!/lib/
+!/data/
+!/docs/
+!/images/
+!/tools/
+
+# =============================================================================
+# Exceções dentro das pastas liberadas (lixo gerado localmente)
+# =============================================================================
+
+# --- Executáveis e objetos compilados (ex.: tools/terrain_psd_tool.exe) ---
 *.exe
-*.out
-*.app
-*.dll
-*.so
-*.dylib
-
-# --- Ficheiros Objeto e Bibliotecas Estáticas ---
 *.o
-*.a
-*.lib
-
-# --- Símbolos de Depuração ---
 *.pdb
 *.ilk
 
-# --- Vulkan (Shaders Compilados) ---
-# Ignora binários SPIR-V gerados a partir de .vert / .frag
-*.spv
+# --- Python ---
+__pycache__/
+*.pyc
 
-# --- Sistema Operativo e Ficheiros Temporários ---
+# --- Blender (backups automáticos) ---
+*.blend1
+
+# --- PSD local editável (gerado em 1s via terrain_psd_tool.exe --init) ---
+/data/terrain/terreno_editavel.psd
+
+# --- Sistema operacional e editores ---
 .DS_Store
 Thumbs.db
 desktop.ini
 *.log
 *~
 *.swp
-.vs/
-
-# --- Arquivo PSD local editável (gerado em 1s via terrain_psd_tool.exe --init) ---
-data/terrain/terreno_editavel.psd
-
-# --- Arquivos do Blender ---
-*.blend1
-
-# --- Arquivos do Python ---
-tools/__pycache__

@@ -8,8 +8,7 @@
       "binaryDir": "${sourceDir}/build/opengl",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
-        "CMAKE_EXPORT_COMPILE_COMMANDS": "TRUE",
-        "USE_VULKAN": "OFF"
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "TRUE"
       }
     },
     {
@@ -19,19 +18,7 @@
       "binaryDir": "${sourceDir}/build/opengl-debug",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "CMAKE_EXPORT_COMPILE_COMMANDS": "TRUE",
-        "USE_VULKAN": "OFF"
-      }
-    },
-    {
-      "name": "vulkan-mingw",
-      "displayName": "Vulkan (MinGW)",
-      "generator": "MinGW Makefiles",
-      "binaryDir": "${sourceDir}/build/vulkan",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug",
-        "CMAKE_EXPORT_COMPILE_COMMANDS": "TRUE",
-        "USE_VULKAN": "ON"
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "TRUE"
       }
     }
   ],
@@ -46,12 +33,6 @@
       "name": "build-opengl-debug",
       "displayName": "Build OpenGL (Debug)",
       "configurePreset": "opengl-mingw-debug",
-      "environment": { "MAKEFLAGS": "-j$env{NUMBER_OF_PROCESSORS}" }
-    },
-    {
-      "name": "build-vulkan",
-      "displayName": "Build Vulkan",
-      "configurePreset": "vulkan-mingw",
       "environment": { "MAKEFLAGS": "-j$env{NUMBER_OF_PROCESSORS}" }
     }
   ]
