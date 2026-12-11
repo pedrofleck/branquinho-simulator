@@ -35,7 +35,7 @@ from typing import Dict, List, Optional, Set, Tuple
 import numpy as np
 from PIL import Image
 
-# World dimensions in meters (from TERRAIN_GUIDE.md)
+# World dimensions in meters (from TERRAIN_TECHNICAL_REFERENCE.md)
 WORLD_W_M = 1930.0
 WORLD_H_M = 1703.0
 

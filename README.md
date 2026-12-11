@@ -23,7 +23,7 @@ cmake --build --preset build-opengl
 .\bin\RelWithDebInfo\main.exe
 ```
 
-Para a versão de depuração, use os presets `opengl-mingw-debug` / `build-opengl-debug` (executável em `bin/Debug/`). O jogo ajusta o diretório de trabalho para a pasta do executável e carrega os shaders de `../../src/shaders` e os recursos de `../../data`, então pode ser iniciado de qualquer lugar. Mais opções de compilação em [docs/COMPILACAO.md](docs/COMPILACAO.md).
+Para a versão de depuração, use os presets `opengl-mingw-debug` / `build-opengl-debug` (executável em `bin/Debug/`). O jogo ajusta o diretório de trabalho para a pasta do executável e carrega os shaders de `../../src/shaders` e os recursos de `../../data`, então pode ser iniciado de qualquer lugar. Mais opções de compilação em [COMPILACAO.md](COMPILACAO.md).
 
 ## Edição Manual de Terreno (`terreno_editavel.psd`)
 
@@ -46,4 +46,4 @@ Para editar as máscaras de asfalto e materiais manualmente (Affinity Photo / ed
    ```
    Isso atualiza `data/terrain/splatmap_0.png` e `data/terrain/splatmap_1.png` sem apagar ou alterar `data/terrain/trees.txt`.
 
-Mais detalhes passo a passo estão em [docs/TUTORIAL_EDICAO_TERRENO.md](docs/TUTORIAL_EDICAO_TERRENO.md) e [docs/TERRAIN_GUIDE.md](docs/TERRAIN_GUIDE.md).
+Mais detalhes passo a passo estão em [docs/TERRAIN_MASK_EDITING_TUTORIAL.md](docs/TERRAIN_MASK_EDITING_TUTORIAL.md) e [docs/TERRAIN_TECHNICAL_REFERENCE.md](docs/TERRAIN_TECHNICAL_REFERENCE.md).
