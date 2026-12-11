@@ -24,6 +24,7 @@ set(SOURCES
   src/water.cpp         # Renderização de água estilo Star Fox Adventures (refração, Beer-Lambert, reflexo, ripples)
   src/particles.cpp     # Sistema de partículas de fumaça dos pneus e escapamento (Option A + C)
   src/mirrors.cpp       # Retrovisores externos com câmera traseira fixa renderizada em FBO (opção B)
+  src/ducks.cpp         # Patos nadando em rotas de Bézier cúbica na represa (interagem com os ripples da água)
   src/menu.cpp          # Menu inicial, menu em jogo (pause) com blur e tela de configurações
   src/config.cpp        # Persistência de configurações em Documentos/Branquinho/settings.cfg
 

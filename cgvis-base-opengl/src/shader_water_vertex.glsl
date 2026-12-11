@@ -22,7 +22,7 @@ uniform float u_WaveAmplitude;
 uniform float u_WaveFrequency;
 uniform float u_WaveSpeed;
 
-#define MAX_WATER_RIPPLES 16
+#define MAX_WATER_RIPPLES 32 // igual a Water::kMaxRipples
 uniform vec4 u_Ripples[MAX_WATER_RIPPLES]; // (x, z, startTime, strength)
 
 out vec4 v_WorldPos;

@@ -12,7 +12,7 @@
 //      inclinados, via Fresnel de Schlick + brilho especular nítido do Sol e
 //      das luzes pontuais (postes e faróis);
 //   4. Cáusticas celulares sutis em águas rasas e espuma orgânica de contato;
-//   5. Anéis expansivos de ripples reativos (ring buffer de até 16 eventos).
+//   5. Anéis expansivos de ripples reativos (até 32 eventos simultâneos).
 // ============================================================================
 
 in vec4 v_WorldPos;
@@ -72,7 +72,7 @@ uniform float u_FoamIntensity;
 uniform float u_FoamScale;
 uniform vec3  u_FoamColor;
 
-#define MAX_WATER_RIPPLES 16
+#define MAX_WATER_RIPPLES 32 // igual a Water::kMaxRipples
 uniform vec4 u_Ripples[MAX_WATER_RIPPLES]; // (x, z, startTime, strength)
 
 // Iluminação solar, postes, faróis e névoa (mesmos uniforms de shader_fragment.glsl)

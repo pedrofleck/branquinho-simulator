@@ -10,7 +10,7 @@
 //   - Refração em screen-space com proteção contra vazamento de objetos acima
 //   - Escurecimento físico Beer-Lambert com paleta escura, profunda e atmosférica
 //   - Reflexo planar em FBO 50% (GL_CLIP_DISTANCE0) + fallback analítico + Fresnel
-//   - Espuma orgânica de contato e ring buffer de até 16 ripples reativos
+//   - Espuma orgânica de contato e até 32 ripples reativos (substitui o mais fraco)
 // ============================================================================
 
 #include <vector>
@@ -81,7 +81,8 @@ struct WaterConfig
 class Water
 {
 public:
-    static const int kMaxRipples = 16;
+    // Deve ser igual a MAX_WATER_RIPPLES em shader_water_{vertex,fragment}.glsl
+    static const int kMaxRipples = 32;
 
     WaterConfig config;
 
@@ -93,10 +94,18 @@ public:
     void Update(double deltaT);
 
     // Dispara uma ondulação circular expansiva na superfície da água em (world_x, world_z).
+    // Com todos os slots ocupados, substitui o ripple com menor energia restante, de modo
+    // que esteiras fracas (patos) não apagam ondas fortes recentes (ônibus).
     void AddRipple(float world_x, float world_z, float strength = 1.0f);
 
     // Consulta rápida na grade do lago para detectar contato de objetos/veículos com a água.
     bool IsPointInWater(float world_x, float world_z) const;
+
+    // Altura (Y) da superfície renderizada em (world_x, world_z): reproduz na CPU o
+    // shader_water_vertex.glsl (elevação da malha + 3 ondas + ripples ativos) nos 4
+    // vértices da célula de 1 m e interpola pelos mesmos 2 triângulos da malha.
+    // Retorna false fora da malha de água.
+    bool SampleSurfaceHeight(float world_x, float world_z, float& out_y) const;
 
     void SetQuality(int quality);
     bool  IsReady() const { return m_Initialized && m_HasWaterMesh && m_ProgramID != 0; }
@@ -129,6 +138,7 @@ private:
     bool BuildWaterMesh(const char* splat1_filename);
     void DestroyFramebuffers();
     void RebuildFramebuffers();
+    float VertexSurfaceY(int gx, int gz) const;
 
     bool  m_Initialized;
     bool  m_HasWaterMesh;
@@ -148,13 +158,13 @@ private:
     float              m_WorldW;
     float              m_WorldH;
     std::vector<float> m_WaterMaskGrid;
+    std::vector<float> m_ShoreDistGrid; // distância até a margem (m) por vértice da grade
 
     mutable double m_LastReflRenderTime;
     mutable bool   m_HasValidReflection;
 
-    // Ring buffer de ripples reativos: (x, z, startTime, strength)
+    // Slots de ripples reativos: (x, z, startTime, strength)
     glm::vec4 m_Ripples[kMaxRipples];
-    int       m_NextRippleIndex;
 
     // Programa de shader e uniforms da água
     GLuint m_ProgramID;

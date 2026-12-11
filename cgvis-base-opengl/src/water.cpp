@@ -7,7 +7,7 @@
 //   - Transformada de distância euclidiana 2D (EDT) para profundidade sintética
 //   - FBOs de reflexo planar (50% res) e refração screen-space (100% res)
 //   - Cálculo da câmera espelhada usando exclusivamente matrices.h
-//   - Ring buffer de até 16 ripples reativos
+//   - Até 32 ripples reativos (substitui o de menor energia restante)
 // ============================================================================
 
 #include "water.h"
@@ -260,7 +260,6 @@ Water::Water()
     , m_GridH(1703)
     , m_WorldW(1930.0f)
     , m_WorldH(1703.0f)
-    , m_NextRippleIndex(0)
     , m_ProgramID(0)
     , m_ModelUniform(-1)
     , m_ViewUniform(-1)
@@ -424,13 +423,120 @@ void Water::Update(double deltaT)
     m_Time += dt;
 }
 
+// Parâmetros dos ripples compartilhados com shader_water_vertex.glsl
+static const float kRippleLifetime   = 4.5f;  // idade máxima (s) antes do ripple sumir
+static const float kRippleSpeed      = 4.8f;  // velocidade de expansão do anel (m/s)
+static const float kRippleBandFalloff = 0.85f; // largura da frente de onda
+static const float kRippleAgeDecay   = 1.15f; // amortecimento temporal
+static const float kRippleWaveNumber = 3.8f;  // número de onda (rad/m)
+static const float kRippleAmplitude  = 0.035f; // amplitude vertical por unidade de força (m)
+
 void Water::AddRipple(float world_x, float world_z, float strength)
 {
     if (!m_Initialized || strength <= 0.0f)
         return;
 
-    m_Ripples[m_NextRippleIndex] = glm::vec4(world_x, world_z, m_Time, ClampF(strength, 0.05f, 2.5f));
-    m_NextRippleIndex = (m_NextRippleIndex + 1) % kMaxRipples;
+    // Escolhe o slot livre/expirado ou, se todos estiverem ativos, o de menor energia restante
+    int   best_slot   = 0;
+    float best_energy = std::numeric_limits<float>::max();
+    for (int i = 0; i < kMaxRipples; ++i)
+    {
+        const float age = m_Time - m_Ripples[i].z;
+        float energy = 0.0f;
+        if (m_Ripples[i].w > 0.001f && age >= 0.0f && age <= kRippleLifetime)
+            energy = m_Ripples[i].w * std::exp(-age * kRippleAgeDecay);
+        if (energy < best_energy)
+        {
+            best_energy = energy;
+            best_slot   = i;
+            if (energy <= 0.0f)
+                break;
+        }
+    }
+
+    m_Ripples[best_slot] = glm::vec4(world_x, world_z, m_Time, ClampF(strength, 0.05f, 2.5f));
+}
+
+float Water::VertexSurfaceY(int gx, int gz) const
+{
+    gx = std::max(0, std::min(m_GridW - 1, gx));
+    gz = std::max(0, std::min(m_GridH - 1, gz));
+    const size_t idx = static_cast<size_t>(gz) * static_cast<size_t>(m_GridW) + static_cast<size_t>(gx);
+    const float  wm  = m_WaterMaskGrid[idx];
+    const float  sd  = m_ShoreDistGrid[idx];
+    const float  wx  = static_cast<float>(gx) - 0.5f * m_WorldW;
+    const float  wz  = static_cast<float>(gz) - 0.5f * m_WorldH;
+
+    // Elevação base do vértice (idêntica a surface_y() em BuildWaterMesh)
+    float y = GetTerrainHeight(wx, wz)
+            + 0.035f + 0.165f * ClampF(sd / 3.0f, 0.0f, 1.0f) * ClampF(wm * 2.0f, 0.0f, 1.0f);
+
+    // Ondas suaves + ripples (idêntico a shader_water_vertex.glsl)
+    const float shore_damp = SmoothstepF(0.15f, 2.8f, sd) * SmoothstepF(0.05f, 0.45f, wm);
+    if (shore_damp <= 0.0f)
+        return y;
+
+    const float t = m_Time * config.wave_speed;
+    const float f = config.wave_frequency;
+    const float w1 = std::sin(( 0.82f * wx + 0.57f * wz) * f          + t * 1.15f);
+    const float w2 = std::sin((-0.48f * wx + 0.88f * wz) * (f * 1.37f) - t * 0.92f);
+    const float w3 = std::sin(( 0.31f * wx - 0.95f * wz) * (f * 2.05f) + t * 1.48f);
+    float disp = (w1 * 0.50f + w2 * 0.32f + w3 * 0.18f) * config.wave_amplitude;
+
+    for (int i = 0; i < kMaxRipples; ++i)
+    {
+        const float strength = m_Ripples[i].w;
+        if (strength <= 0.001f)
+            continue;
+        const float age = m_Time - m_Ripples[i].z;
+        if (age < 0.0f || age > kRippleLifetime)
+            continue;
+        const float dx = wx - m_Ripples[i].x;
+        const float dz = wz - m_Ripples[i].y;
+        const float d  = std::sqrt(dx * dx + dz * dz);
+        const float radius = age * kRippleSpeed;
+        const float band   = std::exp(-std::fabs(d - radius) * kRippleBandFalloff) * std::exp(-age * kRippleAgeDecay);
+        disp += std::sin((d - radius) * kRippleWaveNumber) * band * strength * kRippleAmplitude;
+    }
+
+    return y + disp * shore_damp;
+}
+
+bool Water::SampleSurfaceHeight(float world_x, float world_z, float& out_y) const
+{
+    if (!IsReady() || m_ShoreDistGrid.size() != m_WaterMaskGrid.size() || m_WaterMaskGrid.empty())
+        return false;
+
+    const float fx = world_x + 0.5f * m_WorldW;
+    const float fz = world_z + 0.5f * m_WorldH;
+    if (fx < 0.0f || fx >= static_cast<float>(m_GridW - 1) ||
+        fz < 0.0f || fz >= static_cast<float>(m_GridH - 1))
+        return false;
+
+    const int   x0 = static_cast<int>(std::floor(fx));
+    const int   z0 = static_cast<int>(std::floor(fz));
+    const float tx = fx - static_cast<float>(x0);
+    const float tz = fz - static_cast<float>(z0);
+
+    // Mesmo critério de BuildWaterMesh para a célula existir na malha
+    const size_t i00 = static_cast<size_t>(z0) * static_cast<size_t>(m_GridW) + static_cast<size_t>(x0);
+    const size_t i01 = i00 + static_cast<size_t>(m_GridW);
+    const float  max_w = std::max(std::max(m_WaterMaskGrid[i00], m_WaterMaskGrid[i00 + 1]),
+                                  std::max(m_WaterMaskGrid[i01], m_WaterMaskGrid[i01 + 1]));
+    if (max_w <= 0.015f)
+        return false;
+
+    const float h00 = VertexSurfaceY(x0,     z0);
+    const float h10 = VertexSurfaceY(x0 + 1, z0);
+    const float h01 = VertexSurfaceY(x0,     z0 + 1);
+    const float h11 = VertexSurfaceY(x0 + 1, z0 + 1);
+
+    // Triângulos da malha: (v00, v01, v11) quando tz >= tx e (v00, v11, v10) caso contrário
+    if (tz >= tx)
+        out_y = h00 + tz * (h01 - h00) + tx * (h11 - h01);
+    else
+        out_y = h00 + tx * (h10 - h00) + tz * (h11 - h10);
+    return true;
 }
 
 bool Water::IsPointInWater(float world_x, float world_z) const
@@ -850,7 +956,7 @@ bool Water::BuildWaterMesh(const char* splat1_filename)
     stbi_image_free(splat1);
 
     // Distância euclidiana 2D até a margem (em metros, já que 1 px = 1 m)
-    std::vector<float> shore_dist;
+    std::vector<float>& shore_dist = m_ShoreDistGrid;
     ComputeShoreDistance2D(m_WaterMaskGrid, W, H, 0.35f, shore_dist);
 
     // Identifica quads com presença de água

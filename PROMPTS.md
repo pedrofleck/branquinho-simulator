@@ -577,3 +577,9 @@ PROMPT: Façam com que os efeitos sonoros saiam do lugar certo no ônibus:
 - o som das portas sai do topo de cada folha das portas
 - o som dos freios e do balão podem sair um pouco mais à frente do meio do ônibus
 - o apito de ré sai da traseira do ônibus
+
+---
+
+# Patos na Represa com Rotas de Bézier
+
+PROMPT: Adicionei na pasta data/duck/ um modelo de um pato. Implemente patos no jogo que ficam andando em rotas pré-definidas na superfície da água da represa. A trajetória dos patos deve ser obrigatoriamente definida por curvas de Bezier. A água já possui lógica de ondas quando um objeto interage com ela (por exemplo o próprio ônibus), certifique-se de que essa funcionalidade funciona em conjunto com os patos.

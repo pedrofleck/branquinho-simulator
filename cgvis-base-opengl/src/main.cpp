@@ -45,6 +45,7 @@
 #include "water.h"
 #include "particles.h"
 #include "mirrors.h"
+#include "ducks.h"
 #include "menu.h"
 #include "config.h"
 
@@ -385,6 +386,9 @@ int main(int argc, char* argv[])
             body_max = body_it->second.bbox_max;
         }
         g_Mirrors.Init(*branquinhomodel, body_min, body_max);
+
+        // Patos nadando em rotas de Bézier na represa (precisam da malha da água já construída)
+        g_Ducks.Init("../../../data/duck/duck.obj", "../../../data/duck/duck_routes.txt");
     }
     ApplyReflectionQuality(g_Config.reflections);
     ApplyWaterQuality(g_Config.water_quality);
@@ -454,6 +458,10 @@ int main(int argc, char* argv[])
 
         // Renderiza os props genéricos do cenário (prédios, paradas, etc.) e o preview do editor 3D
         g_Props.Draw(pass_view, pass_projection, active_focus_pos, reduced_detail ? 260.0f : (is_free_cam ? 0.0f : prop_r));
+
+        // Patos sobre a represa (somente quando a água é renderizada; aparecem também no reflexo planar)
+        if (!(g_HasSatelliteTexture && g_SatelliteTerrainMode) && g_Water.IsReady())
+            g_Ducks.Draw(pass_cam_pos, reduced_detail ? 120.0f : 350.0f);
         if (include_ghost)
             g_Props.DrawGhostPreview();
     };
@@ -684,6 +692,10 @@ int main(int argc, char* argv[])
             g_Water.AddRipple(g_Bus.position.x, g_Bus.position.z, strength);
             s_BusRippleCooldown = 0.18f;
         }
+
+        // Patos: avançam nas rotas de Bézier, flutuam nas ondas/ripples (inclusive as do ônibus) e deixam esteira
+        if (!menu_open && water_active)
+            g_Ducks.Update(deltaT, g_Water, cam_pos);
 
         glm::mat4 view       = g_Camera.ComputeViewMatrix(g_Bus);
         glm::mat4 projection = g_Camera.ComputeProjectionMatrix();
@@ -1294,6 +1306,7 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
             g_Smoke.ReloadShaders();
             g_Skybox.ReloadShaders();
             ReloadTreeImpostorShader();
+            g_Ducks.ReloadRoutes(); // recarrega data/duck/duck_routes.txt (edição das curvas de Bézier)
             fprintf(stdout, "Shaders recarregados com sucesso!\n");
             fflush(stdout);
         }

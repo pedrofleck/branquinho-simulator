@@ -37,6 +37,7 @@ Contexto do projeto: Simulador do ônibus circular da UFRGS ("Branquinho") desen
 - `tools/generate_lightpoles.py` e `data/terrain/lightpoles.txt`: Gerador offline e arquivo editável de postes com IDs estáveis ao longo do asfalto principal.
 - `cgvis-base-opengl/src/particles.cpp` / `include/particles.h` + `shader_smoke_{vertex,fragment}.glsl`: Sistema de partículas de fumaça dos pneus e escapamento (`SmokeSystem` / `g_Smoke`).
 - `cgvis-base-opengl/src/mirrors.cpp` / `include/mirrors.h`: Retrovisores externos com câmera traseira fixa renderizada em FBO (`RearViewMirrors` / `g_Mirrors`).
+- `cgvis-base-opengl/src/ducks.cpp` / `include/ducks.h` + `data/duck/` + `tools/generate_duck_routes.py`: Patos (`DuckSystem` / `g_Ducks`) nadando na represa em rotas de Bézier cúbica lidas de `data/duck/duck_routes.txt` (ver seção 8).
 
 ---
 
@@ -156,3 +157,17 @@ Contexto do projeto: Simulador do ônibus circular da UFRGS ("Branquinho") desen
 - **Câmeras Virtuais e FBOs (Opção B)**: Cada espelho usa uma câmera fixa no referencial do ônibus (`Matrix_Camera_View` e `Matrix_Perspective` com near `-0.05` e far `-400.0` via `matrices.h`), posicionada fora da carroceria (`body_min.x - 0.10` no esquerdo; `body_max.x + 0.10` no direito, `z = bbox_max.z + 0.05`) com leve guinada externa e inclinação para baixo (`(-0.10, -0.06, 1.0)` e `(0.13, -0.06, 1.0)`). O FOV vertical é `28°` no esquerdo e `38°` no direito (simulando espelho convexo). Cada espelho possui FBO `256 × round(256/aspect)` (`GL_RGBA8` com mipmaps + `GL_DEPTH_COMPONENT24`).
 - **Passadas, Culling e Prevenção de Feedback**: Antes da passada de reflexo da água e da cena principal em `main.cpp`, `ShouldRender` verifica distância `< 70 m`, orientação do vidro voltada à câmera (`dot(normal_w, camera_pos - center_w) > 0`) e alternância entre espelhos por quadro (`(frame_index + i) % 2 == 0`). A cena opaca é desenhada com `reduced_detail = true` (árvores `120 m`, postes `220 m`, props `260 m`, sem água/fumaça/HUD). Durante a passada (`IsRenderingPass()`), `BindForMaterial` retorna `false` para evitar leitura da textura do próprio FBO em escrita.
 - **Shader (`MIRROR = 20`)**: Em `Bus::DrawParts`, os materiais dos retrovisores ligam a textura do FBO na unidade `kMaterialTextureUnit` (15) e enviam `mirror_uv_min`/`mirror_uv_max`. Em `shader_fragment.glsl`, o ramo `MIRROR` projeta `position_model.xy` na bbox, inverte `U` (`1.0 - uv.x`), aplica vinheta nas bordas e converte a cor do FBO de sRGB para linear (`pow(refl, 2.2) * 0.85`) via `emissive` com `Kd0 = 0`.
+
+---
+
+## 8. Patos na Represa (`ducks.cpp`, `data/duck/`)
+
+- **Modelo**: `data/duck/duck.obj` (Y up, frente em `-Z`, ~1.08 m; textura `textures/mallard-hen.jpg` via `map_Kd`) carregado com `LoadPropModelToVirtualScene` (prefixo `duck_`) e desenhado com `object_id = PROP` (metálico 0, rugosidade 0.62). Adultos em escala `0.5`; filhotes em `0.22` com `prop_tint` amarelado. `duck.blend`/`source/duck.fbx` não são usados pelo jogo.
+- **Rotas (obrigatoriamente Bézier)**: `data/duck/duck_routes.txt` lista, por rota, `route <id> <nome> <num_patos> <vel_m_s> <espacamento_m> <familia 0/1>` seguido de `3N` linhas `cp x z` e `end`. O segmento `k` é a Bézier cúbica `(P[3k], P[3k+1], P[3k+2], P[3k+3 mod 3N])` (laço fechado). `DuckSystem` avalia a forma de Bernstein e a derivada analítica (orientação `yaw = atan2(-t.x, -t.z)`), com tabela de comprimento de arco (32 amostras/segmento) para velocidade constante em m/s. Rotas com `familia = 1` têm a mãe à frente e filhotes atrás a `espacamento` m; `espacamento <= 0` distribui os patos pela rota. A tecla **R** também recarrega as rotas.
+- **Gerador**: `tools/generate_duck_routes.py` reamostra o canal B de `splatmap_1.png` na mesma grade 1 m de `Water::BuildWaterMesh`, calcula a EDT até a margem, gera elipses perturbadas orientadas pelo eixo local do lago (PCA), converte Catmull-Rom fechada -> Bézier C1 e valida margem `>= 5 m` e separação `>= 3 m` entre rotas. Preview em `data/duck/duck_routes_preview.png`. Editar `ROUTE_SPECS` para mudar rotas.
+- **Integração com a água** (`water.cpp`):
+  - `Water::SampleSurfaceHeight` reproduz na CPU `shader_water_vertex.glsl` (elevação da malha + 3 ondas + ripples) nos vértices da célula e interpola pelos mesmos triângulos; os patos usam a média de 5 amostras para a altura (calado `0.13 * escala`) e as diferenças frente/trás e direita/esquerda para arfagem/rolagem. **Qualquer alteração na fórmula de ondas/ripples do vertex shader deve ser replicada em `Water::VertexSurfaceY`.**
+  - `kMaxRipples = 32` (igual a `MAX_WATER_RIPPLES` nos dois shaders da água). `AddRipple` ocupa um slot expirado ou substitui o de menor energia restante (`strength * exp(-1.15 * idade)`), então esteiras fracas dos patos não apagam ondas fortes do ônibus.
+  - Patos a menos de `160 m` da câmera emitem ripples de esteira (`0.24` adulto / `0.12` filhote).
+- **Renderização**: `g_Ducks.Draw` roda dentro de `renderOpaqueScene` (cena principal, reflexo planar da água e retrovisores), apenas com a água ativa (fora do modo satélite), até `350 m` (`120 m` em `reduced_detail`).
+
