@@ -34,6 +34,7 @@
 #include "scene.h"
 #include "camera.h"
 #include "bus.h"
+#include "bus_replay.h"
 #include "lighting.h"
 #include "skybox.h"
 #include "props.h"
@@ -55,7 +56,9 @@ extern float g_HudScale;
 bool g_VsyncEnabled = true;  // Sincronização vertical (V-Sync) ativa por padrão
 bool g_SplashActive = true;  // Bloqueia comandos de gameplay enquanto a splash screen está ativa
 bool g_ShowPoleIDs  = false; // Exibe rótulos "#ID" acima dos postes e props próximos (alternável com F9)
-bool g_DebugMode    = true;  // Habilita teclas F de debug, editores, IDs e métricas de FPS/AA
+bool g_DebugMode         = true;  // Habilita teclas F de debug, editores, IDs e métricas de FPS/AA
+bool g_FreeCamAtmosphere = true;  // Mantém neblina e iluminação atmosférica na Câmera Livre (Shift+F11)
+bool g_HideHud           = false; // Modo Cinema: oculta HUD e marcadores para gravação de trailer (H)
 
 // Resoluções disponíveis detectadas do monitor primário
 std::vector<ResolutionOption> g_AvailableResolutions;
@@ -634,14 +637,21 @@ int main(int argc, char* argv[])
         {
             g_Audio.SetPaused(false);
 
-            // Atualiza a física/cinemática do ônibus e a câmera livre (se ativa) antes de calcular câmera e faróis.
-            // O acelerador só age com o motor ligado (tecla E).
-            g_Bus.engine_on = g_Audio.IsEngineRunning();
-            const bool electrical_on = (g_Audio.GetState() == BusAudio::Running || g_Audio.GetState() == BusAudio::Cranking);
-            if (!electrical_on)
-                g_Bus.main_headlight_on = false;
-            g_Bus.headlight_state = electrical_on ? (g_Bus.main_headlight_on ? 2 : 1) : 0;
-            g_Bus.UpdatePos(deltaT);
+            // Atualiza a física/cinemática do ônibus (ou reproduz rota gravada) e a câmera livre antes de calcular câmera e faróis.
+            if (g_BusReplay.IsPlaying())
+            {
+                g_BusReplay.UpdatePlayback(deltaT, g_Bus, g_Audio);
+            }
+            else
+            {
+                // O acelerador só age com o motor ligado (tecla E).
+                g_Bus.engine_on = g_Audio.IsEngineRunning();
+                const bool electrical_on = (g_Audio.GetState() == BusAudio::Running || g_Audio.GetState() == BusAudio::Cranking);
+                if (!electrical_on)
+                    g_Bus.main_headlight_on = false;
+                g_Bus.headlight_state = electrical_on ? (g_Bus.main_headlight_on ? 2 : 1) : 0;
+                g_Bus.UpdatePos(deltaT);
+            }
             g_Smoke.Update(deltaT, g_Bus);
             g_Camera.UpdateFreeCamera(deltaT);
             g_Camera.UpdateOrbitCamera(deltaT, g_Bus);
@@ -650,8 +660,13 @@ int main(int argc, char* argv[])
             g_Water.Update(deltaT);
             if (!g_TerrainEditor.IsActive())
                 g_Lighting.UpdateTime(deltaT);
-            g_Passengers.Update(deltaT, g_Lighting.GetTimeOfDayHours(), g_Bus, g_Props);
-            g_Bus.UpdateDoors(deltaT); // segue os alvos de porta definidos pelo embarque/desembarque
+            if (!g_BusReplay.IsPlaying())
+            {
+                g_Passengers.Update(deltaT, g_Lighting.GetTimeOfDayHours(), g_Bus, g_Props);
+                g_Bus.UpdateDoors(deltaT); // segue os alvos de porta definidos pelo embarque/desembarque
+                if (g_BusReplay.IsRecording())
+                    g_BusReplay.UpdateRecording(deltaT, g_Bus);
+            }
 
             // Oculta/captura o cursor nas câmeras Orbit, Bumper e Driver e o libera na câmera Livre
             g_Camera.ApplyCursorMode(window);
@@ -673,6 +688,7 @@ int main(int argc, char* argv[])
         bool is_free_cam       = (g_Camera.mode == Camera::Free);
         bool is_satellite_mode = (g_HasSatelliteTexture && g_SatelliteTerrainMode);
         bool water_active      = (!is_satellite_mode && g_Water.IsReady());
+        const bool atmosphere_enabled = !is_satellite_mode && (!is_free_cam || g_FreeCamAtmosphere);
         glm::vec3 active_focus_pos = is_free_cam
             ? glm::vec3(g_Camera.free_position.x, g_Camera.free_position.y, g_Camera.free_position.z)
             : glm::vec3(g_Bus.position.x, g_Bus.position.y, g_Bus.position.z);
@@ -733,15 +749,15 @@ int main(int argc, char* argv[])
                 glClearColor(sky_color.r, sky_color.g, sky_color.b, 1.0f);
                 glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
                 glUseProgram(g_GpuProgramID);
-                g_Lighting.ApplyUniforms(g_GpuProgramID, !is_free_cam, active_focus_pos);
+                g_Lighting.ApplyUniforms(g_GpuProgramID, atmosphere_enabled, active_focus_pos);
                 if (g_has_satellite_texture_uniform >= 0)
                     glUniform1i(g_has_satellite_texture_uniform, 0);
                 if (g_has_water_system_uniform >= 0)
                     glUniform1i(g_has_water_system_uniform, 0);
                 if (g_clip_plane_uniform >= 0)
                     glUniform4f(g_clip_plane_uniform, 0.0f, 0.0f, 0.0f, 0.0f);
-                renderOpaqueScene(mirror_view, mirror_proj, mirror_cam_pos, tree_cull_source, active_focus_pos, is_free_cam, false, true, false, !is_free_cam, glm::vec4(0.0f));
-                g_Skybox.Draw(mirror_view, mirror_proj, g_Lighting, !is_free_cam, static_cast<float>(curTime));
+                renderOpaqueScene(mirror_view, mirror_proj, mirror_cam_pos, tree_cull_source, active_focus_pos, is_free_cam, false, true, false, atmosphere_enabled, glm::vec4(0.0f));
+                g_Skybox.Draw(mirror_view, mirror_proj, g_Lighting, atmosphere_enabled, static_cast<float>(curTime));
                 g_Lighting.DrawSunSkyDisc(mirror_view, mirror_proj);
                 g_Mirrors.EndPass(i);
             }
@@ -755,7 +771,7 @@ int main(int argc, char* argv[])
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
             glUseProgram(g_GpuProgramID);
-            g_Lighting.ApplyUniforms(g_GpuProgramID, !is_free_cam, active_focus_pos);
+            g_Lighting.ApplyUniforms(g_GpuProgramID, atmosphere_enabled, active_focus_pos);
             if (g_has_satellite_texture_uniform >= 0)
                 glUniform1i(g_has_satellite_texture_uniform, 0);
             if (g_has_water_system_uniform >= 0)
@@ -767,11 +783,11 @@ int main(int argc, char* argv[])
             glEnable(GL_CLIP_DISTANCE0);
             glm::mat4 refl_view = g_Water.ComputeReflectionViewMatrix(g_Camera, g_Bus);
             glm::vec3 refl_cam_pos(cam_pos.x, 2.0f * g_Water.GetWaterPlaneY() - cam_pos.y, cam_pos.z);
-            renderOpaqueScene(refl_view, projection, refl_cam_pos, tree_cull_source, active_focus_pos, is_free_cam, false, false, true, !is_free_cam, water_clip);
+            renderOpaqueScene(refl_view, projection, refl_cam_pos, tree_cull_source, active_focus_pos, is_free_cam, false, false, true, atmosphere_enabled, water_clip);
             glDisable(GL_CLIP_DISTANCE0);
 
             // Desenha o skybox e o disco solar no céu para aparecerem refletidos na superfície do lago
-            g_Skybox.Draw(refl_view, projection, g_Lighting, !is_free_cam, static_cast<float>(curTime));
+            g_Skybox.Draw(refl_view, projection, g_Lighting, atmosphere_enabled, static_cast<float>(curTime));
             g_Lighting.DrawSunSkyDisc(refl_view, projection);
             glUseProgram(g_GpuProgramID);
 
@@ -787,7 +803,7 @@ int main(int argc, char* argv[])
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
         glUseProgram(g_GpuProgramID);
-        g_Lighting.ApplyUniforms(g_GpuProgramID, !is_free_cam && !is_satellite_mode, active_focus_pos);
+        g_Lighting.ApplyUniforms(g_GpuProgramID, atmosphere_enabled, active_focus_pos);
         if (g_has_satellite_texture_uniform >= 0)
             glUniform1i(g_has_satellite_texture_uniform, is_satellite_mode ? 1 : 0);
         if (g_has_water_system_uniform >= 0)
@@ -795,10 +811,10 @@ int main(int argc, char* argv[])
         if (g_clip_plane_uniform >= 0)
             glUniform4f(g_clip_plane_uniform, 0.0f, 0.0f, 0.0f, 0.0f);
 
-        renderOpaqueScene(view, projection, cam_pos, tree_cull_source, active_focus_pos, is_free_cam, true, false, false, !is_free_cam && !is_satellite_mode, glm::vec4(0.0f));
+        renderOpaqueScene(view, projection, cam_pos, tree_cull_source, active_focus_pos, is_free_cam, true, false, false, atmosphere_enabled, glm::vec4(0.0f));
 
         // Skybox HDR dinâmico + Sol visual no céu (z = 1.0, ocluídos por montanhas/prédios/árvores e visíveis através dos vidros/água)
-        g_Skybox.Draw(view, projection, g_Lighting, !is_free_cam && !is_satellite_mode, static_cast<float>(curTime));
+        g_Skybox.Draw(view, projection, g_Lighting, atmosphere_enabled, static_cast<float>(curTime));
         g_Lighting.DrawSunSkyDisc(view, projection);
         glUseProgram(g_GpuProgramID);
 
@@ -820,7 +836,7 @@ int main(int argc, char* argv[])
                 projection,
                 cam_pos,
                 g_Lighting,
-                !is_free_cam,
+                atmosphere_enabled,
                 active_focus_pos,
                 g_Camera.use_perspective,
                 g_Camera.nearplane,
@@ -840,13 +856,14 @@ int main(int argc, char* argv[])
             glm::vec3(cam_pos.x, cam_pos.y, cam_pos.z),
             g_Lighting,
             g_Bus,
-            !is_free_cam && !is_satellite_mode,
+            atmosphere_enabled,
             active_focus_pos
         );
         glUseProgram(g_GpuProgramID);
 
         // Marcador 3D luminoso estilo GTA PS2 no centro da próxima parada da rota
-        g_Passengers.DrawStopGroundMarker(view, projection, g_Bus);
+        if (!g_HideHud)
+            g_Passengers.DrawStopGroundMarker(view, projection, g_Bus);
 
         // Overlay 3D do editor de terreno (anel do pincel e faixa de rua)
         if (g_TerrainEditor.IsActive())
@@ -879,27 +896,30 @@ int main(int argc, char* argv[])
             continue;
         }
 
-        // Ícones redondos semitransparentes de lotação/espera nas paradas e no ônibus
-        g_Props.DrawStopPassengerBadges(window, view, projection, active_focus_pos, is_free_cam ? 140.0f : 80.0f);
-        g_Bus.DrawPassengerBadge(window, view, projection, g_Camera.IsHudFixedCamera());
-        g_Passengers.DrawNavArrowOverlay(window, view, g_Bus, g_Camera.IsHudFixedCamera());
-        g_Passengers.DrawMissedStopWarning(window, g_Bus);
-
-        // Exibe rótulos "#ID" flutuantes acima dos postes e props próximos quando Modo Debug estiver ativo (F9)
-        if (g_DebugMode && g_ShowPoleIDs)
-            g_Lighting.DrawLightPoleIDs(window, view, projection, active_focus_pos, is_free_cam ? 220.0f : 130.0f);
-
-        if (g_DebugMode && (g_ShowPoleIDs || g_Props.IsEditorActive()))
-            g_Props.DrawPropLabels(window, view, projection, active_focus_pos, is_free_cam ? 260.0f : 150.0f);
-
-        if (g_DebugMode)
+        if (!g_HideHud)
         {
-            g_Props.DrawEditorHUD(window);
-            g_TerrainEditor.DrawHUD(window);
-            TextRendering_ShowFramesPerSecond(window);
-        }
+            // Ícones redondos semitransparentes de lotação/espera nas paradas e no ônibus
+            g_Props.DrawStopPassengerBadges(window, view, projection, active_focus_pos, is_free_cam ? 140.0f : 80.0f);
+            g_Bus.DrawPassengerBadge(window, view, projection, g_Camera.IsHudFixedCamera());
+            g_Passengers.DrawNavArrowOverlay(window, view, g_Bus, g_Camera.IsHudFixedCamera());
+            g_Passengers.DrawMissedStopWarning(window, g_Bus);
 
-        TextRendering_ShowEngineInfo(window);
+            // Exibe rótulos "#ID" flutuantes acima dos postes e props próximos quando Modo Debug estiver ativo (F9)
+            if (g_DebugMode && g_ShowPoleIDs)
+                g_Lighting.DrawLightPoleIDs(window, view, projection, active_focus_pos, is_free_cam ? 220.0f : 130.0f);
+
+            if (g_DebugMode && (g_ShowPoleIDs || g_Props.IsEditorActive()))
+                g_Props.DrawPropLabels(window, view, projection, active_focus_pos, is_free_cam ? 260.0f : 150.0f);
+
+            if (g_DebugMode)
+            {
+                g_Props.DrawEditorHUD(window);
+                g_TerrainEditor.DrawHUD(window);
+                TextRendering_ShowFramesPerSecond(window);
+            }
+
+            TextRendering_ShowEngineInfo(window);
+        }
 
         // Troca os buffers de tela (Double Buffering) para exibir o quadro renderizado
         glfwSwapBuffers(window);
@@ -1213,7 +1233,7 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
         // Encaminha teclas de movimentação (W, A, S, D), freio de mão (Espaço), piscas (1, 2, 3) e faróis (L, P)
         const bool editor_num_key = (g_TerrainEditor.IsActive() || g_Props.IsEditorActive()) &&
                                     (key == GLFW_KEY_1 || key == GLFW_KEY_2 || key == GLFW_KEY_3);
-        if (!editor_num_key)
+        if (!editor_num_key && !g_BusReplay.IsPlaying())
             g_Bus.OnKey(key, action);
     }
 
@@ -1285,11 +1305,19 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
             }
         }
 
-        // Tecla F11 ativa/desativa apenas a câmera livre, sem alterar o terreno
+        // Tecla F11 ativa/desativa apenas a câmera livre, sem alterar o terreno (Shift+F11 alterna neblina/atmosfera)
         if (key == GLFW_KEY_F11 && action == GLFW_PRESS)
         {
-            g_Bus.keyW = g_Bus.keyA = g_Bus.keyS = g_Bus.keyD = false;
-            g_Camera.ToggleFreeCamera(g_Bus.GetCenterGlobal());
+            if (mod & GLFW_MOD_SHIFT)
+            {
+                g_FreeCamAtmosphere = !g_FreeCamAtmosphere;
+                printf("Atmosfera na Camera Livre (Shift+F11): %s\n", g_FreeCamAtmosphere ? "ATIVADA" : "DESATIVADA");
+            }
+            else
+            {
+                g_Bus.keyW = g_Bus.keyA = g_Bus.keyS = g_Bus.keyD = false;
+                g_Camera.ToggleFreeCamera(g_Bus.GetCenterGlobal());
+            }
         }
 
         // Tecla F12 alterna o modo de Anti-Aliasing (FXAA -> MSAA 2x -> MSAA 4x -> MSAA 8x -> OFF)
@@ -1313,6 +1341,29 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
             g_Ducks.ReloadRoutes(); // recarrega data/duck/duck_routes.txt (edição das curvas de Bézier)
             fprintf(stdout, "Shaders recarregados com sucesso!\n");
             fflush(stdout);
+        }
+    }
+
+    // Controles de gravação/replay de rota (F1, F2, Shift+F2) e Modo Cinema (H)
+    if (!g_Props.IsEditorActive() && !g_TerrainEditor.IsActive())
+    {
+        if (key == GLFW_KEY_F1 && action == GLFW_PRESS)
+        {
+            if (g_BusReplay.IsPlaying())
+                g_BusReplay.StopPlayback(g_Bus);
+            g_BusReplay.ToggleRecording(g_Bus);
+        }
+        if (key == GLFW_KEY_F2 && action == GLFW_PRESS)
+        {
+            if (mod & GLFW_MOD_SHIFT)
+                g_BusReplay.ToggleLoop();
+            else
+                g_BusReplay.TogglePlayback(g_Bus, g_Audio);
+        }
+        if (key == GLFW_KEY_H && action == GLFW_PRESS)
+        {
+            g_HideHud = !g_HideHud;
+            printf("Modo Cinema / Ocultar HUD (H): %s\n", g_HideHud ? "ATIVADO" : "DESATIVADO");
         }
     }
 
@@ -1445,6 +1496,26 @@ void TextRendering_ShowEngineInfo(GLFWwindow* window)
             stop_len = snprintf(stop_buf, sizeof(stop_buf), "Na parada: #%d", g_Bus.stop_status.stop_id);
         }
         TextRendering_PrintString(window, stop_buf, 1.0f - (stop_len + 1) * charwidth, 1.0f - next_hud_row * lineheight, 1.0f);
+        next_hud_row += 1.0f;
+    }
+
+    if (g_BusReplay.IsRecording())
+    {
+        char rec_buf[64];
+        int rec_len = snprintf(rec_buf, sizeof(rec_buf), "REC %.1fs (F1: Parar)", g_BusReplay.GetElapsedTime());
+        TextRendering_PrintString(window, rec_buf, 1.0f - (rec_len + 1) * charwidth, 1.0f - next_hud_row * lineheight, 1.0f);
+    }
+    else if (g_BusReplay.IsPlaying())
+    {
+        char rep_buf[80];
+        int rep_len = snprintf(
+            rep_buf, sizeof(rep_buf),
+            "REPLAY %.1f/%.1fs%s (F2: Parar)",
+            g_BusReplay.GetElapsedTime(),
+            g_BusReplay.GetDuration(),
+            g_BusReplay.IsLoopEnabled() ? " [LOOP]" : ""
+        );
+        TextRendering_PrintString(window, rep_buf, 1.0f - (rep_len + 1) * charwidth, 1.0f - next_hud_row * lineheight, 1.0f);
     }
 }
 

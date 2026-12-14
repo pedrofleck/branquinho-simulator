@@ -12,6 +12,7 @@ set(SOURCES
   src/camera.cpp        # Câmera orbital (Look-At) e cálculo das matrizes View e Projection
   src/bus.cpp           # Entidade do ônibus Mascarello Gran Midi e composição da matriz Model
   src/bus_materials.cpp # Tabela de materiais do ônibus (cor, brilho, verniz e textura por material)
+  src/bus_replay.cpp    # Gravação e reprodução de rotas dirigidas (Record & Replay)
   src/lighting.cpp      # Dinâmica de iluminação solar (hora do dia), céu e névoa exponencial
   src/skybox.cpp        # Skybox equiretangular HDR dinâmico para ciclo de 24 horas + mapa estelar NASA
   src/antialiasing.cpp  # Alternância em tempo real de Anti-Aliasing (FXAA / MSAA 2x/4x/8x / OFF)
