@@ -26,13 +26,13 @@ struct GameConfig
     float hud_scale         = 1.0f;  // 1.0f, 1.5f ou 2.0f
     int   aa_mode           = 1;     // 0=Off, 1=FXAA, 2=MSAA2x, 3=MSAA4x, 4=MSAA8x
     int   reflections       = 1;     // 0=Desativados, 1=Medio (padrao), 2=Alto
-    int   water_quality     = 1;     // 0=Baixa, 1=Media (padrao: 33% 30fps), 2=Alta (50% 60fps)
+    int   water_quality     = 2;     // 0=Baixa, 1=Media (33% 30fps), 2=Alta (padrao: 50% 60fps)
     int   shadows           = 0;     // placeholder: 0=Desligado, 1=Baixo, 2=Alto
     int   view_distance     = 1;     // 0=Baixa, 1=Media, 2=Todas
     bool  terrain_pbr       = true;  // true=Detalhado (PBR), false=Simples
     bool  audio_muted       = false;
     float audio_volume      = 1.0f;  // 0.0 .. 1.0 (slider "Volume" do menu)
-    bool  debug_mode        = true;
+    bool  debug_mode        = false;
 };
 
 extern GameConfig g_Config;

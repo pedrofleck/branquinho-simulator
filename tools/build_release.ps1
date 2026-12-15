@@ -41,11 +41,11 @@ $StageDir   = Join-Path $DistRoot $PkgName
 $ZipPath    = Join-Path $DistRoot "$PkgName.zip"
 
 if (-not $SkipBuild) {
-    Write-Host "[1/4] Configurando CMake (Release estatico + strip)..." -ForegroundColor Cyan
+    Write-Host "[1/4] Configurando CMake (Release estatico GUI + strip)..." -ForegroundColor Cyan
     $jobs = [Math]::Max(1, [int]$env:NUMBER_OF_PROCESSORS)
     & cmake -S $RepoRoot -B $BuildDir -G "MinGW Makefiles" `
         -DCMAKE_BUILD_TYPE=Release `
-        "-DCMAKE_EXE_LINKER_FLAGS=-static -static-libgcc -static-libstdc++ -s"
+        "-DCMAKE_EXE_LINKER_FLAGS=-static -static-libgcc -static-libstdc++ -mwindows -s"
     if ($LASTEXITCODE -ne 0) { throw "Falha na configuracao do CMake." }
 
     Write-Host "[2/4] Compilando main.exe ($jobs threads)..." -ForegroundColor Cyan
@@ -74,23 +74,25 @@ if (Test-Path (Join-Path $RepoRoot "README.md")) {
     Copy-Item (Join-Path $RepoRoot "README.md") -Destination $StageDir
 }
 
-$BatContent = "@echo off`r`nstart `"`" `"%~dp0bin\Release\main.exe`"`r`n"
-[System.IO.File]::WriteAllText((Join-Path $StageDir "Jogar.bat"), $BatContent, [System.Text.Encoding]::ASCII)
+$LauncherSrc = Join-Path $PSScriptRoot "win_launcher.c"
+$LauncherExe = Join-Path $StageDir "Branquinho.exe"
+& gcc -O2 -Wall -mwindows -s -static $LauncherSrc -o $LauncherExe
+if ($LASTEXITCODE -ne 0) { throw "Falha ao compilar Branquinho.exe." }
 
 $DataRoot = Join-Path $RepoRoot "data"
 $ExcludedExtensions = @(".blend", ".blend1", ".psd", ".exr", ".fbx", ".zip", ".rar", ".o3d")
 $ExcludedDirRegex   = '\\(test-terrain|backup_mats|duck\\source|branquinho_v2\\Model)(\\|$)'
-$ExcludedNames      = @(
+$ExcludedRelPaths   = @(
     "vale.png",
     "vale_backup.png",
     "vale_processed_backup.png",
     "vale_processed.pre_dam_lift.png",
     "vale_processed.pre_editor.png",
-    "osm_cache.json",
-    "valid_mask.png",
-    "trees_base.txt",
-    "instances.json",
-    "FONTES.txt"
+    "terrain\osm_cache.json",
+    "terrain\valid_mask.png",
+    "terrain\trees_base.txt",
+    "terrain\instances.json",
+    "textures\FONTES.txt"
 )
 
 $allDataFiles = Get-ChildItem $DataRoot -Recurse -File
@@ -104,7 +106,7 @@ foreach ($file in $allDataFiles) {
     $skip = $false
     if ($ExcludedExtensions -contains $ext) { $skip = $true }
     elseif ($file.FullName -match $ExcludedDirRegex) { $skip = $true }
-    elseif ($ExcludedNames -contains $file.Name) { $skip = $true }
+    elseif ($ExcludedRelPaths -ccontains $rel) { $skip = $true }
     elseif ($file.Name -match '\.(backup|pre_)|_preview\.png$') { $skip = $true }
 
     if ($skip) {

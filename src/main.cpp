@@ -55,7 +55,7 @@ extern float g_HudScale;
 bool g_VsyncEnabled = true;  // Sincronização vertical (V-Sync) ativa por padrão
 bool g_SplashActive = true;  // Bloqueia comandos de gameplay enquanto a splash screen está ativa
 bool g_ShowPoleIDs  = false; // Exibe rótulos "#ID" acima dos postes e props próximos (alternável com F9)
-bool g_DebugMode    = true;  // Habilita teclas F de debug, editores, IDs e métricas de FPS/AA
+bool g_DebugMode    = false; // Habilita teclas F de debug, editores, IDs e métricas de FPS/AA
 
 // Resoluções disponíveis detectadas do monitor primário
 std::vector<ResolutionOption> g_AvailableResolutions;
