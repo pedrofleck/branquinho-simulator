@@ -1,8 +1,8 @@
    {
      "titulo_trabalho": "Branquinho: Rota do Vale",
-     "git_hash_commit_final": "a1b2c3d4e5f678901234567890abcdef12345678",
-     "url_github": "https://github.com/usuario/repositorio",
-     "local_do_video": "https://youtu.be/identificador-do-video",
+     "git_hash_commit_final": "2e3e2829e51139dc7ce180678365435ff9ce3645",
+     "url_github": "https://github.com/pedrofleck/branquinho-simulator",
+     "local_do_video": "https://www.youtube.com/watch?v=chEOUTzTcY0",
      "periodo_letivo": "2026/2",
      "integrantes": [
        {
@@ -13,11 +13,11 @@
          "email": "phffleck@gmail.com"
        },
        {
-         "nome": "Nome do Segundo Integrante",
-         "cartao_ufrgs": "00987654",
+         "nome": "Eric Peracchi Pisoni",
+         "cartao_ufrgs": "00318500",
          "turma": "A",
-         "nome_de_usuario_no_github": "segundo-integrante",
-         "email": "segundo.integrante@ufrgs.br"
+         "nome_de_usuario_no_github": "Eric-lz",
+         "email": "ericperacchi@gmail.com"
        }
      ]
    }
