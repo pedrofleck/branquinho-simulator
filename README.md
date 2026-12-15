@@ -14,7 +14,7 @@ O jogo foi feito com muito trabalho manual, mas, contou com o uso de IAs generat
 ![Screenshot 4](images/screenshots/screen4.png)
 
 ## Trailer do jogo
-[![Branquinho: Rota do Vale](https://www.youtube.com/watch?v=chEOUTzTcY0)]((https://www.youtube.com/watch?v=chEOUTzTcY0))
+[![Branquinho: Rota do Vale](https://img.youtube.com/vi/chEOUTzTcY0/hqdefault.jpg)](https://www.youtube.com/watch?v=chEOUTzTcY0)
 
 ## Controles
 
