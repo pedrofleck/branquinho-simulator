@@ -1,0 +1,61 @@
+name: Release Playable Build
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Versao sem prefixo 'v' (ex.: 0.1.0-alpha.1)"
+        required: true
+        default: "0.1.0-alpha.1"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSYS2 UCRT64
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-make
+
+      - name: Determine version
+        id: ver
+        run: |
+          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            $v = "${{ inputs.version }}"
+          } else {
+            $v = "${{ github.ref_name }}".TrimStart("v")
+          }
+          $isPre = ($v -match "-(alpha|beta|rc)")
+          echo "version=$v" >> $env:GITHUB_OUTPUT
+          echo "prerelease=$isPre" >> $env:GITHUB_OUTPUT
+
+      - name: Build and package release
+        run: |
+          $env:Path = "C:\msys64\ucrt64\bin;" + $env:Path
+          .\tools\build_release.ps1 -Version "${{ steps.ver.outputs.version }}"
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          prerelease: ${{ steps.ver.outputs.prerelease }}
+          generate_release_notes: true
+          files: dist/Branquinho-v${{ steps.ver.outputs.version }}-win64.zip
