@@ -1,0 +1,200 @@
+# Plano de Evolução & Migração para Vulkan — *Branquinho: Rota do Vale*
+
+Este documento organiza os próximos passos para evoluir o **Branquinho: Rota do Vale** após a conclusão da disciplina:
+1. **Revisão crítica das ideias levantadas** (o que faz sentido, onde há armadilhas escondidas e pontos de atenção);
+2. **Plano de Curto Prazo**: como migrar o jogo atual **1:1 para Vulkan 1.3** (Windows e Linux) sem quebrar o projeto por meses;
+3. **Plano de Médio Prazo**: física veicular real, ferramentas de montagem de cenário, sombras/Ray Tracing, pedestres animados e regularização de licenças para publicação.
+
+---
+
+## 1. Revisão Técnica & Correções Importantes
+
+### 1.1. "Usar uma Game Engine pronta" vs. "Converter o jogo atual para Vulkan 1:1"
+Esses dois caminhos são **mutuamente exclusivos** — é a primeira decisão estratégica a tomar:
+
+| Critério | Caminho A: Continuar em C++ próprio + Vulkan 1.3 | Caminho B: Migrar para Engine Livre (**Godot 4**, MIT) |
+| :--- | :--- | :--- |
+| **Aproveitamento do código atual** | **Alto (~80%)**: toda lógica de jogo, editores, áudio (`miniaudio`), terreno, passageiros, câmera e shaders GLSL são reaproveitados. | **Baixo (~15%)**: shaders, água, splatmap de 8 materiais, céu astronômico, editores `F4`/`F5` e UI teriam que ser **reescritos do zero** na arquitetura da Godot. |
+| **Controle sobre Vulkan & Ray Tracing** | **Total**: acesso direto a `VK_KHR_ray_query` e `VK_KHR_acceleration_structure` para sombras, AO e reflexos híbridos. | **Limitado**: a Godot 4 já usa Vulkan internamente (*Forward+*), mas **não expõe pipeline de Ray Tracing por hardware** pronto para jogos hoje. |
+| **Física, Animação, Sombras e Editor de Cena** | Integração de bibliotecas C++ livres específicas (**Jolt Physics**, **Dear ImGui**, **fastgltf**). Dá mais trabalho de engenharia gráfica, mas sob medida. | Já vêm prontos de fábrica (Jolt nativa no Godot 4.4+, importador glTF/Mixamo, Cascaded Shadow Maps, GI via SDFGI, editor visual completo). |
+| **Licença (100% gratuita/livre)** | Bibliotecas MIT / Apache-2.0 / zlib (zero royalties). | Licença **MIT** (100% livre, inclusive comercial, sem royalties). |
+
+> **Recomendação:** Como o objetivo é **manter o jogo funcionando como hoje**, trabalhar com **Vulkan + Ray Tracing** em Windows e Linux e aproveitar os sistemas específicos já prontos (terreno 16-bit do Campus do Vale, splatmaps customizados, áudio pneumático/RPM em `miniaudio`, editores próprios), **continuar em C++ modularizando a própria engine sobre Vulkan 1.3 + bibliotecas livres** é o caminho mais coerente.
+
+---
+
+### 1.2. Substituir [include/matrices.h](include/matrices.h) por GLM: benefícios reais e 3 armadilhas
+
+Usar GLM completo (`glm::translate`, `glm::rotate`, `glm::lookAt`, `glm::perspective`, **`glm::quat`**) melhora a legibilidade, evita *gimbal lock* (via quatérnios para chassi, câmeras e ossos de pedestres) e facilita a integração com motores de física. **Porém, atenção a três pontos:**
+
+1. **Não espere ganho perceptível de FPS com isso:** montar algumas dezenas de matrizes `4x4` na CPU custa microssegundos por frame. O ganho de GLM é **ergonomia, quatérnios e manutenção**, não desempenho bruto de frame rate.
+2. **Armadilha de sinais de `near` e `far`:** em [include/matrices.h](include/matrices.h#L256-L287), `Matrix_Perspective` e `Matrix_Orthographic` da disciplina usam planos **negativos** (ex.: `near = -0.1f`, `far = -400.0f` em câmeras e em [src/mirrors.cpp](src/mirrors.cpp)). Já `glm::perspective(fov, aspect, zNear, zFar)` exige **`zNear > 0` e `zFar > 0` estritamente positivos**. Além disso, `Matrix_Translate(x, y, z)` cria uma matriz do zero, enquanto `glm::translate(M, v)` multiplica sobre `M`. Um *find & replace* direto quebraria câmeras, retrovisores, água e raycasting dos editores.
+3. **Diferença de coordenadas entre OpenGL e Vulkan:**
+   - OpenGL usa profundidade NDC $z \in [-1, 1]$ e eixo $Y$ apontando para cima.
+   - Vulkan usa profundidade NDC $z \in [0, 1]$ (exige `#define GLM_FORCE_DEPTH_ZERO_TO_ONE` antes de incluir GLM) e eixo $Y$ de clip-space apontando para baixo (resolvido no Vulkan 1.1+ usando **viewport com altura negativa**, o que preserva o *winding order* `GL_CCW` das malhas e reflexos sem precisar inverter shaders).
+
+---
+
+### 1.3. A realidade da migração OpenGL -> Vulkan no código atual
+
+Hoje o projeto possui **~1.867 chamadas diretas `gl*` espalhadas em 18 de 23 arquivos `.cpp`** (só [src/scene.cpp](src/scene.cpp) tem 6.623 linhas e 481 chamadas OpenGL; [src/water.cpp](src/water.cpp) tem 238; [src/lighting.cpp](src/lighting.cpp) tem 224; [src/menu.cpp](src/menu.cpp) tem 150).
+
+Se o OpenGL for apagado para escrever Vulkan diretamente dentro de `bus.cpp`, `water.cpp`, `passengers.cpp` e `scene.cpp` de uma vez, **o projeto ficará semanas ou meses sem compilar e sem abrir tela**. Em Vulkan não existem *uniforms* globais soltos (`glUniform1f`) nem binding global de textura a qualquer momento.
+
+**Como fazer do jeito certo:**
+1. **Usar Vulkan 1.3 Core (`VK_KHR_dynamic_rendering`)**, e **não** tutoriais antigos de Vulkan 1.0. O Vulkan 1.3 eliminou a obrigatoriedade de `VkRenderPass` e `VkFramebuffer`, tornando o porte das passadas de FBO (retrovisores, reflexo/refração da água, MSAA/FXAA e blur do menu) muito mais direto.
+2. **Não escrever alocador de memória nem swapchain na mão:** usar a trinca padrão open-source da indústria (licença **MIT**):
+   - **`volk`**: loader de ponteiros Vulkan multiplataforma (substitui o `glad`).
+   - **`vk-bootstrap`**: inicializa `VkInstance`, GPU, filas e `VkSwapchainKHR` em ~50 linhas (Windows + Linux X11/Wayland via `GLFW`).
+   - **`VulkanMemoryAllocator` (VMA, da AMD)**: gerencia subalocações de VRAM para buffers e texturas com segurança e performance.
+3. **Primeiro isolar o OpenGL em um módulo `Renderer` e migrar *uniforms* soltos para UBOs (`std140`) ainda rodando em OpenGL.** Assim o jogo nunca para de funcionar e os shaders já ficam ~95% compatíveis com o compilador SPIR-V do Vulkan.
+
+---
+
+### 1.4. O que esperar de Ray Tracing em Vulkan
+
+Ativar *Path Tracing* completo em um mapa aberto de `1.93 km × 1.70 km` cheio de árvores com transparência por recorte (*alpha-test* em folhagens custa caro em BVHs de Ray Tracing) derrubaria o desempenho sem um pipeline pesado de *denoising* temporal (SVGF/NRD + *motion vectors*).
+
+O ponto ideal para o *Branquinho* é **Rasterização Híbrida + `VK_KHR_ray_query` (*Inline Ray Tracing*)**:
+- Mantém toda a rasterização rápida atual com Disney BRDF, splatmaps e água Beer-Lambert;
+- Constrói estruturas de aceleração (`BLAS`/`TLAS`) para o terreno, prédios, postes, ônibus e árvores;
+- Dentro do **próprio fragment shader**, dispara `rayQueryEXT` para calcular:
+  1. **Sombras solares exatas com penumbra suave** (resolvendo a falta de sombras citada no [README.md](README.md#L106), com fallback para *Cascaded Shadow Maps* em placas sem RT);
+  2. **Ambient Occlusion por Ray Tracing (RTAO)** realista debaixo do chassi do ônibus, dentro da cabine do motorista e sob abrigos de parada;
+  3. **Reflexos híbridos** nos vidros do ônibus e na represa.
+
+---
+
+### 1.5. Alerta Crítico sobre Licenças Livres nos Assets Atuais
+
+Revisando a seção de créditos do [README.md](README.md#L212-L221), a maior parte está livre (Poly Haven CC0, mapa NASA domínio público, árvores CC-BY-4.0, prédios autorais da dupla, bibliotecas MIT/zlib). **Há 3 itens que exigem atenção antes de distribuir como jogo independente fora da UFRGS:**
+
+1. **Pacote do ônibus e sons derivados de mod do OMSI 2 (`data/branquinho_v2/`):** mods da comunidade OMSI 2 quase nunca têm licença livre para redistribuição em outros jogos ("uso acadêmico" é tolerado em aula, publicação pública não). Será necessário **obter permissão explícita por escrito dos autores originais** ou **substituir gradualmente** por modelagem e gravações próprias / bancos CC0.
+2. **Modelos e animações do Mixamo (para pedestres):** a licença da Adobe permite usar personagens/animações exportados dentro de jogos lançados, mas **proíbe redistribuir os arquivos crus como pacote de assets open-source** num repositório Git público. Se o repositório continuar público, mantenha esses binários fora do Git ou use personagens **MakeHuman / MPFB2 (CC0)** + animações livres.
+3. **Marca e identidade visual da UFRGS:** para lançamento público oficial, vale consultar a comunicação/SECOM da UFRGS ou manter uma opção configurável de identidade alternativa.
+
+---
+
+## 2. Arquitetura-Alvo e Stack 100% Livre Recomendada
+
+Todas as bibliotecas abaixo possuem licenças permissivas (**MIT**, **Apache-2.0**, **BSD** ou **zlib**), zero custo/royalties e suporte nativo a **Windows e Linux**:
+
+| Subsistema | Hoje | Recomendação Futura | Licença | Por quê? |
+| :--- | :--- | :--- | :--- | :--- |
+| **Padrão C++ & Build** | C++11 + libs estáticas manuais em `lib/` | **C++20** + CMake (`FetchContent` ou `vcpkg`) | — | Destrava `std::span`, `constexpr` moderno e suporte a bibliotecas atuais no Windows (MinGW/MSVC) e Linux (GCC/Clang). |
+| **Gráficos / GPU** | OpenGL 3.3 Core (`glad`) | **Vulkan 1.3** + `volk` + `vk-bootstrap` + `VMA` | MIT | Dynamic Rendering nativo, multiplataforma real e suporte oficial a Ray Tracing (`VK_KHR_ray_query`). |
+| **Shaders** | GLSL 330 lido em texto puro | **GLSL 450/460 -> SPIR-V** via `shaderc` / `glslang` | Apache-2.0 | Mantém o **hot-reload na tecla `R`** compilando para SPIR-V em tempo de execução no modo debug. |
+| **Matemática** | [include/matrices.h](include/matrices.h) + GLM parcial | **GLM completo** (`quat`, `mat4`, `ZERO_TO_ONE`) | MIT | Quatérnios, transformações limpas e projeção compatível com clip-space do Vulkan. |
+| **Física e Veículo** | Cinemática custom em [src/bus.cpp](src/bus.cpp) + [src/collisions.cpp](src/collisions.cpp) | **Jolt Physics** (`WheeledVehicleController`) | MIT | Chassi rígido, câmbio, diferencial, barras anti-rolagem e `HeightFieldShape`. |
+| **UI de Ferramentas** | Atalhos de teclado puros (`F4`/`F5`) | **Dear ImGui** + **ImGuizmo** | MIT | Acelera a montagem do cenário (gizmos 3D de mover/girar/escalar, lista visual de props, tuning ao vivo). |
+| **Formato de Modelos** | `.obj` / `.mtl` (`tiny_obj_loader`) | **glTF 2.0 / `.glb`** (`fastgltf` ou `cgltf`) | MIT | Hierarquia real (rodas/portas/volante/ponteiros), materiais PBR nativos e **animação skeletal** (pedestres). |
+| **Texturas na GPU** | `.png`/`.jpg` descomprimidos em RGBA8 | **KTX2 / BasisU (`BC7`/`BC5`)** | Apache-2.0 | Reduz consumo de VRAM em ~75% e elimina gargalo de carregamento na splash screen. |
+| **Áudio e Janela** | `miniaudio` + `GLFW 3.4` | **Manter `miniaudio` + `GLFW 3.4`** | MIT-0 / zlib | Ambos são leves, multiplataforma e o GLFW cria superfícies Vulkan nativamente. |
+
+---
+
+## 3. Plano de Curto Prazo: Migração 1:1 para Vulkan (Sem Alterar o Jogo)
+
+O objetivo desta etapa é **chegar exatamente ao mesmo jogo de hoje, rodando em Vulkan 1.3 no Windows e no Linux**, sem perder nenhuma funcionalidade e preparando uma arquitetura limpa para o futuro.
+
+```mermaid
+flowchart LR
+    P0["Fase 0 (2-3 dias)<br/>Destravar C++20, CMake<br/>e limpar legado FCG"] --> P1["Fase 1 (2-3 sem)<br/>Isolar OpenGL em RHI<br/>+ Migrar p/ UBOs"]
+    P1 --> P2["Fase 2 (1 sem)<br/>Portar 6 Shaders<br/>p/ GLSL 450 SPIR-V"]
+    P2 --> P3["Fase 3 (3-5 sem)<br/>Backend Vulkan 1.3<br/>Paridade Visual 1:1"]
+    P3 --> P4["Fase 4 (Médio Prazo)<br/>ImGui, Sombras/RT,<br/>Jolt Physics, glTF"]
+```
+
+### Fase 0 — Destravar a Base Pós-Disciplina (2 a 3 dias)
+1. **Limpeza das amarras acadêmicas:**
+   - Remover [src/correcao.cpp](src/correcao.cpp) e atualizar [agents.md](agents.md) removendo as proibições de GLM, `collisions.cpp` isolado e callbacks obrigatórios.
+2. **Modernizar Build Multiplataforma ([CMakeLists.txt](CMakeLists.txt)):**
+   - Subir de `CMAKE_CXX_STANDARD 11` para **`20`**.
+   - Substituir binários fixos em `lib/` por dependências gerenciadas via CMake (`FetchContent` ou `vcpkg`/`find_package`) + `find_package(Vulkan REQUIRED)`, garantindo build limpo em **Windows (MinGW UCRT64 / MSVC)** e **Linux (GCC / Clang, X11 + Wayland)**.
+3. **Migração segura de [include/matrices.h](include/matrices.h) para GLM:**
+   - Primeiro reimplementar os helpers de `matrices.h` chamando GLM por baixo (tratando explicitamente a conversão de `near`/`far` negativos para `zNear = std::abs(n)`, `zFar = std::abs(f)`), garantindo zero regressão visual; depois substituir gradualmente nos módulos novos por `glm::mat4` / `glm::quat`.
+
+---
+
+### Fase 1 — Desacoplar o OpenGL e Adotar UBOs (2 a 3 semanas)
+*Regra de ouro desta fase: o jogo continua compilando e rodando em OpenGL ao fim de cada dia.*
+
+1. **Quebrar o monólito [src/scene.cpp](src/scene.cpp) (6.623 linhas) e isolar chamadas `gl*`:**
+   - Criar uma camada `gfx::` (`src/gfx/`) com handles opacos (`BufferHandle`, `TextureHandle`, `MeshHandle`, `PipelineHandle`, `FramebufferHandle`).
+   - Nenhum arquivo de gameplay ([src/bus.cpp](src/bus.cpp), [src/passengers.cpp](src/passengers.cpp), [src/ducks.cpp](src/ducks.cpp), [src/props.cpp](src/props.cpp), [src/menu.cpp](src/menu.cpp)) deve incluir `<glad/glad.h>`: eles apenas preenchem structs de `DrawItem` / `UIQuad` e submetem ao `Renderer`.
+2. **Converter *uniforms* avulsos em Uniform Buffer Objects (`std140`):**
+   - Hoje [src/lighting.cpp](src/lighting.cpp), [src/water.cpp](src/water.cpp) e [src/scene.cpp](src/scene.cpp) fazem centenas de chamadas `glUniform*` por frame. Em Vulkan isso não existe.
+   - Agrupar tudo em 3 blocos padronizados em C++ e GLSL:
+     - **`FrameUBO` (`set = 0, binding = 0`)**: matrizes `view`, `projection`, `inv_view_proj`, posição da câmera, direção/cor do sol e lua, hora, névoa, array `point_lights[24]`, plano de recorte (`clip_plane`) e tempo.
+     - **`WaterUBO` / `TerrainUBO` (`set = 1`)**: parâmetros de `WaterConfig`, `ripples[32]`, `wakes[64]` e parâmetros de splatmap/macro-albedo.
+     - **`ObjectPushConstants` (128 bytes)**: `mat4 model`, `int object_id`, `uint material_idx`, `vec4 tint_or_uv_bounds`.
+
+---
+
+### Fase 2 — Preparar os 6 Pares de Shaders para SPIR-V (1 semana)
+
+Os 6 programas de shader em `src/shaders/`:
+1. `shader_vertex` / `shader_fragment` (cena principal, terreno PBR 8 materiais, ônibus, vidros, retrovisores)
+2. `shader_water_vertex` / `shader_water_fragment`
+3. `shader_skybox_vertex` / `shader_skybox_fragment`
+4. `shader_smoke_vertex` / `shader_smoke_fragment`
+5. `shader_tree_impostor_vertex` / `shader_tree_impostor_fragment`
+6. `shader_fxaa_vertex` / `shader_fxaa_fragment` (+ shaders simples 2D de UI/texto/splash/menu)
+
+**Ajustes mecânicos para `#version 450` (Vulkan SPIR-V):**
+- Adicionar `layout(location = ...)` explícito em todos os `in`/`out` entre vertex e fragment shaders.
+- Adicionar `layout(set = S, binding = B)` em todos os UBOs e `sampler2D`.
+- Trocar `gl_InstanceID` (OpenGL) por `gl_InstanceIndex` (Vulkan).
+- Integrar `glslc` (offline via CMake) e/ou `libshaderc` (em runtime para manter o **hot-reload na tecla `R`** recriando os `VkPipeline`).
+
+---
+
+### Fase 3 — Implementar o Backend Vulkan 1.3 com Paridade 1:1 (3 a 5 semanas)
+
+Com a camada `gfx::` isolada e os shaders em SPIR-V, o backend Vulkan entra em um grafo explícito de passadas por frame:
+
+```mermaid
+flowchart TD
+    U["Upload Dinâmico (Staging -> GPU)<br/>FrameUBO, Instâncias, Splatmap Edit F5"] --> M["Pass 1: Retrovisores (mirrors.cpp)<br/>2x Offscreen Color+Depth (alternados por frame)"]
+    M --> R["Pass 2: Reflexo Planar da Água (water.cpp)<br/>Offscreen 33% + shaderClipDistance"]
+    R --> O["Pass 3: Cena Opaca Principal (MSAA ou 1x)<br/>Skybox + Terreno + Props/Árvores + Impostors + Ônibus + Patos"]
+    O --> WCopy["Cópia/Resolve de Cor + Depth<br/>p/ Textura de Refração da Água"]
+    WCopy --> W["Pass 4: Superfície da Água + Transparências<br/>Malha da Represa + Bus::DrawGlass + Fumaça (SmokeSystem)"]
+    W --> AA["Pass 5: Pós-Processamento<br/>Resolve MSAA ou FXAA + Blur do Menu de Pausa"]
+    AA --> UI["Pass 6: UI / HUD / Editores F4 & F5<br/>Texto, Splash, Menus, Gizmos -> Swapchain Present"]
+```
+
+**Detalhes técnicos específicos do projeto:**
+- **Viewport com Y invertido (Vulkan 1.1+):** configurar `VkViewport{ x: 0, y: (float)height, width: (float)width, height: -(float)height, minDepth: 0.0f, maxDepth: 1.0f }`. Isso mantém o sistema de coordenadas e o `frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE` idênticos ao OpenGL.
+- **Plano de recorte da água (`gl_ClipDistance[0]` em [src/shaders/shader_vertex.glsl](src/shaders/shader_vertex.glsl#L76)):** habilitar explicitamente `VkPhysicalDeviceFeatures::shaderClipDistance = VK_TRUE` na criação do `VkDevice`.
+- **Refração da água + MSAA ([include/water.h](include/water.h#L10), [include/antialiasing.h](include/antialiasing.h)):** encerrar o `vkCmdEndRendering` da cena opaca, fazer barreira de imagem + `vkCmdResolveImage` (se MSAA ativo) ou `vkCmdBlitImage`/`vkCmdCopyImage` para a textura de refração, e reabrir `vkCmdBeginRendering` com `loadOp = VK_ATTACHMENT_LOAD_OP_LOAD` para desenhar água, vidros e fumaça por cima.
+- **Editor de Terreno in-game (`F5`, [src/terrain_editor.cpp](src/terrain_editor.cpp)):** usar *ring-buffer* de *staging* mapeado na CPU para enviar `vkCmdCopyBufferToImage` apenas do retângulo (`VkBufferImageCopy`) pintado pelo pincel no splatmap/heightmap naquele frame.
+- **Validação contínua:** desenvolver com `VK_LAYER_KHRONOS_validation` ligado em Debug no Windows e no Linux — zero erros de sincronização/barreira antes de avançar de passada.
+
+---
+
+## 4. Plano de Médio Prazo: Transformando em um "Jogo Real"
+
+Assim que o jogo estiver rodando 100% em Vulkan 1.3 (e o backend legado OpenGL for removido), cada pilar pode evoluir em módulos independentes:
+
+### Marco 1 — Produtividade de Cenário: Dear ImGui + ImGuizmo + Texturas KTX2
+- Integrar **Dear ImGui** + **ImGuizmo** nos modos `F4` e `F5`: navegador visual de miniaturas dos prédios/props, manipulação 3D com mouse nos eixos X/Y/Z, alinhamento automático de spline para cercas/meios-fios/postes e inspetor em tempo real de materiais/suspensão/água.
+- Converter texturas PBR pesadas para **KTX2 (`BC7` para albedo, `BC5` para normais)** com geração offline de mipmaps.
+
+### Marco 2 — Sombras & Primeiros Efeitos de Ray Tracing (`VK_KHR_ray_query`)
+- **Base universal (qualquer GPU):** implementar *Cascaded Shadow Maps* (3 ou 4 cascatas) para o Sol/Lua + *Shadow Maps* nos faróis do ônibus à noite.
+- **Upgrade Ray Tracing (GPUs RTX / RDNA2+ / Arc):** construir `BLAS` das malhas estáticas e dinâmicas + `TLAS` atualizado por frame, adicionando **Sombras Solares Ray-Traced**, **RTAO** e reflexos híbridos usando `VK_KHR_ray_query` direto nos shaders existentes.
+
+### Marco 3 — Física Veicular Completa com Jolt Physics (MIT)
+- Substituir gradualmente a integração manual de [src/bus.cpp](src/bus.cpp) e [src/collisions.cpp](src/collisions.cpp) pelo **Jolt Physics**:
+  - Terreno 16-bit (`vale_processed.png`) carregado diretamente num `JPH::HeightFieldShape` (colisão exata em todo o mapa, inclusive fora da pista e sobre quebra-molas).
+  - Meios-fios 3D, pontes, paradas, postes e prédios como corpos estáticos no mundo físico.
+  - Ônibus simulado com `JPH::WheeledVehicleController`: massa real (variando com os passageiros embarcados de [src/passengers.cpp](src/passengers.cpp)), transferência de peso nas curvas/freadas, barras estabilizadoras e curva de torque do motor **VW 17-230 EOD** sincronizada com o RPM do [src/audio.cpp](src/audio.cpp).
+  - Base pronta para tráfego de veículos IA colidindo de verdade nas vias do campus.
+
+### Marco 4 — Pipeline glTF 2.0, Pedestres Animados e Gameplay Completo
+- Adotar **glTF 2.0 (`.glb`)** via `fastgltf`:
+  - *GPU Skinning* (matrizes de ossos em SSBO no vertex shader) para colocar os **pedestres caminhando nas calçadas e embarcando fisicamente pelas portas** do Branquinho.
+  - Articular limpadores de para-brisa, portas sanfonadas, botões do painel, catraca e motorista.
+- **Gameplay:** quadro de horários da linha Circular do Vale, pontuação por conforto dos passageiros, clima/chuva dinâmica, tráfego nos horários de pico do RU6 e suporte a volante/gamepad.
+- **Regularização final de assets:** substituir/licenciar qualquer malha ou áudio herdado do mod de OMSI 2 por assets 100% próprios ou CC0 antes da publicação.
