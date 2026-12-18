@@ -46,6 +46,7 @@
 #include "collisions.h"
 #include "gfx/uniform_blocks.h"
 #include "gfx/object_uniforms.h"
+#include "gfx/render_target.h"
 #include "gfx/texture.h"
 #include "gfx/uniform_buffer.h"
 #include "lighting.h"
@@ -1949,15 +1950,14 @@ void DrawRoadCurbs()
     if (g_VirtualScene.find("road_curb") == g_VirtualScene.end())
         return;
 
-    glEnable(GL_POLYGON_OFFSET_FILL);
-    glPolygonOffset(-0.5f, -1.0f);
+    gfx::SetDepthBias(true, -0.5f, -1.0f);
 
     glm::mat4 model = Matrix_Identity();
     gfx::SetModelMatrix(model);
     gfx::SetObjectId(CURB);
     DrawVirtualObject("road_curb");
 
-    glDisable(GL_POLYGON_OFFSET_FILL);
+    gfx::SetDepthBias(false);
 }
 
 static void EnsureTreelineTextureLoaded()
@@ -4461,10 +4461,9 @@ static void BakeTreeImpostorAtlas()
     const int kViews     = 2;
     const int total_layers = static_cast<int>(g_ForestSpecies.size()) * kViews;
 
-    GLint prev_fbo = 0;
-    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prev_fbo);
-    GLint prev_viewport[4] = { 0, 0, 0, 0 };
-    glGetIntegerv(GL_VIEWPORT, prev_viewport);
+    const gfx::RenderTargetHandle prev_target = gfx::GetBoundRenderTarget();
+    int prev_viewport[4] = { 0, 0, 0, 0 };
+    gfx::GetViewport(prev_viewport);
     GLint prev_prog = 0;
     glGetIntegerv(GL_CURRENT_PROGRAM, &prev_prog);
 
@@ -4545,15 +4544,16 @@ static void BakeTreeImpostorAtlas()
     const GLint loc_usetx = glGetUniformLocation(bake_prog, "use_tex");
     const GLint loc_kd    = glGetUniformLocation(bake_prog, "u_kd");
 
-    GLuint bake_fbo = 0, bake_depth = 0;
-    glGenFramebuffers(1, &bake_fbo);
-    glGenRenderbuffers(1, &bake_depth);
-    glBindRenderbuffer(GL_RENDERBUFFER, bake_depth);
-    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, kSize, kSize);
-    glBindFramebuffer(GL_FRAMEBUFFER, bake_fbo);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, bake_depth);
+    // Profundidade própria + cor = cada camada do atlas (SetColorLayer no laço abaixo)
+    gfx::RenderTargetDesc bake_desc;
+    bake_desc.width          = kSize;
+    bake_desc.height         = kSize;
+    bake_desc.color.external = true;
+    bake_desc.depth.format   = gfx::DepthFormat::Depth24;
+    gfx::RenderTargetHandle bake_target = gfx::CreateRenderTarget(bake_desc);
+    gfx::BindRenderTarget(bake_target);
 
-    glViewport(0, 0, kSize, kSize);
+    gfx::SetViewport(0, 0, kSize, kSize);
     gfx::SetCullMode(gfx::CullMode::None);
     gfx::SetDepthTest(true);
     gfx::SetDepthWrite(true);
@@ -4586,11 +4586,10 @@ static void BakeTreeImpostorAtlas()
         for (int v_idx = 0; v_idx < kViews; ++v_idx)
         {
             const int layer = static_cast<int>(s) * kViews + v_idx;
-            glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, gfx::GetNativeTexture(g_TreeImpostorTexArray), 0, layer);
+            gfx::SetColorLayer(bake_target, g_TreeImpostorTexArray, layer);
 
             // Limpa com cor escura de folhagem e alfa 0 para evitar halo preto nos mipmaps
-            glClearColor(0.14f, 0.21f, 0.09f, 0.0f);
-            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+            gfx::Clear(true, true, glm::vec4(0.14f, 0.21f, 0.09f, 0.0f));
 
             const glm::mat4 M = (v_idx == 0) ? Matrix_Identity() : Matrix_Rotate_Y(kHalfPi);
             const glm::mat4 MVP = P * V * M;
@@ -4637,12 +4636,11 @@ static void BakeTreeImpostorAtlas()
 
     gfx::GenerateMipmaps(g_TreeImpostorTexArray);
 
-    glDeleteFramebuffers(1, &bake_fbo);
-    glDeleteRenderbuffers(1, &bake_depth);
+    gfx::DestroyRenderTarget(bake_target);
     glDeleteProgram(bake_prog);
 
-    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(prev_fbo));
-    glViewport(prev_viewport[0], prev_viewport[1], prev_viewport[2], prev_viewport[3]);
+    gfx::BindRenderTarget(prev_target);
+    gfx::SetViewport(prev_viewport[0], prev_viewport[1], prev_viewport[2], prev_viewport[3]);
     gfx::SetCullMode(gfx::CullMode::Back);
     glUseProgram(static_cast<GLuint>(prev_prog));
 

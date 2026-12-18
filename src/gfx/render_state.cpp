@@ -91,6 +91,25 @@ void SetLineWidth(float width)
     glLineWidth(width);
 }
 
+void SetDepthBias(bool enabled, float factor, float units)
+{
+    if (enabled)
+    {
+        glEnable(GL_POLYGON_OFFSET_FILL);
+        glPolygonOffset(factor, units);
+    }
+    else
+    {
+        glDisable(GL_POLYGON_OFFSET_FILL);
+    }
+}
+
+void SetClipPlaneEnabled(bool enabled)
+{
+    if (enabled) glEnable(GL_CLIP_DISTANCE0);
+    else         glDisable(GL_CLIP_DISTANCE0);
+}
+
 bool IsDepthTestEnabled()
 {
     return glIsEnabled(GL_DEPTH_TEST) == GL_TRUE;

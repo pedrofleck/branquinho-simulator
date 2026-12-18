@@ -51,6 +51,7 @@
 #include "gfx/uniform_buffer.h"
 #include "gfx/object_uniforms.h"
 #include "gfx/render_state.h"
+#include "gfx/render_target.h"
 
 extern float g_HudScale;
 
@@ -496,8 +497,7 @@ int main(int argc, char* argv[])
                 glm::mat4 m_view, m_proj;
                 glm::vec3 m_cam_pos;
                 g_Mirrors.BeginPass(i, bus_M, m_view, m_proj, m_cam_pos, 0.0);
-                glClearColor(w_sky_color.r, w_sky_color.g, w_sky_color.b, 1.0f);
-                glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+                gfx::Clear(true, true, glm::vec4(w_sky_color.r, w_sky_color.g, w_sky_color.b, 1.0f));
                 glUseProgram(g_GpuProgramID);
                 g_Lighting.UploadUniformBlock(true, w_focus_pos);
                 gfx::SetSatelliteTerrain(false);
@@ -513,26 +513,24 @@ int main(int argc, char* argv[])
         if (w_water_active && g_Water.config.enable_planar_reflection)
         {
             g_Water.BeginReflectionPass();
-            glClearColor(w_sky_color.r, w_sky_color.g, w_sky_color.b, 1.0f);
-            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+            gfx::Clear(true, true, glm::vec4(w_sky_color.r, w_sky_color.g, w_sky_color.b, 1.0f));
             glUseProgram(g_GpuProgramID);
             g_Lighting.UploadUniformBlock(true, w_focus_pos);
             gfx::SetSatelliteTerrain(false);
             gfx::SetWaterSystemActive(true);
             const glm::vec4 w_refl_clip(0.0f, 1.0f, 0.0f, -g_Water.GetWaterPlaneY() + 0.12f);
-            glEnable(GL_CLIP_DISTANCE0);
+            gfx::SetClipPlaneEnabled(true);
             const glm::mat4 refl_view = g_Water.ComputeReflectionViewMatrix(g_Camera, g_Bus);
             const glm::vec3 refl_cam_pos(w_cam_pos.x, 2.0f * g_Water.GetWaterPlaneY() - w_cam_pos.y, w_cam_pos.z);
             renderOpaqueScene(refl_view, w_projection, refl_cam_pos, g_Bus.position, w_focus_pos, false, false, false, true, w_refl_clip);
-            glDisable(GL_CLIP_DISTANCE0);
+            gfx::SetClipPlaneEnabled(false);
             g_Skybox.Draw(refl_view, w_projection, g_Lighting, true, 0.0f);
             g_Lighting.DrawSunSkyDisc(refl_view, w_projection);
             g_Water.EndReflectionPass();
         }
 
         g_AntiAliasing.BeginScenePass();
-        glClearColor(w_sky_color.r, w_sky_color.g, w_sky_color.b, 1.0f);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        gfx::Clear(true, true, glm::vec4(w_sky_color.r, w_sky_color.g, w_sky_color.b, 1.0f));
         glUseProgram(g_GpuProgramID);
         g_Lighting.UploadUniformBlock(true, w_focus_pos);
         gfx::SetSatelliteTerrain(false);
@@ -545,7 +543,7 @@ int main(int argc, char* argv[])
         {
             if (g_Water.config.enable_refraction)
             {
-                g_Water.CaptureSceneRefraction(g_AntiAliasing.GetActiveSceneFbo(), g_AntiAliasing.GetWidth(), g_AntiAliasing.GetHeight());
+                g_Water.CaptureSceneRefraction(g_AntiAliasing.GetActiveSceneTarget(), g_AntiAliasing.GetWidth(), g_AntiAliasing.GetHeight());
                 g_AntiAliasing.RebindSceneFbo();
             }
             g_Water.Draw(w_view, w_projection, w_cam_pos, g_Lighting, true, w_focus_pos,
@@ -554,7 +552,7 @@ int main(int argc, char* argv[])
         }
         g_Bus.DrawGlass(*branquinhomodel);
         g_Smoke.Draw(w_view, w_projection, w_cam_pos, g_Lighting, g_Bus, true, w_focus_pos);
-        g_Lighting.CaptureSunDepth(g_AntiAliasing.GetActiveSceneFbo(), g_AntiAliasing.GetWidth(), g_AntiAliasing.GetHeight(), w_view, w_projection);
+        g_Lighting.CaptureSunDepth(g_AntiAliasing.GetActiveSceneTarget(), g_AntiAliasing.GetWidth(), g_AntiAliasing.GetHeight(), w_view, w_projection);
         g_AntiAliasing.EndScenePass();
         g_Lighting.DrawSunPostEffects(window, w_view, w_projection);
         g_Lighting.DrawCameraLightGlare(window, w_view, w_projection, w_cam_pos);
@@ -721,8 +719,7 @@ int main(int argc, char* argv[])
                 glm::mat4 mirror_view, mirror_proj;
                 glm::vec3 mirror_cam_pos;
                 g_Mirrors.BeginPass(i, bus_M, mirror_view, mirror_proj, mirror_cam_pos, curTime);
-                glClearColor(sky_color.r, sky_color.g, sky_color.b, 1.0f);
-                glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+                gfx::Clear(true, true, glm::vec4(sky_color.r, sky_color.g, sky_color.b, 1.0f));
                 glUseProgram(g_GpuProgramID);
                 g_Lighting.UploadUniformBlock(!is_free_cam, active_focus_pos);
                 gfx::SetSatelliteTerrain(false);
@@ -738,8 +735,7 @@ int main(int argc, char* argv[])
         if (water_active && g_Water.ShouldRenderPlanarReflection(cam_pos, curTime))
         {
             g_Water.BeginReflectionPass(curTime);
-            glClearColor(sky_color.r, sky_color.g, sky_color.b, 1.0f);
-            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+            gfx::Clear(true, true, glm::vec4(sky_color.r, sky_color.g, sky_color.b, 1.0f));
 
             glUseProgram(g_GpuProgramID);
             g_Lighting.UploadUniformBlock(!is_free_cam, active_focus_pos);
@@ -747,11 +743,11 @@ int main(int argc, char* argv[])
             gfx::SetWaterSystemActive(true);
             const glm::vec4 water_clip(0.0f, 1.0f, 0.0f, -g_Water.GetWaterPlaneY() + 0.12f);
 
-            glEnable(GL_CLIP_DISTANCE0);
+            gfx::SetClipPlaneEnabled(true);
             glm::mat4 refl_view = g_Water.ComputeReflectionViewMatrix(g_Camera, g_Bus);
             glm::vec3 refl_cam_pos(cam_pos.x, 2.0f * g_Water.GetWaterPlaneY() - cam_pos.y, cam_pos.z);
             renderOpaqueScene(refl_view, projection, refl_cam_pos, tree_cull_source, active_focus_pos, is_free_cam, false, false, true, water_clip);
-            glDisable(GL_CLIP_DISTANCE0);
+            gfx::SetClipPlaneEnabled(false);
 
             // Desenha o skybox e o disco solar no céu para aparecerem refletidos na superfície do lago
             g_Skybox.Draw(refl_view, projection, g_Lighting, !is_free_cam, static_cast<float>(curTime));
@@ -764,8 +760,7 @@ int main(int argc, char* argv[])
         // 2. Passada principal de cena opaca (para o FBO do modo de anti-aliasing ativo)
         g_AntiAliasing.BeginScenePass();
 
-        glClearColor(sky_color.r, sky_color.g, sky_color.b, 1.0f);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        gfx::Clear(true, true, glm::vec4(sky_color.r, sky_color.g, sky_color.b, 1.0f));
 
         glUseProgram(g_GpuProgramID);
         g_Lighting.UploadUniformBlock(!is_free_cam && !is_satellite_mode, active_focus_pos);
@@ -785,7 +780,7 @@ int main(int argc, char* argv[])
             if (g_Water.config.enable_refraction)
             {
                 g_Water.CaptureSceneRefraction(
-                    g_AntiAliasing.GetActiveSceneFbo(),
+                    g_AntiAliasing.GetActiveSceneTarget(),
                     g_AntiAliasing.GetWidth(),
                     g_AntiAliasing.GetHeight()
                 );
@@ -831,7 +826,7 @@ int main(int argc, char* argv[])
 
         // Captura depth da cena completa (incluindo vidros/árvores/prédios) para oclusão dos God Rays
         g_Lighting.CaptureSunDepth(
-            g_AntiAliasing.GetActiveSceneFbo(),
+            g_AntiAliasing.GetActiveSceneTarget(),
             g_AntiAliasing.GetWidth(),
             g_AntiAliasing.GetHeight(),
             view,
@@ -927,7 +922,7 @@ void FramebufferSizeCallback(GLFWwindow* window, int width, int height)
         return;
 
     // Mapeamento das coordenadas normalizadas de dispositivo (NDC) para pixels da tela
-    glViewport(0, 0, width, height);
+    gfx::SetViewport(0, 0, width, height);
 
     // Atualiza a razão de aspecto da câmera, os FBOs de anti-aliasing, água e menu
     g_Camera.SetScreenRatio(width, height);

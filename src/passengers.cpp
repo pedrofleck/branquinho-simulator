@@ -13,6 +13,7 @@
 #include "props.h"
 #include "scene.h"
 #include "gfx/render_state.h"
+#include "gfx/render_target.h"
 
 void TextRendering_PrintStringOutlinedCentered(
     GLFWwindow*        window,
@@ -1245,7 +1246,7 @@ void PassengerSystem::DrawNavArrowOverlay(GLFWwindow* window, const glm::mat4& v
 
     if (show_status_icons)
     {
-        glClear(GL_DEPTH_BUFFER_BIT);
+        gfx::Clear(false, true);
         gfx::SetDepthTest(true);
         gfx::SetCullMode(gfx::CullMode::Back);
 
@@ -1337,7 +1338,7 @@ void PassengerSystem::DrawNavArrowOverlay(GLFWwindow* window, const glm::mat4& v
                     * Matrix_Rotate_Y(rel_yaw)
                     * Matrix_Scale(0.26f, 0.26f, 0.26f);
 
-    glClear(GL_DEPTH_BUFFER_BIT);
+    gfx::Clear(false, true);
     gfx::SetDepthTest(true);
     gfx::SetCullMode(gfx::CullMode::Back);
 

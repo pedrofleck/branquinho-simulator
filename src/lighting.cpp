@@ -30,6 +30,7 @@
 #include "gfx/object_uniforms.h"
 #include "gfx/render_state.h"
 #include "gfx/mesh.h"
+#include "gfx/texture.h"
 
 void TextRendering_PrintString(GLFWwindow* window, const std::string &str, float x, float y, float scale = 1.0f);
 float TextRendering_CharWidth(GLFWwindow* window);
@@ -68,10 +69,6 @@ Lighting::Lighting()
     , sun_disc_program_id(0)
     , sun_occ_program_id(0)
     , sun_post_program_id(0)
-    , sun_depth_fbo(0)
-    , sun_depth_tex(0)
-    , sun_occ_fbo(0)
-    , sun_occ_tex(0)
     , sun_fb_w(0)
     , sun_fb_h(0)
     , sun_occ_w(0)
@@ -1343,10 +1340,8 @@ const GLuint kSunOccTexUnit   = 28;
 
 void Lighting::DestroySunFramebuffers()
 {
-    if (sun_depth_tex != 0) { glDeleteTextures(1, &sun_depth_tex);     sun_depth_tex = 0; }
-    if (sun_depth_fbo != 0) { glDeleteFramebuffers(1, &sun_depth_fbo); sun_depth_fbo = 0; }
-    if (sun_occ_tex != 0)   { glDeleteTextures(1, &sun_occ_tex);       sun_occ_tex   = 0; }
-    if (sun_occ_fbo != 0)   { glDeleteFramebuffers(1, &sun_occ_fbo);   sun_occ_fbo   = 0; }
+    gfx::DestroyRenderTarget(sun_depth_target);
+    gfx::DestroyRenderTarget(sun_occ_target);
 }
 
 void Lighting::RebuildSunFramebuffers(int fb_width, int fb_height)
@@ -1360,44 +1355,32 @@ void Lighting::RebuildSunFramebuffers(int fb_width, int fb_height)
     sun_occ_w = std::max(64, fb_width / 4);
     sun_occ_h = std::max(64, fb_height / 4);
 
-    // Depth FBO em resolução nativa para capturar oclusão do framebuffer principal
-    glGenFramebuffers(1, &sun_depth_fbo);
-    glBindFramebuffer(GL_FRAMEBUFFER, sun_depth_fbo);
-    glGenTextures(1, &sun_depth_tex);
-    glActiveTexture(GL_TEXTURE0 + kSunDepthTexUnit);
-    glBindSampler(kSunDepthTexUnit, 0);
-    glBindTexture(GL_TEXTURE_2D, sun_depth_tex);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, sun_fb_w, sun_fb_h, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, sun_depth_tex, 0);
-    glDrawBuffer(GL_NONE);
-    glReadBuffer(GL_NONE);
+    // Profundidade em resolução nativa (só depth, amostrável) para capturar a oclusão da cena
+    gfx::RenderTargetDesc depth_desc;
+    depth_desc.width         = sun_fb_w;
+    depth_desc.height        = sun_fb_h;
+    depth_desc.color.enabled = false;
+    depth_desc.depth.format  = gfx::DepthFormat::Depth24;
+    depth_desc.depth.sampled = true;
+    sun_depth_target = gfx::CreateRenderTarget(depth_desc);
 
-    // FBO de oclusão em 1/4 de resolução para God Rays
-    glGenFramebuffers(1, &sun_occ_fbo);
-    glBindFramebuffer(GL_FRAMEBUFFER, sun_occ_fbo);
-    glGenTextures(1, &sun_occ_tex);
-    glActiveTexture(GL_TEXTURE0 + kSunOccTexUnit);
-    glBindSampler(kSunOccTexUnit, 0);
-    glBindTexture(GL_TEXTURE_2D, sun_occ_tex);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, sun_occ_w, sun_occ_h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sun_occ_tex, 0);
-
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    // Oclusão em 1/4 de resolução para God Rays (cor bilinear, sem profundidade)
+    gfx::RenderTargetDesc occ_desc;
+    occ_desc.width  = sun_occ_w;
+    occ_desc.height = sun_occ_h;
+    occ_desc.color.format              = gfx::TextureFormat::RGBA8;
+    occ_desc.color.sampling.min_filter = gfx::Filter::Linear;
+    occ_desc.color.sampling.mag_filter = gfx::Filter::Linear;
+    occ_desc.color.sampling.wrap_u     = gfx::Wrap::ClampToEdge;
+    occ_desc.color.sampling.wrap_v     = gfx::Wrap::ClampToEdge;
+    sun_occ_target = gfx::CreateRenderTarget(occ_desc);
 }
 
 void Lighting::Resize(int fb_width, int fb_height)
 {
     if (fb_width <= 0 || fb_height <= 0)
         return;
-    if (fb_width == sun_fb_w && fb_height == sun_fb_h && sun_depth_fbo != 0)
+    if (fb_width == sun_fb_w && fb_height == sun_fb_h && sun_depth_target)
         return;
     RebuildSunFramebuffers(fb_width, fb_height);
 }
@@ -1711,7 +1694,7 @@ void Lighting::DrawSunSkyDisc(const glm::mat4& view, const glm::mat4& projection
 }
 
 void Lighting::CaptureSunDepth(
-    GLuint           src_fbo,
+    gfx::RenderTargetHandle src,
     int              fb_width,
     int              fb_height,
     const glm::mat4& view,
@@ -1728,24 +1711,20 @@ void Lighting::CaptureSunDepth(
 
     InitSunResources();
     Resize(fb_width, fb_height);
-    if (sun_depth_fbo == 0 || sun_fb_w <= 0 || sun_fb_h <= 0)
+    if (!sun_depth_target || sun_fb_w <= 0 || sun_fb_h <= 0)
         return;
 
     const int copy_w = std::min(fb_width, sun_fb_w);
     const int copy_h = std::min(fb_height, sun_fb_h);
 
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, src_fbo);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, sun_depth_fbo);
-    glBlitFramebuffer(0, 0, copy_w, copy_h, 0, 0, copy_w, copy_h, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
-    while (glGetError() != GL_NO_ERROR) {}
-
-    glBindFramebuffer(GL_FRAMEBUFFER, src_fbo);
+    gfx::BlitDepth(src, sun_depth_target, copy_w, copy_h);
+    gfx::BindRenderTarget(src);
     sun_depth_captured = true;
 }
 
 void Lighting::DrawSunPostEffects(GLFWwindow* window, const glm::mat4& view, const glm::mat4& projection)
 {
-    if (!sun_depth_captured || !window || sun_occ_fbo == 0 || sun_occ_program_id == 0 || sun_post_program_id == 0)
+    if (!sun_depth_captured || !window || !sun_occ_target || sun_occ_program_id == 0 || sun_post_program_id == 0)
         return;
 
     float ndc_x = 0.0f, ndc_y = 0.0f;
@@ -1792,15 +1771,12 @@ void Lighting::DrawSunPostEffects(GLFWwindow* window, const glm::mat4& view, con
     gfx::UpdateDynamicQuad(sun_quad, full_quad);
 
     // 1. Passada de oclusão em 1/4 de resolução
-    glBindFramebuffer(GL_FRAMEBUFFER, sun_occ_fbo);
-    glViewport(0, 0, sun_occ_w, sun_occ_h);
-    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
+    gfx::BindRenderTarget(sun_occ_target);
+    gfx::SetViewport(0, 0, sun_occ_w, sun_occ_h);
+    gfx::Clear(true, false, glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
 
     glUseProgram(sun_occ_program_id);
-    glActiveTexture(GL_TEXTURE0 + kSunDepthTexUnit);
-    glBindSampler(kSunDepthTexUnit, 0);
-    glBindTexture(GL_TEXTURE_2D, sun_depth_tex);
+    gfx::BindTexture(kSunDepthTexUnit, gfx::GetDepthTexture(sun_depth_target));
     glUniform1i(glGetUniformLocation(sun_occ_program_id, "u_depth_tex"), static_cast<GLint>(kSunDepthTexUnit));
     glUniform2f(glGetUniformLocation(sun_occ_program_id, "u_sun_uv"), sun_u, sun_v);
     glUniform1f(glGetUniformLocation(sun_occ_program_id, "u_aspect"), aspect);
@@ -1809,14 +1785,12 @@ void Lighting::DrawSunPostEffects(GLFWwindow* window, const glm::mat4& view, con
     gfx::DrawDynamicQuad(sun_quad);
 
     // 2. Passada aditiva final (God Rays + Lens Flare solar) sobre o framebuffer 0
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glViewport(0, 0, fb_w, fb_h);
+    gfx::BindRenderTarget(gfx::RenderTargetHandle());
+    gfx::SetViewport(0, 0, fb_w, fb_h);
     gfx::SetBlendMode(gfx::BlendMode::Additive);
 
     glUseProgram(sun_post_program_id);
-    glActiveTexture(GL_TEXTURE0 + kSunOccTexUnit);
-    glBindSampler(kSunOccTexUnit, 0);
-    glBindTexture(GL_TEXTURE_2D, sun_occ_tex);
+    gfx::BindTexture(kSunOccTexUnit, gfx::GetColorTexture(sun_occ_target));
     glUniform1i(glGetUniformLocation(sun_post_program_id, "u_occ_tex"), static_cast<GLint>(kSunOccTexUnit));
     glUniform2f(glGetUniformLocation(sun_post_program_id, "u_sun_uv"), sun_u, sun_v);
     glUniform1f(glGetUniformLocation(sun_post_program_id, "u_aspect"), aspect);

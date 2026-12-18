@@ -24,6 +24,7 @@
 
 #include "gfx/mesh.h"
 #include "gfx/texture.h"
+#include "gfx/render_target.h"
 
 struct GLFWwindow;
 
@@ -116,8 +117,7 @@ private:
     gfx::DynamicQuad m_Quad; // Quad (x, y, u, v) dos painéis, fundo e blur
     gfx::TextureHandle m_BgTexture;
 
-    GLuint m_BlurFbo[2];
-    GLuint m_BlurTex[2];
+    gfx::RenderTargetHandle m_BlurTarget[2]; // Meia resolução: [0] recebe a cena e o resultado final, [1] é intermediário
 
     // Uniforms do PanelProgram
     GLint m_PanelRectSizeLoc;

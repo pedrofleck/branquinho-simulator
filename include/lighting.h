@@ -22,6 +22,7 @@
 #include <glm/mat4x4.hpp>
 
 #include "gfx/mesh.h"
+#include "gfx/render_target.h"
 #include "gfx/uniform_buffer.h"
 
 struct GLFWwindow;
@@ -216,7 +217,7 @@ public:
     void WarmupGpu(int fb_width, int fb_height);
     void Destroy();
     void DrawSunSkyDisc(const glm::mat4& view, const glm::mat4& projection);
-    void CaptureSunDepth(GLuint src_fbo, int fb_width, int fb_height, const glm::mat4& view, const glm::mat4& projection);
+    void CaptureSunDepth(gfx::RenderTargetHandle src, int fb_width, int fb_height, const glm::mat4& view, const glm::mat4& projection);
     void DrawSunPostEffects(GLFWwindow* window, const glm::mat4& view, const glm::mat4& projection);
 
 private:
@@ -237,10 +238,8 @@ private:
     GLuint sun_occ_program_id;
     GLuint sun_post_program_id;
     gfx::DynamicQuad sun_quad;   // (x, y) + (u, v) do disco solar, oclusão e god rays
-    GLuint sun_depth_fbo;
-    GLuint sun_depth_tex;
-    GLuint sun_occ_fbo;
-    GLuint sun_occ_tex;
+    gfx::RenderTargetHandle sun_depth_target; // Cópia da profundidade da cena (textura amostrável)
+    gfx::RenderTargetHandle sun_occ_target;   // Oclusão do Sol em 1/4 de resolução
     int    sun_fb_w;
     int    sun_fb_h;
     int    sun_occ_w;

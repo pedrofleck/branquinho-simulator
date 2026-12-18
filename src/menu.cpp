@@ -22,6 +22,7 @@
 #include "gfx/render_state.h"
 #include "gfx/mesh.h"
 #include "gfx/texture.h"
+#include "gfx/render_target.h"
 
 MenuSystem g_Menu;
 
@@ -355,8 +356,6 @@ MenuSystem::MenuSystem()
     , m_VolumeTrackX1(0.0f)
     , m_VolumeDragging(false)
 {
-    m_BlurFbo[0] = m_BlurFbo[1] = 0;
-    m_BlurTex[0] = m_BlurTex[1] = 0;
     m_DropdownBoxRect = ItemHitRect{ 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, false };
     for (int i = 0; i < 10; ++i)
         m_DropdownItemRects[i] = ItemHitRect{ 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, false };
@@ -458,39 +457,22 @@ void MenuSystem::CreateBlurFramebuffers(int fbW, int fbH)
     m_BlurW = std::max(64, fbW / 2);
     m_BlurH = std::max(64, fbH / 2);
 
-    glGenFramebuffers(2, m_BlurFbo);
-    glGenTextures(2, m_BlurTex);
-
+    gfx::RenderTargetDesc desc;
+    desc.width  = m_BlurW;
+    desc.height = m_BlurH;
+    desc.color.format              = gfx::TextureFormat::RGBA8;
+    desc.color.sampling.min_filter = gfx::Filter::Linear;
+    desc.color.sampling.mag_filter = gfx::Filter::Linear;
+    desc.color.sampling.wrap_u     = gfx::Wrap::ClampToEdge;
+    desc.color.sampling.wrap_v     = gfx::Wrap::ClampToEdge;
     for (int i = 0; i < 2; ++i)
-    {
-        glActiveTexture(GL_TEXTURE0 + kMenuTextureUnit);
-        glBindSampler(kMenuTextureUnit, 0);
-        glBindTexture(GL_TEXTURE_2D, m_BlurTex[i]);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, m_BlurW, m_BlurH, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-
-        glBindFramebuffer(GL_FRAMEBUFFER, m_BlurFbo[i]);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_BlurTex[i], 0);
-    }
-
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        m_BlurTarget[i] = gfx::CreateRenderTarget(desc);
 }
 
 void MenuSystem::DestroyBlurFramebuffers()
 {
-    if (m_BlurFbo[0] != 0 || m_BlurFbo[1] != 0)
-    {
-        glDeleteFramebuffers(2, m_BlurFbo);
-        m_BlurFbo[0] = m_BlurFbo[1] = 0;
-    }
-    if (m_BlurTex[0] != 0 || m_BlurTex[1] != 0)
-    {
-        glDeleteTextures(2, m_BlurTex);
-        m_BlurTex[0] = m_BlurTex[1] = 0;
-    }
+    gfx::DestroyRenderTarget(m_BlurTarget[0]);
+    gfx::DestroyRenderTarget(m_BlurTarget[1]);
 }
 
 void MenuSystem::Resize(int fbW, int fbH)
@@ -584,7 +566,7 @@ void MenuSystem::Update(double deltaT)
 
 void MenuSystem::CaptureAndBlurBackground(int fbW, int fbH)
 {
-    if (!m_Initialized || m_BlurProgram == 0 || m_BlurFbo[0] == 0 || m_BlurFbo[1] == 0)
+    if (!m_Initialized || m_BlurProgram == 0 || !m_BlurTarget[0] || !m_BlurTarget[1])
         return;
     if (fbW <= 0 || fbH <= 0)
         return;
@@ -592,21 +574,18 @@ void MenuSystem::CaptureAndBlurBackground(int fbW, int fbH)
     if (fbW != m_FbW || fbH != m_FbH)
         Resize(fbW, fbH);
 
-    // Copia o framebuffer principal para m_BlurFbo[0] em meia resolução
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_BlurFbo[0]);
-    glBlitFramebuffer(0, 0, fbW, fbH, 0, 0, m_BlurW, m_BlurH, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    // Copia a janela para m_BlurTarget[0] em meia resolução
+    gfx::BlitColor(gfx::RenderTargetHandle(), m_BlurTarget[0], fbW, fbH, m_BlurW, m_BlurH, gfx::BlitFilter::Linear);
 
     gfx::SetDepthTest(false);
     gfx::SetCullMode(gfx::CullMode::None);
     gfx::SetBlendMode(gfx::BlendMode::Opaque);
-    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
 
     UploadQuad(m_Quad, -1.0f, -1.0f, 1.0f, 1.0f);
 
     glUseProgram(m_BlurProgram);
     glUniform1i(m_BlurTexLoc, static_cast<GLint>(kMenuTextureUnit));
-    glViewport(0, 0, m_BlurW, m_BlurH);
+    gfx::SetViewport(0, 0, m_BlurW, m_BlurH);
 
     const float invW = 1.0f / static_cast<float>(m_BlurW);
     const float invH = 1.0f / static_cast<float>(m_BlurH);
@@ -614,24 +593,22 @@ void MenuSystem::CaptureAndBlurBackground(int fbW, int fbH)
     // 2 passadas separáveis (H + V) para um desfoque suave e limpo
     for (int pass = 0; pass < 2; ++pass)
     {
-        // Horizontal: BlurTex[0] -> BlurFbo[1]
-        glBindFramebuffer(GL_FRAMEBUFFER, m_BlurFbo[1]);
-        glActiveTexture(GL_TEXTURE0 + kMenuTextureUnit);
-        glBindSampler(kMenuTextureUnit, 0);
-        glBindTexture(GL_TEXTURE_2D, m_BlurTex[0]);
+        // Horizontal: m_BlurTarget[0] -> m_BlurTarget[1]
+        gfx::BindRenderTarget(m_BlurTarget[1]);
+        gfx::BindTexture(kMenuTextureUnit, gfx::GetColorTexture(m_BlurTarget[0]));
         glUniform2f(m_BlurDirLoc, invW, 0.0f);
         gfx::DrawDynamicQuad(m_Quad);
 
-        // Vertical: BlurTex[1] -> BlurFbo[0]
-        glBindFramebuffer(GL_FRAMEBUFFER, m_BlurFbo[0]);
-        glBindTexture(GL_TEXTURE_2D, m_BlurTex[1]);
+        // Vertical: m_BlurTarget[1] -> m_BlurTarget[0]
+        gfx::BindRenderTarget(m_BlurTarget[0]);
+        gfx::BindTexture(kMenuTextureUnit, gfx::GetColorTexture(m_BlurTarget[1]));
         glUniform2f(m_BlurDirLoc, 0.0f, invH);
         gfx::DrawDynamicQuad(m_Quad);
     }
 
     glUseProgram(0);
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glViewport(0, 0, fbW, fbH);
+    gfx::BindRenderTarget(gfx::RenderTargetHandle());
+    gfx::SetViewport(0, 0, fbW, fbH);
 }
 
 void MenuSystem::ComputeLayout(int fbW, int fbH)
@@ -736,17 +713,15 @@ void MenuSystem::Render(GLFWwindow* window)
     const float uiScale = std::min(static_cast<float>(fbW) / 1280.0f,
                                    static_cast<float>(fbH) / 720.0f);
 
-    glViewport(0, 0, fbW, fbH);
+    gfx::SetViewport(0, 0, fbW, fbH);
     gfx::SetDepthTest(false);
     gfx::SetCullMode(gfx::CullMode::None);
-    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
     gfx::SetBlendMode(gfx::BlendMode::Alpha);
 
     // 1. Fundo: imagem placeholder (fluxo MainMenu) ou cena borrada (fluxo Pause)
     if (IsMainMenuFlow())
     {
-        glClearColor(0.04f, 0.06f, 0.11f, 1.0f);
-        glClear(GL_COLOR_BUFFER_BIT);
+        gfx::Clear(true, false, glm::vec4(0.04f, 0.06f, 0.11f, 1.0f));
 
         if (m_BgTexture && m_TexProgram != 0)
         {
@@ -776,13 +751,11 @@ void MenuSystem::Render(GLFWwindow* window)
     }
     else if (IsPauseFlow())
     {
-        if (m_BlurTex[0] != 0 && m_TexProgram != 0)
+        if (m_BlurTarget[0] && m_TexProgram != 0)
         {
             UploadQuad(m_Quad, -1.0f, -1.0f, 1.0f, 1.0f);
             glUseProgram(m_TexProgram);
-            glActiveTexture(GL_TEXTURE0 + kMenuTextureUnit);
-            glBindSampler(kMenuTextureUnit, 0);
-            glBindTexture(GL_TEXTURE_2D, m_BlurTex[0]);
+            gfx::BindTexture(kMenuTextureUnit, gfx::GetColorTexture(m_BlurTarget[0]));
             glUniform1i(m_TexSamplerLoc, static_cast<GLint>(kMenuTextureUnit));
             glUniform4f(m_TexTintLoc, 0.68f, 0.68f, 0.70f, 1.0f);
             glUniform1f(m_TexVignetteLoc, 0.45f);

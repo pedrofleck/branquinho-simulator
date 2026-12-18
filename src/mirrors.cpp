@@ -18,6 +18,7 @@
 #include "matrices.h"
 #include "scene.h"
 #include "gfx/object_uniforms.h"
+#include "gfx/texture.h"
 
 RearViewMirrors g_Mirrors;
 
@@ -61,9 +62,7 @@ RearViewMirrors::RearViewMirrors()
         m_Mirrors[i].aspect        = 0.5f;
         m_Mirrors[i].tex_w         = 256;
         m_Mirrors[i].tex_h         = 512;
-        m_Mirrors[i].fbo           = 0;
-        m_Mirrors[i].color_tex     = 0;
-        m_Mirrors[i].depth_rb      = 0;
+        m_Mirrors[i].target        = gfx::RenderTargetHandle();
         m_Mirrors[i].valid            = false;
         m_Mirrors[i].has_content      = false;
         m_Mirrors[i].last_render_time = -1.0;
@@ -176,34 +175,23 @@ void RearViewMirrors::Init(const ObjModel& bus_model, const glm::vec3& body_min,
         m.tex_w  = 256;
         m.tex_h  = std::max(128, std::min(640, static_cast<int>(std::lround(256.0f / m.aspect))));
 
-        glGenTextures(1, &m.color_tex);
-        glBindTexture(GL_TEXTURE_2D, m.color_tex);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, m.tex_w, m.tex_h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glGenerateMipmap(GL_TEXTURE_2D);
+        // Cor RGBA8 trilinear com mipmaps (gerados a cada atualização) + profundidade de 24 bits
+        gfx::RenderTargetDesc desc;
+        desc.width  = m.tex_w;
+        desc.height = m.tex_h;
+        desc.color.format              = gfx::TextureFormat::RGBA8;
+        desc.color.mipmaps             = true;
+        desc.color.sampling.min_filter = gfx::Filter::LinearMipmapLinear;
+        desc.color.sampling.mag_filter = gfx::Filter::Linear;
+        desc.color.sampling.wrap_u     = gfx::Wrap::ClampToEdge;
+        desc.color.sampling.wrap_v     = gfx::Wrap::ClampToEdge;
+        desc.depth.format              = gfx::DepthFormat::Depth24;
+        m.target = gfx::CreateRenderTarget(desc);
 
-        glGenRenderbuffers(1, &m.depth_rb);
-        glBindRenderbuffer(GL_RENDERBUFFER, m.depth_rb);
-        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, m.tex_w, m.tex_h);
-
-        glGenFramebuffers(1, &m.fbo);
-        glBindFramebuffer(GL_FRAMEBUFFER, m.fbo);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m.color_tex, 0);
-        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, m.depth_rb);
-
-        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+        if (!m.target)
         {
             fprintf(stderr, "ERRO: FBO do retrovisor %d incompleto.\n", i);
-            glDeleteFramebuffers(1, &m.fbo);
-            glDeleteRenderbuffers(1, &m.depth_rb);
-            glDeleteTextures(1, &m.color_tex);
-            m.fbo       = 0;
-            m.depth_rb  = 0;
-            m.color_tex = 0;
-            m.valid     = false;
+            m.valid = false;
         }
         else
         {
@@ -212,9 +200,6 @@ void RearViewMirrors::Init(const ObjModel& bus_model, const glm::vec3& body_min,
         m.has_content = false;
     }
 
-    glBindRenderbuffer(GL_RENDERBUFFER, 0);
-    glBindTexture(GL_TEXTURE_2D, 0);
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
 void RearViewMirrors::Destroy()
@@ -222,21 +207,7 @@ void RearViewMirrors::Destroy()
     for (int i = 0; i < kMaxMirrors; ++i)
     {
         Mirror& m = m_Mirrors[i];
-        if (m.fbo != 0)
-        {
-            glDeleteFramebuffers(1, &m.fbo);
-            m.fbo = 0;
-        }
-        if (m.depth_rb != 0)
-        {
-            glDeleteRenderbuffers(1, &m.depth_rb);
-            m.depth_rb = 0;
-        }
-        if (m.color_tex != 0)
-        {
-            glDeleteTextures(1, &m.color_tex);
-            m.color_tex = 0;
-        }
+        gfx::DestroyRenderTarget(m.target);
         m.valid       = false;
         m.has_content = false;
     }
@@ -328,20 +299,16 @@ void RearViewMirrors::BeginPass(
     out_view       = Matrix_Camera_View(pos_w, dir_w, up_w);
     out_projection = Matrix_Perspective(m.fov_y, m.aspect, -0.05f, -400.0f);
 
-    glDisable(GL_MULTISAMPLE);
-    glBindFramebuffer(GL_FRAMEBUFFER, m.fbo);
-    glViewport(0, 0, m.tex_w, m.tex_h);
+    gfx::BindRenderTarget(m.target);
+    gfx::SetViewport(0, 0, m.tex_w, m.tex_h);
     m_InPass = true;
 }
 
 void RearViewMirrors::EndPass(int i)
 {
     Mirror& m = m_Mirrors[i];
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glActiveTexture(GL_TEXTURE0 + kMaterialTextureUnit);
-    glBindTexture(GL_TEXTURE_2D, m.color_tex);
-    glGenerateMipmap(GL_TEXTURE_2D);
-    glBindTexture(GL_TEXTURE_2D, 0);
+    gfx::BindRenderTarget(gfx::RenderTargetHandle());
+    gfx::GenerateMipmaps(gfx::GetColorTexture(m.target));
 
     m.has_content = true;
     m_InPass = false;
@@ -360,8 +327,7 @@ bool RearViewMirrors::BindForMaterial(const std::string& material_name) const
             continue;
         if (base == m.material_base)
         {
-            glActiveTexture(GL_TEXTURE0 + kMaterialTextureUnit);
-            glBindTexture(GL_TEXTURE_2D, m.color_tex);
+            gfx::BindTexture(kMaterialTextureUnit, gfx::GetColorTexture(m.target));
             gfx::SetMirrorUvBounds(m.bbox_min, m.bbox_max);
             return true;
         }

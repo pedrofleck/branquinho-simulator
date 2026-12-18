@@ -15,6 +15,8 @@
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 
+#include "gfx/render_target.h"
+
 struct ObjModel;
 
 class RearViewMirrors
@@ -72,9 +74,7 @@ private:
         float       aspect;
         int         tex_w;
         int         tex_h;
-        GLuint      fbo;
-        GLuint      color_tex;
-        GLuint      depth_rb;
+        gfx::RenderTargetHandle target; // Cor com mipmaps (amostrada pelo vidro) + profundidade
         bool        valid;
         bool        has_content;
         double      last_render_time;

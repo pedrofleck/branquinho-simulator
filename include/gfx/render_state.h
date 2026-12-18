@@ -52,6 +52,12 @@ void SetDepthCompare(CompareOp op);
 void SetCullMode(CullMode mode);
 void SetColorWrite(bool enabled);
 void SetLineWidth(float width); // Largura de linhas (Topology::Lines); 1.0 = padrão
+// Desloca a profundidade dos triângulos (evita z-fighting de superfícies coplanares).
+// factor multiplica a inclinação do triângulo; units, o menor passo de depth. Desliga com enabled = false.
+void SetDepthBias(bool enabled, float factor = 0.0f, float units = 0.0f);
+// Liga o recorte por gl_ClipDistance[0] (plano do CameraBlock) na passada de reflexo da água.
+// No Vulkan o recorte fica sempre ativo; com o plano zerado nada é descartado.
+void SetClipPlaneEnabled(bool enabled);
 
 // Consultas usadas para salvar/restaurar estado em overlays.
 bool IsDepthTestEnabled();

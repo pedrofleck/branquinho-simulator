@@ -59,6 +59,8 @@ enum class TextureFormat
     SRGB8,         // Cor (converte sRGB -> linear na leitura)
     SRGB8_Alpha8,
     RGB16F,        // HDR (céu)
+    Depth24,       // Profundidade (render targets)
+    Depth24Stencil8,
 };
 
 // Formato dos dados enviados pela CPU.
@@ -68,6 +70,7 @@ enum class PixelData
     RGB_U8,
     RGBA_U8,
     RGB_F32,
+    None,     // Sem dados iniciais (só reserva; obrigatório para formatos de profundidade)
 };
 
 enum class Filter
@@ -126,8 +129,7 @@ void          BindTexture(std::uint32_t unit, TextureHandle tex, SamplerHandle s
 float         GetMaxAnisotropy();
 int           GetMaxTextureSize();
 
-// Identificador nativo (GLuint) — só para anexar a framebuffers enquanto os
-// render targets ainda não passam pela camada gfx.
+// Identificador nativo (GLuint), usado internamente por gfx/render_target.cpp.
 std::uint32_t GetNativeTexture(TextureHandle tex);
 
 } // namespace gfx

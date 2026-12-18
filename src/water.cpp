@@ -31,6 +31,7 @@
 #include "scene.h"
 #include "gfx/render_state.h"
 #include "gfx/texture.h"
+#include "gfx/render_target.h"
 
 Water g_Water;
 
@@ -274,12 +275,6 @@ Water::Water()
     , m_RefractionColorUniform(-1)
     , m_RefractionDepthUniform(-1)
     , m_IndexCount(0)
-    , m_ReflectionFbo(0)
-    , m_ReflectionColorTex(0)
-    , m_ReflectionDepthRbo(0)
-    , m_RefractionFbo(0)
-    , m_RefractionColorTex(0)
-    , m_RefractionDepthTex(0)
     , m_LastReflRenderTime(-1.0)
     , m_HasValidReflection(false)
 {
@@ -548,7 +543,7 @@ void Water::SetQuality(int quality)
 
 bool Water::ShouldRenderPlanarReflection(const glm::vec3& cam_pos, double cur_time) const
 {
-    if (!IsReady() || !config.enable_planar_reflection || m_ReflectionFbo == 0)
+    if (!IsReady() || !config.enable_planar_reflection || !m_ReflectionTarget)
         return false;
 
     // Só evita a passada extra quando a câmera está muito distante do lago (> 850m além da borda)
@@ -581,50 +576,45 @@ glm::mat4 Water::ComputeReflectionViewMatrix(const Camera& camera, const Bus& bu
 
 void Water::BeginReflectionPass(double cur_time) const
 {
-    if (m_ReflectionFbo == 0)
+    if (!m_ReflectionTarget)
         return;
 
     if (cur_time >= 0.0)
         m_LastReflRenderTime = cur_time;
     m_HasValidReflection = true;
 
-    glDisable(GL_MULTISAMPLE);
-    glBindFramebuffer(GL_FRAMEBUFFER, m_ReflectionFbo);
-    glViewport(0, 0, m_ReflWidth, m_ReflHeight);
+    gfx::BindRenderTarget(m_ReflectionTarget);
+    gfx::SetViewport(0, 0, m_ReflWidth, m_ReflHeight);
 }
 
 void Water::EndReflectionPass() const
 {
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    gfx::BindRenderTarget(gfx::RenderTargetHandle());
 }
 
-void Water::CaptureSceneRefraction(GLuint src_fbo, int fb_width, int fb_height) const
+void Water::CaptureSceneRefraction(gfx::RenderTargetHandle src, int fb_width, int fb_height) const
 {
-    if (m_RefractionFbo == 0 || fb_width <= 0 || fb_height <= 0)
+    if (!m_RefractionTarget || fb_width <= 0 || fb_height <= 0)
         return;
 
     const int copy_w = std::min(fb_width, m_Width);
     const int copy_h = std::min(fb_height, m_Height);
 
-    // Se a fonte for o framebuffer padrão (AA = OFF), inicializa depth = 1.0 como fallback defensivo
-    if (src_fbo == 0)
+    const gfx::RenderTargetHandle prev = gfx::GetBoundRenderTarget();
+
+    // Se a fonte for a janela (AA = OFF), inicializa depth = 1.0 como fallback defensivo
+    if (!src)
     {
-        glBindFramebuffer(GL_FRAMEBUFFER, m_RefractionFbo);
-        glClearDepth(1.0);
-        glClear(GL_DEPTH_BUFFER_BIT);
+        gfx::BindRenderTarget(m_RefractionTarget);
+        gfx::Clear(false, true, glm::vec4(0.0f), 1.0f);
     }
 
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, src_fbo);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_RefractionFbo);
+    // Cor e profundidade da cena opaca (resolvendo o MSAA, se houver); BlitDepth descarta o erro
+    // de formato incompatível quando a origem é a janela
+    gfx::BlitColor(src, m_RefractionTarget, copy_w, copy_h, copy_w, copy_h, gfx::BlitFilter::Nearest);
+    gfx::BlitDepth(src, m_RefractionTarget, copy_w, copy_h);
 
-    glBlitFramebuffer(0, 0, copy_w, copy_h, 0, 0, copy_w, copy_h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-    glBlitFramebuffer(0, 0, copy_w, copy_h, 0, 0, copy_w, copy_h, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
-
-    // Drena erro eventual caso o framebuffer padrão (AA=OFF) tenha formato de depth incompatível
-    while (glGetError() != GL_NO_ERROR) {}
-
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    gfx::BindRenderTarget(prev);
 }
 
 void Water::Draw(
@@ -657,8 +647,11 @@ void Water::Draw(
     wb.u_WaterPlaneY         = m_WaterPlaneY;
     wb.u_NearPlane           = std::fabs(near_plane);
     wb.u_FarPlane            = std::fabs(far_plane);
-    wb.u_HasPlanarReflection = (config.enable_planar_reflection && m_HasValidReflection && m_ReflectionColorTex != 0) ? 1 : 0;
-    wb.u_HasRefraction       = (config.enable_refraction && m_RefractionColorTex != 0 && m_RefractionDepthTex != 0) ? 1 : 0;
+    const gfx::TextureHandle refl_color  = gfx::GetColorTexture(m_ReflectionTarget);
+    const gfx::TextureHandle refr_color  = gfx::GetColorTexture(m_RefractionTarget);
+    const gfx::TextureHandle refr_depth  = gfx::GetDepthTexture(m_RefractionTarget);
+    wb.u_HasPlanarReflection = (config.enable_planar_reflection && m_HasValidReflection && refl_color) ? 1 : 0;
+    wb.u_HasRefraction       = (config.enable_refraction && refr_color && refr_depth) ? 1 : 0;
     wb.u_IsPerspective       = is_perspective ? 1 : 0;
 
     wb.u_ShallowColor        = config.shallow_color;
@@ -711,29 +704,22 @@ void Water::Draw(
     gfx::BindTexture(kUnitDetailMap, m_DetailMapTex);
     glUniform1i(m_DetailMapUniform, static_cast<GLint>(kUnitDetailMap));
 
-    glActiveTexture(GL_TEXTURE0 + kUnitReflectionTex);
-    glBindSampler(kUnitReflectionTex, 0);
-    glBindTexture(GL_TEXTURE_2D, m_ReflectionColorTex);
+    gfx::BindTexture(kUnitReflectionTex, refl_color);
     glUniform1i(m_ReflectionTexUniform, static_cast<GLint>(kUnitReflectionTex));
 
-    glActiveTexture(GL_TEXTURE0 + kUnitRefractColor);
-    glBindSampler(kUnitRefractColor, 0);
-    glBindTexture(GL_TEXTURE_2D, m_RefractionColorTex);
+    gfx::BindTexture(kUnitRefractColor, refr_color);
     glUniform1i(m_RefractionColorUniform, static_cast<GLint>(kUnitRefractColor));
 
-    glActiveTexture(GL_TEXTURE0 + kUnitRefractDepth);
-    glBindSampler(kUnitRefractDepth, 0);
-    glBindTexture(GL_TEXTURE_2D, m_RefractionDepthTex);
+    gfx::BindTexture(kUnitRefractDepth, refr_depth);
     glUniform1i(m_RefractionDepthUniform, static_cast<GLint>(kUnitRefractDepth));
 
     gfx::SetBlendMode(gfx::BlendMode::Alpha);
     gfx::SetDepthWrite(false);
-    glEnable(GL_POLYGON_OFFSET_FILL);
-    glPolygonOffset(-2.0f, -4.0f);
+    gfx::SetDepthBias(true, -2.0f, -4.0f);
 
     gfx::DrawIndexed(m_Mesh, static_cast<std::uint32_t>(m_IndexCount));
 
-    glDisable(GL_POLYGON_OFFSET_FILL);
+    gfx::SetDepthBias(false);
     gfx::SetDepthWrite(true);
     gfx::SetBlendMode(gfx::BlendMode::Opaque);
     glUseProgram(0);
@@ -1053,13 +1039,8 @@ bool Water::BuildWaterMesh(const char* splat1_filename)
 
 void Water::DestroyFramebuffers()
 {
-    if (m_ReflectionDepthRbo) { glDeleteRenderbuffers(1, &m_ReflectionDepthRbo); m_ReflectionDepthRbo = 0; }
-    if (m_ReflectionColorTex) { glDeleteTextures(1, &m_ReflectionColorTex);      m_ReflectionColorTex = 0; }
-    if (m_ReflectionFbo)      { glDeleteFramebuffers(1, &m_ReflectionFbo);        m_ReflectionFbo      = 0; }
-
-    if (m_RefractionDepthTex) { glDeleteTextures(1, &m_RefractionDepthTex);       m_RefractionDepthTex = 0; }
-    if (m_RefractionColorTex) { glDeleteTextures(1, &m_RefractionColorTex);       m_RefractionColorTex = 0; }
-    if (m_RefractionFbo)      { glDeleteFramebuffers(1, &m_RefractionFbo);        m_RefractionFbo      = 0; }
+    gfx::DestroyRenderTarget(m_ReflectionTarget);
+    gfx::DestroyRenderTarget(m_RefractionTarget);
 }
 
 void Water::RebuildFramebuffers()
@@ -1075,69 +1056,35 @@ void Water::RebuildFramebuffers()
     m_ReflWidth  = std::max(1, static_cast<int>(static_cast<float>(m_Width)  * rscale));
     m_ReflHeight = std::max(1, static_cast<int>(static_cast<float>(m_Height) * rscale));
 
-    // 1. FBO de Reflexo Planar (50% res)
-    glGenFramebuffers(1, &m_ReflectionFbo);
-    glBindFramebuffer(GL_FRAMEBUFFER, m_ReflectionFbo);
+    // Cor RGBA8 bilinear presa nas bordas (amostrada pelo shader da água)
+    gfx::SamplingDesc linear_clamp;
+    linear_clamp.min_filter = gfx::Filter::Linear;
+    linear_clamp.mag_filter = gfx::Filter::Linear;
+    linear_clamp.wrap_u     = gfx::Wrap::ClampToEdge;
+    linear_clamp.wrap_v     = gfx::Wrap::ClampToEdge;
 
-    glGenTextures(1, &m_ReflectionColorTex);
-    glActiveTexture(GL_TEXTURE0 + kUnitReflectionTex);
-    glBindSampler(kUnitReflectionTex, 0);
-    glBindTexture(GL_TEXTURE_2D, m_ReflectionColorTex);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, m_ReflWidth, m_ReflHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_ReflectionColorTex, 0);
-
-    glGenRenderbuffers(1, &m_ReflectionDepthRbo);
-    glBindRenderbuffer(GL_RENDERBUFFER, m_ReflectionDepthRbo);
-    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, m_ReflWidth, m_ReflHeight);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, m_ReflectionDepthRbo);
-
-    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
-    {
+    // 1. Reflexo planar (resolução reduzida): cor + profundidade só para o teste de depth
+    gfx::RenderTargetDesc refl;
+    refl.width          = m_ReflWidth;
+    refl.height         = m_ReflHeight;
+    refl.color.format   = gfx::TextureFormat::RGBA8;
+    refl.color.sampling = linear_clamp;
+    refl.depth.format   = gfx::DepthFormat::Depth24Stencil8;
+    m_ReflectionTarget = gfx::CreateRenderTarget(refl);
+    if (!m_ReflectionTarget)
         fprintf(stderr, "ERROR: Water reflection framebuffer incomplete.\n");
-        glDeleteRenderbuffers(1, &m_ReflectionDepthRbo); m_ReflectionDepthRbo = 0;
-        glDeleteTextures(1, &m_ReflectionColorTex);      m_ReflectionColorTex = 0;
-        glDeleteFramebuffers(1, &m_ReflectionFbo);        m_ReflectionFbo      = 0;
-    }
 
-    // 2. FBO de Refração (100% res, Cor + Profundidade amostravel)
-    glGenFramebuffers(1, &m_RefractionFbo);
-    glBindFramebuffer(GL_FRAMEBUFFER, m_RefractionFbo);
-
-    glGenTextures(1, &m_RefractionColorTex);
-    glActiveTexture(GL_TEXTURE0 + kUnitRefractColor);
-    glBindSampler(kUnitRefractColor, 0);
-    glBindTexture(GL_TEXTURE_2D, m_RefractionColorTex);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, m_Width, m_Height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_RefractionColorTex, 0);
-
-    glGenTextures(1, &m_RefractionDepthTex);
-    glActiveTexture(GL_TEXTURE0 + kUnitRefractDepth);
-    glBindSampler(kUnitRefractDepth, 0);
-    glBindTexture(GL_TEXTURE_2D, m_RefractionDepthTex);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8, m_Width, m_Height, 0, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8, nullptr);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, m_RefractionDepthTex, 0);
-
-    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
-    {
+    // 2. Refração (100% res): cor + profundidade amostráveis, preenchidas por cópia da cena opaca
+    gfx::RenderTargetDesc refr;
+    refr.width          = m_Width;
+    refr.height         = m_Height;
+    refr.color.format   = gfx::TextureFormat::RGBA8;
+    refr.color.sampling = linear_clamp;
+    refr.depth.format   = gfx::DepthFormat::Depth24Stencil8;
+    refr.depth.sampled  = true;
+    m_RefractionTarget = gfx::CreateRenderTarget(refr);
+    if (!m_RefractionTarget)
         fprintf(stderr, "ERROR: Water refraction framebuffer incomplete.\n");
-        glDeleteTextures(1, &m_RefractionDepthTex); m_RefractionDepthTex = 0;
-        glDeleteTextures(1, &m_RefractionColorTex); m_RefractionColorTex = 0;
-        glDeleteFramebuffers(1, &m_RefractionFbo);  m_RefractionFbo      = 0;
-    }
-
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
 void Water::Destroy()

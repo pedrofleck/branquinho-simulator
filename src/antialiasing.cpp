@@ -10,6 +10,8 @@
 #include "scene.h"
 #include "gfx/render_state.h"
 #include "gfx/mesh.h"
+#include "gfx/render_target.h"
+#include "gfx/texture.h"
 
 AntiAliasing g_AntiAliasing;
 
@@ -28,12 +30,6 @@ AntiAliasing::AntiAliasing()
     , m_FxaaProgram(0)
     , m_SceneTexUniform(-1)
     , m_InvResUniform(-1)
-    , m_FxaaFbo(0)
-    , m_FxaaColorTex(0)
-    , m_FxaaDepthRbo(0)
-    , m_MsaaFbo(0)
-    , m_MsaaColorRbo(0)
-    , m_MsaaDepthRbo(0)
 {
 }
 
@@ -42,9 +38,7 @@ void AntiAliasing::Init(int width, int height)
     m_Width  = std::max(1, width);
     m_Height = std::max(1, height);
 
-    GLint max_s = 1;
-    glGetIntegerv(GL_MAX_SAMPLES, &max_s);
-    m_MaxSamples = std::max(1, static_cast<int>(max_s));
+    m_MaxSamples = gfx::GetMaxSamples();
 
     // Triângulo de tela cheia gerado no vertex shader a partir de gl_VertexID: malha sem atributos
     if (!m_FullscreenTriangle)
@@ -138,13 +132,8 @@ const char* AntiAliasing::GetModeLabel() const
 
 void AntiAliasing::DestroyFramebuffers()
 {
-    if (m_FxaaDepthRbo) { glDeleteRenderbuffers(1, &m_FxaaDepthRbo); m_FxaaDepthRbo = 0; }
-    if (m_FxaaColorTex) { glDeleteTextures(1, &m_FxaaColorTex);      m_FxaaColorTex = 0; }
-    if (m_FxaaFbo)      { glDeleteFramebuffers(1, &m_FxaaFbo);        m_FxaaFbo      = 0; }
-
-    if (m_MsaaDepthRbo) { glDeleteRenderbuffers(1, &m_MsaaDepthRbo); m_MsaaDepthRbo = 0; }
-    if (m_MsaaColorRbo) { glDeleteRenderbuffers(1, &m_MsaaColorRbo); m_MsaaColorRbo = 0; }
-    if (m_MsaaFbo)      { glDeleteFramebuffers(1, &m_MsaaFbo);        m_MsaaFbo      = 0; }
+    gfx::DestroyRenderTarget(m_FxaaTarget);
+    gfx::DestroyRenderTarget(m_MsaaTarget);
 
     m_EffectiveSamples = 0;
 }
@@ -158,31 +147,18 @@ void AntiAliasing::RebuildFramebuffers()
 
     if (m_Mode == AAMode::FXAA)
     {
-        glGenFramebuffers(1, &m_FxaaFbo);
-        glBindFramebuffer(GL_FRAMEBUFFER, m_FxaaFbo);
-
-        glGenTextures(1, &m_FxaaColorTex);
-        glActiveTexture(GL_TEXTURE0 + kFxaaTextureUnit);
-        glBindSampler(kFxaaTextureUnit, 0);
-        glBindTexture(GL_TEXTURE_2D, m_FxaaColorTex);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, m_Width, m_Height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_FxaaColorTex, 0);
-
-        glGenRenderbuffers(1, &m_FxaaDepthRbo);
-        glBindRenderbuffer(GL_RENDERBUFFER, m_FxaaDepthRbo);
-        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, m_Width, m_Height);
-        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, m_FxaaDepthRbo);
-
-        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
-        {
+        gfx::RenderTargetDesc desc;
+        desc.width  = m_Width;
+        desc.height = m_Height;
+        desc.color.format              = gfx::TextureFormat::RGBA8;
+        desc.color.sampling.min_filter = gfx::Filter::Linear;
+        desc.color.sampling.mag_filter = gfx::Filter::Linear;
+        desc.color.sampling.wrap_u     = gfx::Wrap::ClampToEdge;
+        desc.color.sampling.wrap_v     = gfx::Wrap::ClampToEdge;
+        desc.depth.format              = gfx::DepthFormat::Depth24Stencil8;
+        m_FxaaTarget = gfx::CreateRenderTarget(desc);
+        if (!m_FxaaTarget)
             fprintf(stderr, "ERROR: FXAA framebuffer incomplete.\n");
-            DestroyFramebuffers();
-        }
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
     }
     else if (m_Mode == AAMode::MSAA2x || m_Mode == AAMode::MSAA4x || m_Mode == AAMode::MSAA8x)
     {
@@ -195,39 +171,32 @@ void AntiAliasing::RebuildFramebuffers()
         }
         m_EffectiveSamples = samples;
 
-        glGenFramebuffers(1, &m_MsaaFbo);
-        glBindFramebuffer(GL_FRAMEBUFFER, m_MsaaFbo);
-
-        glGenRenderbuffers(1, &m_MsaaColorRbo);
-        glBindRenderbuffer(GL_RENDERBUFFER, m_MsaaColorRbo);
-        glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_RGBA8, m_Width, m_Height);
-        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, m_MsaaColorRbo);
-
-        glGenRenderbuffers(1, &m_MsaaDepthRbo);
-        glBindRenderbuffer(GL_RENDERBUFFER, m_MsaaDepthRbo);
-        glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_DEPTH24_STENCIL8, m_Width, m_Height);
-        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, m_MsaaDepthRbo);
-
-        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+        gfx::RenderTargetDesc desc;
+        desc.width        = m_Width;
+        desc.height       = m_Height;
+        desc.samples      = samples;
+        desc.color.format = gfx::TextureFormat::RGBA8;
+        desc.depth.format = gfx::DepthFormat::Depth24Stencil8;
+        m_MsaaTarget = gfx::CreateRenderTarget(desc);
+        if (!m_MsaaTarget)
         {
             fprintf(stderr, "ERROR: MSAA %dx framebuffer incomplete.\n", samples);
             DestroyFramebuffers();
         }
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
     }
 }
 
-GLuint AntiAliasing::GetActiveSceneFbo() const
+gfx::RenderTargetHandle AntiAliasing::GetActiveSceneTarget() const
 {
     if (!m_Initialized)
-        return 0;
+        return gfx::RenderTargetHandle();
 
-    if (m_Mode == AAMode::FXAA && m_FxaaFbo != 0)
-        return m_FxaaFbo;
-    if ((m_Mode == AAMode::MSAA2x || m_Mode == AAMode::MSAA4x || m_Mode == AAMode::MSAA8x) && m_MsaaFbo != 0)
-        return m_MsaaFbo;
+    if (m_Mode == AAMode::FXAA && m_FxaaTarget)
+        return m_FxaaTarget;
+    if ((m_Mode == AAMode::MSAA2x || m_Mode == AAMode::MSAA4x || m_Mode == AAMode::MSAA8x) && m_MsaaTarget)
+        return m_MsaaTarget;
 
-    return 0;
+    return gfx::RenderTargetHandle();
 }
 
 void AntiAliasing::RebindSceneFbo() const
@@ -235,23 +204,8 @@ void AntiAliasing::RebindSceneFbo() const
     if (!m_Initialized)
         return;
 
-    if (m_Mode == AAMode::FXAA && m_FxaaFbo != 0)
-    {
-        glDisable(GL_MULTISAMPLE);
-        glBindFramebuffer(GL_FRAMEBUFFER, m_FxaaFbo);
-    }
-    else if ((m_Mode == AAMode::MSAA2x || m_Mode == AAMode::MSAA4x || m_Mode == AAMode::MSAA8x) && m_MsaaFbo != 0)
-    {
-        glEnable(GL_MULTISAMPLE);
-        glBindFramebuffer(GL_FRAMEBUFFER, m_MsaaFbo);
-    }
-    else
-    {
-        glDisable(GL_MULTISAMPLE);
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    }
-
-    glViewport(0, 0, m_Width, m_Height);
+    gfx::BindRenderTarget(GetActiveSceneTarget());
+    gfx::SetViewport(0, 0, m_Width, m_Height);
 }
 
 void AntiAliasing::BeginScenePass() const
@@ -264,19 +218,17 @@ void AntiAliasing::EndScenePass() const
     if (!m_Initialized)
         return;
 
-    if (m_Mode == AAMode::FXAA && m_FxaaFbo != 0 && m_FxaaProgram != 0)
+    if (m_Mode == AAMode::FXAA && m_FxaaTarget && m_FxaaProgram != 0)
     {
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        glViewport(0, 0, m_Width, m_Height);
+        gfx::BindRenderTarget(gfx::RenderTargetHandle());
+        gfx::SetViewport(0, 0, m_Width, m_Height);
 
         gfx::SetDepthTest(false);
         gfx::SetCullMode(gfx::CullMode::None);
         gfx::SetBlendMode(gfx::BlendMode::Opaque);
 
         glUseProgram(m_FxaaProgram);
-        glActiveTexture(GL_TEXTURE0 + kFxaaTextureUnit);
-        glBindSampler(kFxaaTextureUnit, 0);
-        glBindTexture(GL_TEXTURE_2D, m_FxaaColorTex);
+        gfx::BindTexture(kFxaaTextureUnit, gfx::GetColorTexture(m_FxaaTarget));
         glUniform1i(m_SceneTexUniform, static_cast<GLint>(kFxaaTextureUnit));
         glUniform2f(m_InvResUniform, 1.0f / static_cast<float>(m_Width), 1.0f / static_cast<float>(m_Height));
 
@@ -286,12 +238,11 @@ void AntiAliasing::EndScenePass() const
         gfx::SetDepthTest(true);
         gfx::SetCullMode(gfx::CullMode::Back);
     }
-    else if ((m_Mode == AAMode::MSAA2x || m_Mode == AAMode::MSAA4x || m_Mode == AAMode::MSAA8x) && m_MsaaFbo != 0)
+    else if ((m_Mode == AAMode::MSAA2x || m_Mode == AAMode::MSAA4x || m_Mode == AAMode::MSAA8x) && m_MsaaTarget)
     {
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, m_MsaaFbo);
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
-        glBlitFramebuffer(0, 0, m_Width, m_Height, 0, 0, m_Width, m_Height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        // Resolve as amostras direto na janela
+        gfx::BlitColor(m_MsaaTarget, gfx::RenderTargetHandle(), m_Width, m_Height, m_Width, m_Height, gfx::BlitFilter::Nearest);
+        gfx::BindRenderTarget(gfx::RenderTargetHandle());
     }
 }
 

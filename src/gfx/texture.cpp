@@ -54,6 +54,8 @@ GLenum ToGlInternalFormat(TextureFormat f)
         case TextureFormat::SRGB8:        return GL_SRGB8;
         case TextureFormat::SRGB8_Alpha8: return GL_SRGB8_ALPHA8;
         case TextureFormat::RGB16F:       return GL_RGB16F;
+        case TextureFormat::Depth24:         return GL_DEPTH_COMPONENT24;
+        case TextureFormat::Depth24Stencil8: return GL_DEPTH24_STENCIL8;
     }
     return GL_RGBA8;
 }
@@ -66,6 +68,7 @@ void ToGlPixelData(PixelData d, GLenum& format, GLenum& type)
         case PixelData::RGB_U8:  format = GL_RGB;  type = GL_UNSIGNED_BYTE; return;
         case PixelData::RGBA_U8: format = GL_RGBA; type = GL_UNSIGNED_BYTE; return;
         case PixelData::RGB_F32: format = GL_RGB;  type = GL_FLOAT;         return;
+        case PixelData::None:    format = GL_RGBA; type = GL_UNSIGNED_BYTE; return;
     }
     format = GL_RGBA;
     type   = GL_UNSIGNED_BYTE;
@@ -127,6 +130,18 @@ TextureHandle CreateTexture(const TextureDesc& desc, PixelData data_format, cons
 
     GLenum format = GL_RGBA, type = GL_UNSIGNED_BYTE;
     ToGlPixelData(data_format, format, type);
+    if (desc.format == TextureFormat::Depth24)
+    {
+        format = GL_DEPTH_COMPONENT;
+        type   = GL_UNSIGNED_INT;
+    }
+    else if (desc.format == TextureFormat::Depth24Stencil8)
+    {
+        format = GL_DEPTH_STENCIL;
+        type   = GL_UNSIGNED_INT_24_8;
+    }
+    if (data_format == PixelData::None)
+        data = nullptr;
     const GLint internal = static_cast<GLint>(ToGlInternalFormat(desc.format));
     if (rec.target == GL_TEXTURE_2D_ARRAY)
         glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, internal, desc.width, desc.height, desc.layers, 0, format, type, data);

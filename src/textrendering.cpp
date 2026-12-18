@@ -26,6 +26,7 @@
 #include "gfx/render_state.h"
 #include "gfx/mesh.h"
 #include "gfx/texture.h"
+#include "gfx/render_target.h"
 
 GLuint CreateGpuProgram(GLuint vertex_shader_id, GLuint fragment_shader_id); // Função definida em main.cpp
 
@@ -221,7 +222,6 @@ static void DrawGlyphQuad(float x0, float y0, float x1, float y1, float s0, floa
 
     gfx::SetBlendMode(gfx::BlendMode::Alpha);
 
-    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
     gfx::SetDepthCompare(gfx::CompareOp::Always);
     static_assert(sizeof(data) == 24 * sizeof(float), "quad de texto deve ter 6 vértices (x, y, s, t)");
     gfx::UpdateDynamicQuad(textQuad, &data[0].x);
@@ -449,7 +449,6 @@ void TextRendering_DrawCircleIndicator(
 
     gfx::SetCullMode(gfx::CullMode::None);
     gfx::SetBlendMode(gfx::BlendMode::Alpha);
-    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
     gfx::SetDepthCompare(gfx::CompareOp::Always);
     gfx::SetDepthWrite(false);
 
@@ -506,7 +505,6 @@ void TextRendering_DrawPassengerBadge(
 
     gfx::SetCullMode(gfx::CullMode::None);
     gfx::SetBlendMode(gfx::BlendMode::Alpha);
-    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
     gfx::SetDepthCompare(gfx::CompareOp::Always);
     gfx::SetDepthWrite(false);
 

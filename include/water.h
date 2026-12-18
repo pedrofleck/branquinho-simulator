@@ -23,6 +23,7 @@
 #include "gfx/mesh.h"
 #include "gfx/uniform_buffer.h"
 #include "gfx/texture.h"
+#include "gfx/render_target.h"
 
 class Camera;
 class Bus;
@@ -127,7 +128,7 @@ public:
 
     void BeginReflectionPass(double cur_time = -1.0) const;
     void EndReflectionPass() const;
-    void CaptureSceneRefraction(GLuint src_fbo, int fb_width, int fb_height) const;
+    void CaptureSceneRefraction(gfx::RenderTargetHandle src, int fb_width, int fb_height) const;
 
     void Draw(
         const glm::mat4& view,
@@ -199,14 +200,10 @@ private:
     gfx::TextureHandle m_DetailMapTex;
 
     // FBO de reflexo planar (50% res)
-    GLuint m_ReflectionFbo;
-    GLuint m_ReflectionColorTex;
-    GLuint m_ReflectionDepthRbo;
+    gfx::RenderTargetHandle m_ReflectionTarget; // Reflexo planar: cor amostrável + profundidade
 
     // FBO de refração (100% res: cor + depth)
-    GLuint m_RefractionFbo;
-    GLuint m_RefractionColorTex;
-    GLuint m_RefractionDepthTex;
+    gfx::RenderTargetHandle m_RefractionTarget; // Cópia da cena opaca: cor e profundidade amostráveis
 };
 
 extern Water g_Water;

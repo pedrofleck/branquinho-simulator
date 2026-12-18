@@ -18,6 +18,7 @@
 #include "gfx/render_state.h"
 #include "gfx/mesh.h"
 #include "gfx/texture.h"
+#include "gfx/render_target.h"
 
 namespace
 {
@@ -263,9 +264,8 @@ void SplashScreen::Render(GLFWwindow* window, float alpha)
     if (fbW <= 0 || fbH <= 0)
         return;
 
-    glViewport(0, 0, fbW, fbH);
-    glClearColor(1.0f, 1.0f, 1.0f, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
+    gfx::SetViewport(0, 0, fbW, fbH);
+    gfx::Clear(true, false, glm::vec4(1.0f, 1.0f, 1.0f, 1.0f));
 
     if (!m_Initialized)
         return;
@@ -274,7 +274,6 @@ void SplashScreen::Render(GLFWwindow* window, float alpha)
 
     gfx::SetDepthTest(false);
     gfx::SetCullMode(gfx::CullMode::None);
-    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
     gfx::SetBlendMode(gfx::BlendMode::Premultiplied);
 
     glUseProgram(m_Program);
@@ -334,9 +333,8 @@ void SplashScreen::RenderLoading(GLFWwindow* window, float progress, float alpha
     if (fbW <= 0 || fbH <= 0)
         return;
 
-    glViewport(0, 0, fbW, fbH);
-    glClearColor(0.059f, 0.090f, 0.165f, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
+    gfx::SetViewport(0, 0, fbW, fbH);
+    gfx::Clear(true, false, glm::vec4(0.059f, 0.090f, 0.165f, 1.0f));
 
     if (!m_Initialized)
         return;
@@ -346,7 +344,6 @@ void SplashScreen::RenderLoading(GLFWwindow* window, float progress, float alpha
 
     gfx::SetDepthTest(false);
     gfx::SetCullMode(gfx::CullMode::None);
-    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
     gfx::SetBlendMode(gfx::BlendMode::Premultiplied);
 
     glUseProgram(m_Program);

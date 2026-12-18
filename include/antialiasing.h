@@ -11,6 +11,7 @@
 #include <glad/glad.h>
 
 #include "gfx/mesh.h"
+#include "gfx/render_target.h"
 
 enum class AAMode
 {
@@ -37,7 +38,8 @@ public:
     void EndScenePass() const;
     void Destroy();
 
-    GLuint      GetActiveSceneFbo() const;
+    // Alvo da passada principal (nulo = janela, com AA desligado)
+    gfx::RenderTargetHandle GetActiveSceneTarget() const;
     int         GetWidth() const  { return m_Width; }
     int         GetHeight() const { return m_Height; }
     AAMode      GetMode() const { return m_Mode; }
@@ -59,13 +61,8 @@ private:
     GLint  m_InvResUniform;
     gfx::MeshHandle m_FullscreenTriangle;
 
-    GLuint m_FxaaFbo;
-    GLuint m_FxaaColorTex;
-    GLuint m_FxaaDepthRbo;
-
-    GLuint m_MsaaFbo;
-    GLuint m_MsaaColorRbo;
-    GLuint m_MsaaDepthRbo;
+    gfx::RenderTargetHandle m_FxaaTarget; // Cor amostrável + profundidade (pós-processada pelo FXAA)
+    gfx::RenderTargetHandle m_MsaaTarget; // Cor + profundidade multisample (resolvida por blit)
 };
 
 extern AntiAliasing g_AntiAliasing;
