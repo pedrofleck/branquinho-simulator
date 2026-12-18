@@ -19,6 +19,8 @@
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <set>
 #include <string>
 #include <utility>
@@ -544,6 +546,32 @@ bool Check(VkResult result, const char* what)
     return false;
 }
 
+bool ReadCacheFile(const std::string& name, std::vector<std::uint8_t>& out)
+{
+    std::ifstream file("shader_cache/" + name, std::ios::binary);
+    if (!file)
+        return false;
+    out.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    return !out.empty();
+}
+
+void WriteCacheFile(const std::string& name, const std::vector<std::uint8_t>& data)
+{
+    std::error_code ec;
+    std::filesystem::create_directories("shader_cache", ec);
+    const std::string path = "shader_cache/" + name;
+    const std::string temp = path + ".tmp";
+    {
+        std::ofstream file(temp, std::ios::binary | std::ios::trunc);
+        if (!file)
+            return;
+        file.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+        if (!file)
+            return;
+    }
+    std::filesystem::rename(temp, path, ec); // Troca atômica: um cache truncado nunca é lido
+}
+
 void WarnOnce(const std::string& message)
 {
     if (s.warnings.insert(message).second)
@@ -859,7 +887,22 @@ bool InitializeDevice(GLFWwindow* window)
     if (!vk::Check(vmaCreateAllocator(&allocator_info, &s.ctx.allocator), "vmaCreateAllocator"))
         return false;
 
-    // 7. Swapchain e quadros em voo
+    // 7. Cache de pipelines do driver (dados incompatíveis são ignorados pelo próprio driver)
+    {
+        std::vector<std::uint8_t> data;
+        vk::ReadCacheFile("pipelines.bin", data);
+        VkPipelineCacheCreateInfo cache_info{ VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO };
+        cache_info.initialDataSize = data.size();
+        cache_info.pInitialData    = data.empty() ? nullptr : data.data();
+        if (vkCreatePipelineCache(s.ctx.device, &cache_info, nullptr, &s.ctx.pipeline_cache) != VK_SUCCESS)
+        {
+            cache_info.initialDataSize = 0;
+            cache_info.pInitialData    = nullptr;
+            vkCreatePipelineCache(s.ctx.device, &cache_info, nullptr, &s.ctx.pipeline_cache);
+        }
+    }
+
+    // 8. Swapchain e quadros em voo
     int width = 0, height = 0;
     glfwGetFramebufferSize(window, &width, &height);
     if (!CreateSwapchain(width > 0 ? width : 1, height > 0 ? height : 1) || !CreateFrames())
@@ -905,6 +948,20 @@ void ShutdownDevice()
         vkDeviceWaitIdle(s.ctx.device);
 
         vk::ShutdownPipelines();
+        if (s.ctx.pipeline_cache)
+        {
+            std::size_t size = 0;
+            if (vkGetPipelineCacheData(s.ctx.device, s.ctx.pipeline_cache, &size, nullptr) == VK_SUCCESS && size > 0)
+            {
+                std::vector<std::uint8_t> data(size);
+                if (vkGetPipelineCacheData(s.ctx.device, s.ctx.pipeline_cache, &size, data.data()) == VK_SUCCESS)
+                {
+                    data.resize(size);
+                    vk::WriteCacheFile("pipelines.bin", data);
+                }
+            }
+            vkDestroyPipelineCache(s.ctx.device, s.ctx.pipeline_cache, nullptr);
+        }
         vk::ShutdownPrograms();
         vk::ShutdownRenderTargets();
         vk::ShutdownTextures();

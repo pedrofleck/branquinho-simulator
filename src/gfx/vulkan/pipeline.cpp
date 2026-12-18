@@ -17,6 +17,7 @@
 // ============================================================================
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <unordered_map>
@@ -257,7 +258,7 @@ VkPipeline CreatePipeline(const vk::ProgramInfo& program, const VertexLayout& la
     info.layout              = program.pipeline_layout;
 
     VkPipeline pipeline = VK_NULL_HANDLE;
-    vk::Check(vkCreateGraphicsPipelines(vk::Ctx().device, VK_NULL_HANDLE, 1, &info, nullptr, &pipeline),
+    vk::Check(vkCreateGraphicsPipelines(vk::Ctx().device, vk::Ctx().pipeline_cache, 1, &info, nullptr, &pipeline),
               "vkCreateGraphicsPipelines");
     return pipeline;
 }
@@ -315,6 +316,7 @@ void DestroyPipelinesOfProgram(std::uint32_t program_id)
 
 void ShutdownPipelines()
 {
+    printf("Vulkan: %zu pipelines criados nesta execução\n", s_Pipelines.size());
     for (auto& [key, entry] : s_Pipelines)
         if (entry.pipeline)
             vkDestroyPipeline(Ctx().device, entry.pipeline, nullptr);

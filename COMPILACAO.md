@@ -106,7 +106,7 @@ O VSCode funciona como no Windows: instale `ms-vscode.cpptools` e `ms-vscode.cma
 O jogo tem dois backends gráficos com a mesma camada `gfx::`. O backend é escolhido na compilação pela opção `BRANQUINHO_GFX_BACKEND` (`OpenGL` ou `Vulkan`), que os presets já definem. O OpenGL 3.3 continua sendo o padrão até o Vulkan alcançar paridade (Fase 3 do [ROADMAP_VULKAN.md](ROADMAP_VULKAN.md)).
 
 > [!WARNING]
-> **Estado atual:** o jogo inteiro roda e renderiza em Vulkan, com imagem equivalente à do OpenGL. Ainda falta copiar a profundidade de alvos com MSAA, usada pela refração da água e pela oclusão do Sol; com MSAA ligado, a borda da água pode ficar diferente. Além disso, os shaders são compilados a cada início, o que deixa o carregamento um pouco mais lento.
+> **Estado atual:** o jogo inteiro roda e renderiza em Vulkan, com imagem e desempenho equivalentes aos do OpenGL. Falta a revisão cena a cena dos efeitos offscreen (água, retrovisores, Sol, editor de terreno) antes de o Vulkan virar o backend padrão.
 
 Windows (MinGW):
 
@@ -127,6 +127,7 @@ Linux: presets `vulkan-linux` / `vulkan-linux-debug`; o executável fica em `bin
   - Ficam ligadas automaticamente nos builds **Debug** quando estão instaladas: [Vulkan SDK](https://vulkan.lunarg.com/) no Windows; `vulkan-validationlayers` (e `vulkan-tools` para o `vulkaninfo`) no Linux.
   - A variável de ambiente `BRANQUINHO_VK_VALIDATION=1` (ou `0`) força ligá-las (ou desligá-las) em qualquer build.
   - As mensagens aparecem no terminal com o prefixo `Vulkan validation:`.
+- **Cache:** os shaders compilados e o cache de pipelines do driver ficam em `bin/Vulkan-<Config>/shader_cache/`. A pasta pode ser apagada; ela é recriada no próximo início.
 - **Layers implícitas de terceiros:** programas como ReShade, OBS e overlays de GPU instalam layers implícitas. Se uma delas falhar ao carregar, o loader avisa no terminal; isso não vem do jogo.
 
 ---

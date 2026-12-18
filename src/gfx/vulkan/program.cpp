@@ -13,6 +13,8 @@
 
 #include "gfx/program.h"
 
+#include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -36,6 +38,11 @@ struct ProgramRecord
     vk::ProgramInfo info;
 };
 
+// Estatísticas de carregamento (impressas no fim)
+int    s_CompiledPrograms = 0;
+int    s_CachedPrograms   = 0;
+double s_ProgramMillis    = 0.0;
+
 std::vector<ProgramRecord> s_Programs(1); // índice 0 = handle nulo
 std::vector<std::uint32_t> s_FreePrograms;
 std::uint32_t              s_Generation = 0;
@@ -46,11 +53,34 @@ ProgramRecord* GetProgram(ProgramHandle h)
     return (h.id != 0 && h.id < s_Programs.size() && s_Programs[h.id].alive) ? &s_Programs[h.id] : nullptr;
 }
 
-void RequireFile(const char* path)
+std::string RequireFile(const char* path)
 {
     std::string source;
     if (!LoadShaderSource(path, ShaderTarget::Vulkan, source))
         std::exit(EXIT_FAILURE); // Como no OpenGL: arquivo de shader ausente encerra o jogo
+    return source;
+}
+
+// Nome do arquivo de cache: hash (FNV-1a 64) do fonte já com os #include expandidos.
+// Mudar um shader (inclusive pela tecla R) gera outra chave; entradas antigas só ocupam disco.
+std::string CacheName(const std::string& vertex_source, const std::string& fragment_source)
+{
+    std::uint64_t hash = 1469598103934665603ull;
+    auto mix = [&](const std::string& s) {
+        for (unsigned char c : s)
+        {
+            hash ^= c;
+            hash *= 1099511628211ull;
+        }
+        hash ^= 0xFFu;
+        hash *= 1099511628211ull;
+    };
+    mix("glslang-16.7.0/vulkan1.3/spv1.6"); // Muda se o compilador ou o alvo mudarem
+    mix(vertex_source);
+    mix(fragment_source);
+    char name[32];
+    std::snprintf(name, sizeof(name), "%016llx.prog", static_cast<unsigned long long>(hash));
+    return name;
 }
 
 VkShaderModule CreateModule(const std::vector<std::uint32_t>& code)
@@ -125,6 +155,8 @@ const ProgramInfo* CurrentProgram()
 
 void ShutdownPrograms()
 {
+    printf("Vulkan: programas de shader: %d compilados pelo glslang, %d do cache (%.0f ms no total)\n",
+           s_CompiledPrograms, s_CachedPrograms, s_ProgramMillis);
     for (ProgramRecord& p : s_Programs)
         if (p.alive)
             DestroyInfo(p.info);
@@ -139,14 +171,30 @@ void ShutdownPrograms()
 
 ProgramHandle CreateProgramFromFiles(const char* vertex_path, const char* fragment_path)
 {
-    RequireFile(vertex_path);
-    RequireFile(fragment_path);
+    const std::string vertex_source   = RequireFile(vertex_path);
+    const std::string fragment_source = RequireFile(fragment_path);
     if (!vk::IsInitialized())
         return ProgramHandle();
 
+    // SPIR-V + reflexão do cache em disco; senão compila com o glslang e grava
+    const auto start = std::chrono::steady_clock::now();
+    const std::string cache_name = CacheName(vertex_source, fragment_source);
     SpirvProgram spirv;
-    if (!CompileSpirvProgram(vertex_path, fragment_path, spirv))
-        return ProgramHandle();
+    std::vector<std::uint8_t> cached;
+    if (vk::ReadCacheFile(cache_name, cached) && DeserializeSpirvProgram(cached, spirv))
+    {
+        ++s_CachedPrograms;
+    }
+    else
+    {
+        if (!CompileSpirvProgram(vertex_path, fragment_path, spirv))
+            return ProgramHandle();
+        std::vector<std::uint8_t> data;
+        SerializeSpirvProgram(spirv, data);
+        vk::WriteCacheFile(cache_name, data);
+        ++s_CompiledPrograms;
+    }
+    s_ProgramMillis += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 
     vk::ProgramInfo info;
     info.name       = fragment_path;

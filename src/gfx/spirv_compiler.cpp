@@ -5,6 +5,7 @@
 #include "gfx/spirv_compiler.h"
 
 #include <cstdio>
+#include <cstring>
 
 #include <glslang/Include/Types.h>
 #include <glslang/Public/ResourceLimits.h>
@@ -189,6 +190,119 @@ bool CompileSpirvProgram(const std::string& vertex_path, const std::string& frag
     out.fragment.clear();
     glslang::GlslangToSpv(*program.getIntermediate(EShLangVertex), out.vertex, &options);
     glslang::GlslangToSpv(*program.getIntermediate(EShLangFragment), out.fragment, &options);
+    return true;
+}
+
+namespace
+{
+constexpr std::uint32_t kSerialMagic   = 0x56505342; // "BSPV"
+constexpr std::uint32_t kSerialVersion = 1;          // Aumente ao mudar o formato ou a reflexão
+
+struct Writer
+{
+    std::vector<std::uint8_t>& out;
+    void U32(std::uint32_t v) { out.insert(out.end(), reinterpret_cast<const std::uint8_t*>(&v),
+                                           reinterpret_cast<const std::uint8_t*>(&v) + 4); }
+    void I32(int v) { U32(static_cast<std::uint32_t>(v)); }
+    void Str(const std::string& s) { U32(static_cast<std::uint32_t>(s.size())); out.insert(out.end(), s.begin(), s.end()); }
+    void Words(const std::vector<std::uint32_t>& w) { U32(static_cast<std::uint32_t>(w.size())); for (std::uint32_t x : w) U32(x); }
+};
+
+struct Reader
+{
+    const std::vector<std::uint8_t>& in;
+    std::size_t pos = 0;
+    bool ok = true;
+    std::uint32_t U32()
+    {
+        if (pos + 4 > in.size()) { ok = false; return 0; }
+        std::uint32_t v;
+        std::memcpy(&v, in.data() + pos, 4);
+        pos += 4;
+        return v;
+    }
+    int I32() { return static_cast<int>(U32()); }
+    std::string Str()
+    {
+        const std::uint32_t n = U32();
+        if (!ok || pos + n > in.size()) { ok = false; return std::string(); }
+        std::string s(reinterpret_cast<const char*>(in.data() + pos), n);
+        pos += n;
+        return s;
+    }
+    std::vector<std::uint32_t> Words()
+    {
+        const std::uint32_t n = U32();
+        std::vector<std::uint32_t> w;
+        if (!ok || pos + static_cast<std::size_t>(n) * 4 > in.size()) { ok = false; return w; }
+        w.resize(n);
+        std::memcpy(w.data(), in.data() + pos, static_cast<std::size_t>(n) * 4);
+        pos += static_cast<std::size_t>(n) * 4;
+        return w;
+    }
+};
+} // namespace
+
+void SerializeSpirvProgram(const SpirvProgram& program, std::vector<std::uint8_t>& out)
+{
+    out.clear();
+    Writer w{ out };
+    w.U32(kSerialMagic);
+    w.U32(kSerialVersion);
+    w.Words(program.vertex);
+    w.Words(program.fragment);
+    const SpirvReflection& r = program.reflection;
+    w.U32(static_cast<std::uint32_t>(r.blocks.size()));
+    for (const auto& b : r.blocks) { w.Str(b.name); w.I32(b.set); w.I32(b.binding); w.I32(b.size); w.U32(b.push_constant ? 1 : 0); }
+    w.U32(static_cast<std::uint32_t>(r.members.size()));
+    for (const auto& m : r.members) { w.Str(m.name); w.I32(m.block); w.I32(m.offset); w.I32(m.size); }
+    w.U32(static_cast<std::uint32_t>(r.samplers.size()));
+    for (const auto& s : r.samplers) { w.Str(s.name); w.I32(s.set); w.I32(s.binding); w.U32(s.is_array ? 1 : 0); }
+    w.U32(static_cast<std::uint32_t>(r.vertex_inputs.size()));
+    for (const auto& v : r.vertex_inputs) { w.Str(v.name); w.I32(v.location); w.I32(v.locations); }
+}
+
+bool DeserializeSpirvProgram(const std::vector<std::uint8_t>& data, SpirvProgram& out)
+{
+    Reader r{ data };
+    if (r.U32() != kSerialMagic || r.U32() != kSerialVersion)
+        return false;
+    SpirvProgram p;
+    p.vertex   = r.Words();
+    p.fragment = r.Words();
+    const std::uint32_t blocks = r.U32();
+    for (std::uint32_t i = 0; r.ok && i < blocks; ++i)
+    {
+        SpirvReflection::Block b;
+        b.name = r.Str(); b.set = r.I32(); b.binding = r.I32(); b.size = r.I32(); b.push_constant = r.U32() != 0;
+        p.reflection.blocks.push_back(b);
+    }
+    const std::uint32_t members = r.U32();
+    for (std::uint32_t i = 0; r.ok && i < members; ++i)
+    {
+        SpirvReflection::Member m;
+        m.name = r.Str(); m.block = r.I32(); m.offset = r.I32(); m.size = r.I32();
+        if (m.block < 0 || m.block >= static_cast<int>(p.reflection.blocks.size()))
+            return false;
+        p.reflection.members.push_back(m);
+    }
+    const std::uint32_t samplers = r.U32();
+    for (std::uint32_t i = 0; r.ok && i < samplers; ++i)
+    {
+        SpirvReflection::Sampler s;
+        s.name = r.Str(); s.set = r.I32(); s.binding = r.I32(); s.is_array = r.U32() != 0;
+        p.reflection.samplers.push_back(s);
+    }
+    const std::uint32_t inputs = r.U32();
+    for (std::uint32_t i = 0; r.ok && i < inputs; ++i)
+    {
+        SpirvReflection::VertexInput v;
+        v.name = r.Str(); v.location = r.I32(); v.locations = r.I32();
+        p.reflection.vertex_inputs.push_back(v);
+    }
+    if (!r.ok || r.pos != data.size() || p.vertex.empty() || p.fragment.empty())
+        return false;
+    out = std::move(p);
     return true;
 }
 

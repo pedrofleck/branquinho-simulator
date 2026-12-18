@@ -68,6 +68,11 @@ struct SpirvProgram
 // erro imprime o log do glslang em stderr e retorna false.
 bool CompileSpirvProgram(const std::string& vertex_path, const std::string& fragment_path, SpirvProgram& out);
 
+// Serialização (cache em disco do backend Vulkan). Deserialize retorna false se os dados
+// estiverem truncados ou forem de outra versão do formato.
+void SerializeSpirvProgram(const SpirvProgram& program, std::vector<std::uint8_t>& out);
+bool DeserializeSpirvProgram(const std::vector<std::uint8_t>& data, SpirvProgram& out);
+
 // Libera o glslang (opcional; chamar no fim do programa).
 void ShutdownSpirvCompiler();
 

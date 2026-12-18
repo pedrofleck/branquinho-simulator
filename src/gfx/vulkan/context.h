@@ -68,6 +68,7 @@ struct Context
     bool                       validation         = false;          // Validation layers ativas
     bool                       depth_clip_control = false;          // VK_EXT_depth_clip_control (z em [-1, 1])
     VkFormat                   depth_format       = VK_FORMAT_D32_SFLOAT;
+    VkPipelineCache            pipeline_cache     = VK_NULL_HANDLE; // Persistido em shader_cache/pipelines.bin
 };
 
 // Válido entre gfx::InitializeDevice e gfx::ShutdownDevice.
@@ -76,6 +77,11 @@ bool           IsInitialized();
 const char*    ResultName(VkResult result);
 bool           Check(VkResult result, const char* what);
 void           WarnOnce(const std::string& message);
+
+// Arquivos do cache em disco (pasta shader_cache/ ao lado do executável, fora do Git):
+// SPIR-V + reflexão de cada programa e o VkPipelineCache do driver.
+bool ReadCacheFile(const std::string& name, std::vector<std::uint8_t>& out);
+void WriteCacheFile(const std::string& name, const std::vector<std::uint8_t>& data);
 
 // ------------------------------------------------------------------- Imagens
 

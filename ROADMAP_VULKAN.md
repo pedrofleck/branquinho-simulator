@@ -198,9 +198,21 @@ Ficou para a Fase 3: no backend Vulkan, `SetUniform` escreve no offset do membro
      - unidades sem textura leem preto.
    - **Captura:** `gfx::SaveScreenshotOnNextPresent(caminho)` nos dois backends, para as comparações.
    - **Validation layers:** zero erros no carregamento, menu, jogo, pausa e recarregamento de shaders.
-3. ⬜ **Cópias de profundidade com MSAA e desempenho.**
-   - `BlitDepth` com origem multisample (refração da água e oclusão do Sol com MSAA ligado) ainda é ignorado, com aviso.
-   - Medir e otimizar: menos barreiras amplas (`ALL_COMMANDS`), cache de pipelines em disco e SPIR-V pré-compilado para não compilar os shaders a cada início.
+3. ✅ **Profundidade com MSAA, cache em disco e medição de desempenho.**
+   - **`BlitDepth` com origem multisample** (refração da água e oclusão do Sol com MSAA): resolve da amostra 0 por uma passada de dynamic rendering vazia (`VK_RESOLVE_MODE_SAMPLE_ZERO_BIT`), seguido da cópia ou do blit de antes. Com MSAA 8x, a água bate com o OpenGL.
+   - **Cache em disco** em `shader_cache/`, ao lado do executável e fora do Git; pode ser apagado à vontade:
+     - SPIR-V + reflexão de cada programa (`<hash>.prog`), com chave pelo hash do fonte pré-processado, então editar um shader invalida a entrada sozinho;
+     - `VkPipelineCache` do driver (`pipelines.bin`).
+   - **Medição** (RTX 4060 Ti, 2560×1421, MSAA 8x, sem V-Sync, RelWithDebInfo):
+
+     | | OpenGL | Vulkan |
+     |---|---|---|
+     | Carregamento até o 1º quadro | 8,55 s | 8,35 s |
+     | Cena de dia | 4,70 ms | 4,76 ms |
+     | Lago | 4,29 ms | 3,70 ms |
+     | Shaders | (driver) | 160 ms sem cache, 3 ms com cache |
+
+     As barreiras amplas (`ALL_COMMANDS`) não pesam hoje; ficam para quando houver gargalo de GPU.
 4. ⬜ **Revisão dos alvos offscreen:** reflexo e refração da água, retrovisores, oclusão e god rays do Sol e bake dos impostores, comparados cena a cena com o OpenGL.
 5. ⬜ **Paridade:**
    - editor de terreno (`UpdateTexture` em ring buffer de staging);

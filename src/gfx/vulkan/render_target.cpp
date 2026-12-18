@@ -32,6 +32,7 @@ struct RenderTargetRecord
     vk::Image        color_msaa;     // Cor multisample (samples > 1)
     vk::Image        depth_owned;    // Profundidade não amostrável
     vk::Image        resolve;        // Cópia single-sample da cor MSAA (para blits)
+    vk::Image        depth_resolve;  // Cópia single-sample da profundidade MSAA (para BlitDepth)
     TextureHandle    external;       // SetColorLayer
     int              external_layer = 0;
 };
@@ -263,6 +264,44 @@ vk::Image* ColorSource(VkCommandBuffer cmd, RenderTargetHandle rt, std::uint32_t
     return vk::GetTextureImage(r->color);
 }
 
+// Profundidade single-sample de um alvo MSAA: resolve da amostra 0 por uma passada vazia
+// (VK_RESOLVE_MODE_SAMPLE_ZERO_BIT, garantido desde o Vulkan 1.2). O glBlitFramebuffer de
+// profundidade a partir de um alvo multisample também escolhe uma única amostra.
+vk::Image* ResolvedDepth(VkCommandBuffer cmd, RenderTargetHandle rt, vk::Image& msaa)
+{
+    RenderTargetRecord* r = GetTarget(rt);
+    if (!r)
+        return nullptr;
+    if (!r->depth_resolve.image)
+    {
+        vk::ImageCreateInfo info;
+        info.format = msaa.format;
+        info.width  = msaa.extent.width;
+        info.height = msaa.extent.height;
+        info.usage  = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+        if (!vk::CreateImage(info, r->depth_resolve))
+            return nullptr;
+    }
+    vk::TransitionImage(cmd, msaa, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, true);
+    vk::TransitionImage(cmd, r->depth_resolve, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, true);
+
+    VkRenderingAttachmentInfo depth{ VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO };
+    depth.imageView          = msaa.target_view;
+    depth.imageLayout        = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    depth.resolveMode        = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
+    depth.resolveImageView   = r->depth_resolve.target_view;
+    depth.resolveImageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    depth.loadOp             = VK_ATTACHMENT_LOAD_OP_LOAD;
+    depth.storeOp            = VK_ATTACHMENT_STORE_OP_STORE;
+    VkRenderingInfo rendering{ VK_STRUCTURE_TYPE_RENDERING_INFO };
+    rendering.renderArea       = { { 0, 0 }, msaa.extent };
+    rendering.layerCount       = 1;
+    rendering.pDepthAttachment = &depth;
+    vkCmdBeginRendering(cmd, &rendering);
+    vkCmdEndRendering(cmd);
+    return &r->depth_resolve;
+}
+
 vk::Image* DepthImage(RenderTargetHandle rt)
 {
     if (!rt)
@@ -448,6 +487,7 @@ void DestroyRenderTarget(RenderTargetHandle& rt)
         vk::DestroyImage(r->color_msaa);
         vk::DestroyImage(r->depth_owned);
         vk::DestroyImage(r->resolve);
+        vk::DestroyImage(r->depth_resolve);
         *r = RenderTargetRecord();
         s_FreeTargets.push_back(rt.id);
         if (s_Bound.id == rt.id)
@@ -608,10 +648,16 @@ void BlitDepth(RenderTargetHandle src, RenderTargetHandle dst, int w, int h)
     vk::Image* dst_image = DepthImage(dst);
     if (!src_image || !dst_image || src_image == dst_image)
         return;
-    if (src_image->samples != VK_SAMPLE_COUNT_1_BIT || dst_image->samples != VK_SAMPLE_COUNT_1_BIT)
+    if (dst_image->samples != VK_SAMPLE_COUNT_1_BIT)
     {
-        vk::WarnOnce("BlitDepth com MSAA ainda não é suportado (Fase 3, passo 4)");
+        vk::WarnOnce("BlitDepth para um alvo multisample não é suportado");
         return;
+    }
+    if (src_image->samples != VK_SAMPLE_COUNT_1_BIT)
+    {
+        src_image = ResolvedDepth(cmd, src, *src_image);
+        if (!src_image)
+            return;
     }
 
     vk::TransitionImage(cmd, *src_image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);

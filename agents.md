@@ -61,6 +61,7 @@ Contexto do projeto: Simulador do ônibus circular da UFRGS ("Branquinho") desen
   - **Vulkan:** a organização interna está no cabeçalho de `src/gfx/vulkan/context.h`. As convenções que reproduzem o OpenGL estão no `ROADMAP_VULKAN.md`, Fase 3, passo 2.
     - O binding de cada sampler é fixo no shader (`TEXTURE_UNIT(u)`). Se o C++ passar outra unidade em `SetUniform`, o backend avisa no terminal.
     - Use `gfx::SaveScreenshotOnNextPresent(caminho)` (PPM) para comparar quadros entre os backends.
+    - **Cache em disco:** os programas compilados ficam em `shader_cache/` (`<hash do fonte>.prog`). Ao mudar o formato de `SpirvReflection`, aumente `kSerialVersion` em `src/gfx/spirv_compiler.cpp`; ao trocar a versão do glslang, mude a etiqueta em `CacheName` (`src/gfx/vulkan/program.cpp`).
   - Estado do Vulkan e próximos passos: seção "Fase 3" do `ROADMAP_VULKAN.md`.
 - `include/gfx/device.h` / `src/gfx/{opengl,vulkan}/device.cpp`: Janela, dispositivo e quadros.
   - Ciclo de vida: `ConfigureWindowHints()` (antes de `glfwCreateWindow`), `InitializeDevice(window)`, `Present(window)` (fim do quadro; substitui `glfwSwapBuffers`), `SetVsync` (substitui `glfwSwapInterval`) e `ShutdownDevice()` (antes de `glfwTerminate`).
