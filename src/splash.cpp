@@ -6,6 +6,7 @@
 // de aspecto e escalando proporcionalmente em qualquer resolução de janela.
 // ============================================================================
 
+#include <cstdint>
 #include "splash.h"
 
 #include <algorithm>
@@ -19,13 +20,14 @@
 #include "gfx/mesh.h"
 #include "gfx/texture.h"
 #include "gfx/render_target.h"
+#include "gfx/program.h"
 
 namespace
 {
 
-const GLuint kSplashTextureUnit = 30;
+const std::uint32_t kSplashTextureUnit = 30;
 
-const GLchar* const kSplashVertexShaderSource =
+const char* const kSplashVertexShaderSource =
     "#version 330 core\n"
     "layout (location = 0) in vec4 aPosUV;\n"
     "out vec2 vUV;\n"
@@ -35,7 +37,7 @@ const GLchar* const kSplashVertexShaderSource =
     "    vUV = aPosUV.zw;\n"
     "}\n";
 
-const GLchar* const kSplashFragmentShaderSource =
+const char* const kSplashFragmentShaderSource =
     "#version 330 core\n"
     "uniform sampler2D uTex;\n"
     "uniform float uAlpha;\n"
@@ -55,34 +57,6 @@ const GLchar* const kSplashFragmentShaderSource =
     "        fragColor = vec4(uColor.rgb * a, a);\n"
     "    }\n"
     "}\n";
-
-GLuint CompileSplashShader(GLenum shaderType, const GLchar* source)
-{
-    GLuint shaderId = glCreateShader(shaderType);
-    glShaderSource(shaderId, 1, &source, NULL);
-    glCompileShader(shaderId);
-
-    GLint compiledOk = GL_FALSE;
-    glGetShaderiv(shaderId, GL_COMPILE_STATUS, &compiledOk);
-
-    GLint logLength = 0;
-    glGetShaderiv(shaderId, GL_INFO_LOG_LENGTH, &logLength);
-    if (logLength > 1)
-    {
-        std::string log(static_cast<size_t>(logLength), '\0');
-        glGetShaderInfoLog(shaderId, logLength, &logLength, &log[0]);
-        fprintf(stderr, "Splash shader compile %s:\n%s\n",
-                compiledOk ? "warning" : "ERROR", log.c_str());
-    }
-
-    if (!compiledOk)
-    {
-        glDeleteShader(shaderId);
-        return 0;
-    }
-
-    return shaderId;
-}
 
 bool LoadPremultipliedRGBA(const char* primaryPath, const char* fallbackPath,
                            gfx::TextureHandle& outId, int& outWidth, int& outHeight)
@@ -163,7 +137,7 @@ void DrawQuadLogical(gfx::TextureHandle texId, const gfx::DynamicQuad& quad, flo
     gfx::DrawDynamicQuad(quad);
 }
 
-void DrawColorQuadLogical(const gfx::DynamicQuad& quad, GLint useTexUniform, GLint colorUniform,
+void DrawColorQuadLogical(const gfx::DynamicQuad& quad, gfx::UniformLocation useTexUniform, gfx::UniformLocation colorUniform,
                           float cx, float cy, float lw, float lh,
                           int fbW, int fbH, float scale,
                           float r, float g, float b, float a)
@@ -186,8 +160,8 @@ void DrawColorQuadLogical(const gfx::DynamicQuad& quad, GLint useTexUniform, GLi
         x0, y1, 0.0f, 1.0f
     };
 
-    glUniform1i(useTexUniform, 0);
-    glUniform4f(colorUniform, r, g, b, a);
+    gfx::SetUniform(useTexUniform, 0);
+    gfx::SetUniform(colorUniform, glm::vec4(r, g, b, a));
 
     gfx::UpdateDynamicQuad(quad, verts);
     gfx::DrawDynamicQuad(quad);
@@ -205,20 +179,13 @@ bool SplashScreen::Init()
     if (m_Initialized)
         return true;
 
-    GLuint vs = CompileSplashShader(GL_VERTEX_SHADER, kSplashVertexShaderSource);
-    GLuint fs = CompileSplashShader(GL_FRAGMENT_SHADER, kSplashFragmentShaderSource);
-    if (vs == 0 || fs == 0)
-    {
-        if (vs != 0) glDeleteShader(vs);
-        if (fs != 0) glDeleteShader(fs);
+    m_Program = gfx::CreateProgramFromSource(kSplashVertexShaderSource, kSplashFragmentShaderSource, "splash");
+    if (!m_Program)
         return false;
-    }
-
-    m_Program = CreateGpuProgram(vs, fs);
-    m_TexUniform = glGetUniformLocation(m_Program, "uTex");
-    m_AlphaUniform = glGetUniformLocation(m_Program, "uAlpha");
-    m_UseTexUniform = glGetUniformLocation(m_Program, "uUseTexture");
-    m_ColorUniform = glGetUniformLocation(m_Program, "uColor");
+    m_TexUniform = gfx::GetUniformLocation(m_Program, "uTex");
+    m_AlphaUniform = gfx::GetUniformLocation(m_Program, "uAlpha");
+    m_UseTexUniform = gfx::GetUniformLocation(m_Program, "uUseTexture");
+    m_ColorUniform = gfx::GetUniformLocation(m_Program, "uColor");
 
     m_Quad = gfx::CreateDynamicQuad(gfx::QuadLayout::Vec4);
 
@@ -248,9 +215,9 @@ bool SplashScreen::Init()
         return false;
     }
 
-    glUseProgram(m_Program);
-    glUniform1i(m_TexUniform, static_cast<GLint>(kSplashTextureUnit));
-    glUseProgram(0);
+    gfx::UseProgram(m_Program);
+    gfx::SetUniform(m_TexUniform, static_cast<std::int32_t>(kSplashTextureUnit));
+    gfx::UseProgram(gfx::ProgramHandle());
 
     m_Initialized = true;
     return true;
@@ -276,10 +243,10 @@ void SplashScreen::Render(GLFWwindow* window, float alpha)
     gfx::SetCullMode(gfx::CullMode::None);
     gfx::SetBlendMode(gfx::BlendMode::Premultiplied);
 
-    glUseProgram(m_Program);
-    glUniform1i(m_TexUniform, static_cast<GLint>(kSplashTextureUnit));
-    glUniform1f(m_AlphaUniform, alpha);
-    glUniform1i(m_UseTexUniform, 1);
+    gfx::UseProgram(m_Program);
+    gfx::SetUniform(m_TexUniform, static_cast<std::int32_t>(kSplashTextureUnit));
+    gfx::SetUniform(m_AlphaUniform, static_cast<float>(alpha));
+    gfx::SetUniform(m_UseTexUniform, 1);
 
     // Canvas lógico de referência 1280x720 centrado em (0, 0)
     const float scale = std::min(static_cast<float>(fbW) / 1280.0f,
@@ -314,7 +281,7 @@ void SplashScreen::Render(GLFWwindow* window, float alpha)
 
     DrawQuadLogical(m_TitleText.id, m_Quad, 0.0f, -86.0f, titleW, titleH, fbW, fbH, scale);
 
-    glUseProgram(0);
+    gfx::UseProgram(gfx::ProgramHandle());
     gfx::SetBlendMode(gfx::BlendMode::Opaque);
 }
 
@@ -346,14 +313,14 @@ void SplashScreen::RenderLoading(GLFWwindow* window, float progress, float alpha
     gfx::SetCullMode(gfx::CullMode::None);
     gfx::SetBlendMode(gfx::BlendMode::Premultiplied);
 
-    glUseProgram(m_Program);
-    glUniform1i(m_TexUniform, static_cast<GLint>(kSplashTextureUnit));
-    glUniform1f(m_AlphaUniform, alpha);
+    gfx::UseProgram(m_Program);
+    gfx::SetUniform(m_TexUniform, static_cast<std::int32_t>(kSplashTextureUnit));
+    gfx::SetUniform(m_AlphaUniform, static_cast<float>(alpha));
 
     // Imagem de fundo escalada preservando proporção (cover)
     const float bgScale = std::max(static_cast<float>(fbW) / static_cast<float>(m_LoadingBg.width),
                                    static_cast<float>(fbH) / static_cast<float>(m_LoadingBg.height));
-    glUniform1i(m_UseTexUniform, 1);
+    gfx::SetUniform(m_UseTexUniform, 1);
     DrawQuadLogical(m_LoadingBg.id, m_Quad, 0.0f, 0.0f,
                     static_cast<float>(m_LoadingBg.width),
                     static_cast<float>(m_LoadingBg.height),
@@ -386,7 +353,7 @@ void SplashScreen::RenderLoading(GLFWwindow* window, float progress, float alpha
                              fbW, fbH, uiScale, 0.97f, 0.98f, 0.99f, 1.0f);
     }
 
-    glUseProgram(0);
+    gfx::UseProgram(gfx::ProgramHandle());
     gfx::SetBlendMode(gfx::BlendMode::Opaque);
 }
 
@@ -408,14 +375,10 @@ void SplashScreen::Destroy()
     gfx::DestroyTexture(m_LoadingBg.id);
     m_LoadingBg = SplashTexture{};
     gfx::DestroyDynamicQuad(m_Quad);
-    if (m_Program != 0)
-    {
-        glDeleteProgram(m_Program);
-        m_Program = 0;
-    }
-    m_TexUniform = -1;
-    m_AlphaUniform = -1;
-    m_UseTexUniform = -1;
-    m_ColorUniform = -1;
+    gfx::DestroyProgram(m_Program);
+    m_TexUniform = gfx::UniformLocation();
+    m_AlphaUniform = gfx::UniformLocation();
+    m_UseTexUniform = gfx::UniformLocation();
+    m_ColorUniform = gfx::UniformLocation();
     m_Initialized = false;
 }

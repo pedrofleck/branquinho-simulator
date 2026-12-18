@@ -2,6 +2,7 @@
 // menu.cpp - Implementação do Menu Inicial, Menu em Jogo (Pause) e Configurações
 // ============================================================================
 
+#include <cstdint>
 #include "menu.h"
 
 #include <algorithm>
@@ -23,6 +24,7 @@
 #include "gfx/mesh.h"
 #include "gfx/texture.h"
 #include "gfx/render_target.h"
+#include "gfx/program.h"
 
 MenuSystem g_Menu;
 
@@ -47,7 +49,7 @@ void TextRendering_PrintPalatinoColored(GLFWwindow* window, const std::string& s
 namespace
 {
 
-const GLuint kMenuTextureUnit = 29; // Livre (cena 0..8, AA 14, mat 15, splash 30, texto 31)
+const std::uint32_t kMenuTextureUnit = 29; // Livre (cena 0..8, AA 14, mat 15, splash 30, texto 31)
 
 const char* const kReflectionLabels[] = {
     "Desativados",
@@ -104,7 +106,7 @@ inline float SettingsRowCy(int i)
     return kSettingsRowStartY - i * (kSettingsRowH + kSettingsRowGap);
 }
 
-const GLchar* const kQuadVertexShader =
+const char* const kQuadVertexShader =
     "#version 330 core\n"
     "layout (location = 0) in vec4 aPosUV;\n"
     "out vec2 vUV;\n"
@@ -114,7 +116,7 @@ const GLchar* const kQuadVertexShader =
     "    vUV = aPosUV.zw;\n"
     "}\n";
 
-const GLchar* const kPanelFragmentShader =
+const char* const kPanelFragmentShader =
     "#version 330 core\n"
     "in vec2 vUV;\n"
     "uniform vec2  uRectSize;\n"
@@ -142,7 +144,7 @@ const GLchar* const kPanelFragmentShader =
     "    fragColor = vec4(col.rgb, col.a * outerAlpha * uAlpha);\n"
     "}\n";
 
-const GLchar* const kTexFragmentShader =
+const char* const kTexFragmentShader =
     "#version 330 core\n"
     "in vec2 vUV;\n"
     "uniform sampler2D uTex;\n"
@@ -161,7 +163,7 @@ const GLchar* const kTexFragmentShader =
     "    fragColor = vec4(texCol.rgb * uTint.rgb * vig * leftDark, texCol.a * uTint.a * uAlpha);\n"
     "}\n";
 
-const GLchar* const kBlurFragmentShader =
+const char* const kBlurFragmentShader =
     "#version 330 core\n"
     "in vec2 vUV;\n"
     "uniform sampler2D uTex;\n"
@@ -177,26 +179,6 @@ const GLchar* const kBlurFragmentShader =
     "    fragColor = vec4(sum, 1.0);\n"
     "}\n";
 
-GLuint CompileMenuShader(GLenum type, const GLchar* src)
-{
-    GLuint id = glCreateShader(type);
-    glShaderSource(id, 1, &src, NULL);
-    glCompileShader(id);
-
-    GLint ok = GL_FALSE;
-    glGetShaderiv(id, GL_COMPILE_STATUS, &ok);
-    if (!ok)
-    {
-        GLint len = 0;
-        glGetShaderiv(id, GL_INFO_LOG_LENGTH, &len);
-        std::string log(static_cast<size_t>(std::max(1, len)), '\0');
-        glGetShaderInfoLog(id, len, &len, &log[0]);
-        fprintf(stderr, "Menu shader error:\n%s\n", log.c_str());
-        glDeleteShader(id);
-        return 0;
-    }
-    return id;
-}
 
 gfx::TextureHandle LoadMenuBackgroundTexture(const char* primaryPath, const char* fallbackPath)
 {
@@ -260,8 +242,9 @@ void UploadQuad(const gfx::DynamicQuad& quad, float x0, float y0, float x1, floa
 }
 
 void DrawRoundedRect(
-    GLuint program, const gfx::DynamicQuad& quad,
-    GLint rectSizeLoc, GLint radiusLoc, GLint fillLoc, GLint borderLoc, GLint borderWidthLoc, GLint alphaLoc,
+    gfx::ProgramHandle program, const gfx::DynamicQuad& quad,
+    gfx::UniformLocation rectSizeLoc, gfx::UniformLocation radiusLoc, gfx::UniformLocation fillLoc,
+    gfx::UniformLocation borderLoc, gfx::UniformLocation borderWidthLoc, gfx::UniformLocation alphaLoc,
     float x0, float y0, float x1, float y1, float pxW, float pxH,
     float radiusPx, float borderWidthPx,
     float r, float g, float b, float a,
@@ -270,16 +253,16 @@ void DrawRoundedRect(
 )
 {
     UploadQuad(quad, x0, y0, x1, y1);
-    glUseProgram(program);
-    glUniform2f(rectSizeLoc, pxW, pxH);
-    glUniform1f(radiusLoc, radiusPx);
-    glUniform4f(fillLoc, r, g, b, a);
-    glUniform4f(borderLoc, br, bg, bb, ba);
-    glUniform1f(borderWidthLoc, borderWidthPx);
-    glUniform1f(alphaLoc, masterAlpha);
+    gfx::UseProgram(program);
+    gfx::SetUniform(rectSizeLoc, glm::vec2(pxW, pxH));
+    gfx::SetUniform(radiusLoc, static_cast<float>(radiusPx));
+    gfx::SetUniform(fillLoc, glm::vec4(r, g, b, a));
+    gfx::SetUniform(borderLoc, glm::vec4(br, bg, bb, ba));
+    gfx::SetUniform(borderWidthLoc, static_cast<float>(borderWidthPx));
+    gfx::SetUniform(alphaLoc, static_cast<float>(masterAlpha));
 
     gfx::DrawDynamicQuad(quad);
-    glUseProgram(0);
+    gfx::UseProgram(gfx::ProgramHandle());
 }
 
 void DrawCenteredText(GLFWwindow* window, const std::string& text, float ndcCx, float ndcCy, float scale, float r, float g, float b, float a)
@@ -331,22 +314,6 @@ MenuSystem::MenuSystem()
     , m_ResolutionIndex(0)
     , m_ReflectionQuality(1)
     , m_ShadowQuality(0)
-    , m_PanelProgram(0)
-    , m_TexProgram(0)
-    , m_BlurProgram(0)
-    , m_PanelRectSizeLoc(-1)
-    , m_PanelRadiusLoc(-1)
-    , m_PanelFillLoc(-1)
-    , m_PanelBorderLoc(-1)
-    , m_PanelBorderWidthLoc(-1)
-    , m_PanelAlphaLoc(-1)
-    , m_TexSamplerLoc(-1)
-    , m_TexTintLoc(-1)
-    , m_TexVignetteLoc(-1)
-    , m_TexLeftGradLoc(-1)
-    , m_TexAlphaLoc(-1)
-    , m_BlurTexLoc(-1)
-    , m_BlurDirLoc(-1)
     , m_ItemCount(0)
     , m_ResDropdownOpen(false)
     , m_ResDropdownHover(0)
@@ -379,42 +346,31 @@ void MenuSystem::Init(int fbW, int fbH)
     m_FbW = std::max(1, fbW);
     m_FbH = std::max(1, fbH);
 
-    GLuint vs = CompileMenuShader(GL_VERTEX_SHADER, kQuadVertexShader);
-    GLuint fsPanel = CompileMenuShader(GL_FRAGMENT_SHADER, kPanelFragmentShader);
-    GLuint fsTex   = CompileMenuShader(GL_FRAGMENT_SHADER, kTexFragmentShader);
-    GLuint fsBlur  = CompileMenuShader(GL_FRAGMENT_SHADER, kBlurFragmentShader);
-
-    if (vs && fsPanel)
+    // Os três programas compartilham o vertex shader do quad (x, y, u, v)
+    m_PanelProgram = gfx::CreateProgramFromSource(kQuadVertexShader, kPanelFragmentShader, "menu panel");
+    if (m_PanelProgram)
     {
-        // CreateGpuProgram deleta os shader IDs recebidos, então compilamos um VS por programa
-        GLuint vs1 = CompileMenuShader(GL_VERTEX_SHADER, kQuadVertexShader);
-        m_PanelProgram = CreateGpuProgram(vs1, fsPanel);
-        m_PanelRectSizeLoc    = glGetUniformLocation(m_PanelProgram, "uRectSize");
-        m_PanelRadiusLoc      = glGetUniformLocation(m_PanelProgram, "uRadius");
-        m_PanelFillLoc        = glGetUniformLocation(m_PanelProgram, "uFillColor");
-        m_PanelBorderLoc      = glGetUniformLocation(m_PanelProgram, "uBorderColor");
-        m_PanelBorderWidthLoc = glGetUniformLocation(m_PanelProgram, "uBorderWidth");
-        m_PanelAlphaLoc       = glGetUniformLocation(m_PanelProgram, "uAlpha");
+        m_PanelRectSizeLoc    = gfx::GetUniformLocation(m_PanelProgram, "uRectSize");
+        m_PanelRadiusLoc      = gfx::GetUniformLocation(m_PanelProgram, "uRadius");
+        m_PanelFillLoc        = gfx::GetUniformLocation(m_PanelProgram, "uFillColor");
+        m_PanelBorderLoc      = gfx::GetUniformLocation(m_PanelProgram, "uBorderColor");
+        m_PanelBorderWidthLoc = gfx::GetUniformLocation(m_PanelProgram, "uBorderWidth");
+        m_PanelAlphaLoc       = gfx::GetUniformLocation(m_PanelProgram, "uAlpha");
     }
-    if (vs && fsTex)
+    m_TexProgram = gfx::CreateProgramFromSource(kQuadVertexShader, kTexFragmentShader, "menu texture");
+    if (m_TexProgram)
     {
-        GLuint vs2 = CompileMenuShader(GL_VERTEX_SHADER, kQuadVertexShader);
-        m_TexProgram = CreateGpuProgram(vs2, fsTex);
-        m_TexSamplerLoc  = glGetUniformLocation(m_TexProgram, "uTex");
-        m_TexTintLoc     = glGetUniformLocation(m_TexProgram, "uTint");
-        m_TexVignetteLoc = glGetUniformLocation(m_TexProgram, "uVignette");
-        m_TexLeftGradLoc = glGetUniformLocation(m_TexProgram, "uLeftGradient");
-        m_TexAlphaLoc    = glGetUniformLocation(m_TexProgram, "uAlpha");
+        m_TexSamplerLoc  = gfx::GetUniformLocation(m_TexProgram, "uTex");
+        m_TexTintLoc     = gfx::GetUniformLocation(m_TexProgram, "uTint");
+        m_TexVignetteLoc = gfx::GetUniformLocation(m_TexProgram, "uVignette");
+        m_TexLeftGradLoc = gfx::GetUniformLocation(m_TexProgram, "uLeftGradient");
+        m_TexAlphaLoc    = gfx::GetUniformLocation(m_TexProgram, "uAlpha");
     }
-    if (vs && fsBlur)
+    m_BlurProgram = gfx::CreateProgramFromSource(kQuadVertexShader, kBlurFragmentShader, "menu blur");
+    if (m_BlurProgram)
     {
-        m_BlurProgram = CreateGpuProgram(vs, fsBlur);
-        m_BlurTexLoc  = glGetUniformLocation(m_BlurProgram, "uTex");
-        m_BlurDirLoc  = glGetUniformLocation(m_BlurProgram, "uDir");
-    }
-    else if (vs)
-    {
-        glDeleteShader(vs);
+        m_BlurTexLoc  = gfx::GetUniformLocation(m_BlurProgram, "uTex");
+        m_BlurDirLoc  = gfx::GetUniformLocation(m_BlurProgram, "uDir");
     }
 
     m_Quad = gfx::CreateDynamicQuad(gfx::QuadLayout::Vec4);
@@ -493,21 +449,9 @@ void MenuSystem::Destroy()
 
     gfx::DestroyTexture(m_BgTexture);
     gfx::DestroyDynamicQuad(m_Quad);
-    if (m_PanelProgram != 0)
-    {
-        glDeleteProgram(m_PanelProgram);
-        m_PanelProgram = 0;
-    }
-    if (m_TexProgram != 0)
-    {
-        glDeleteProgram(m_TexProgram);
-        m_TexProgram = 0;
-    }
-    if (m_BlurProgram != 0)
-    {
-        glDeleteProgram(m_BlurProgram);
-        m_BlurProgram = 0;
-    }
+    gfx::DestroyProgram(m_PanelProgram);
+    gfx::DestroyProgram(m_TexProgram);
+    gfx::DestroyProgram(m_BlurProgram);
 
     m_Initialized = false;
 }
@@ -566,7 +510,7 @@ void MenuSystem::Update(double deltaT)
 
 void MenuSystem::CaptureAndBlurBackground(int fbW, int fbH)
 {
-    if (!m_Initialized || m_BlurProgram == 0 || !m_BlurTarget[0] || !m_BlurTarget[1])
+    if (!m_Initialized || !m_BlurProgram || !m_BlurTarget[0] || !m_BlurTarget[1])
         return;
     if (fbW <= 0 || fbH <= 0)
         return;
@@ -583,8 +527,8 @@ void MenuSystem::CaptureAndBlurBackground(int fbW, int fbH)
 
     UploadQuad(m_Quad, -1.0f, -1.0f, 1.0f, 1.0f);
 
-    glUseProgram(m_BlurProgram);
-    glUniform1i(m_BlurTexLoc, static_cast<GLint>(kMenuTextureUnit));
+    gfx::UseProgram(m_BlurProgram);
+    gfx::SetUniform(m_BlurTexLoc, static_cast<std::int32_t>(kMenuTextureUnit));
     gfx::SetViewport(0, 0, m_BlurW, m_BlurH);
 
     const float invW = 1.0f / static_cast<float>(m_BlurW);
@@ -596,17 +540,17 @@ void MenuSystem::CaptureAndBlurBackground(int fbW, int fbH)
         // Horizontal: m_BlurTarget[0] -> m_BlurTarget[1]
         gfx::BindRenderTarget(m_BlurTarget[1]);
         gfx::BindTexture(kMenuTextureUnit, gfx::GetColorTexture(m_BlurTarget[0]));
-        glUniform2f(m_BlurDirLoc, invW, 0.0f);
+        gfx::SetUniform(m_BlurDirLoc, glm::vec2(invW, 0.0f));
         gfx::DrawDynamicQuad(m_Quad);
 
         // Vertical: m_BlurTarget[1] -> m_BlurTarget[0]
         gfx::BindRenderTarget(m_BlurTarget[0]);
         gfx::BindTexture(kMenuTextureUnit, gfx::GetColorTexture(m_BlurTarget[1]));
-        glUniform2f(m_BlurDirLoc, 0.0f, invH);
+        gfx::SetUniform(m_BlurDirLoc, glm::vec2(0.0f, invH));
         gfx::DrawDynamicQuad(m_Quad);
     }
 
-    glUseProgram(0);
+    gfx::UseProgram(gfx::ProgramHandle());
     gfx::BindRenderTarget(gfx::RenderTargetHandle());
     gfx::SetViewport(0, 0, fbW, fbH);
 }
@@ -723,7 +667,7 @@ void MenuSystem::Render(GLFWwindow* window)
     {
         gfx::Clear(true, false, glm::vec4(0.04f, 0.06f, 0.11f, 1.0f));
 
-        if (m_BgTexture && m_TexProgram != 0)
+        if (m_BgTexture && m_TexProgram)
         {
             // Cover mantendo proporção (assume imagem 16:9 como splash_loading.png)
             const float imgAspect = 16.0f / 9.0f;
@@ -737,33 +681,33 @@ void MenuSystem::Render(GLFWwindow* window)
 
             UploadQuad(m_Quad, -quadW * 0.5f, -quadH * 0.5f, quadW * 0.5f, quadH * 0.5f);
 
-            glUseProgram(m_TexProgram);
+            gfx::UseProgram(m_TexProgram);
             gfx::BindTexture(kMenuTextureUnit, m_BgTexture);
-            glUniform1i(m_TexSamplerLoc, static_cast<GLint>(kMenuTextureUnit));
-            glUniform4f(m_TexTintLoc, 0.88f, 0.90f, 0.94f, 1.0f);
-            glUniform1f(m_TexVignetteLoc, 0.35f);
-            glUniform1f(m_TexLeftGradLoc, m_Screen == MenuScreen::Settings ? 0.45f : 0.72f);
-            glUniform1f(m_TexAlphaLoc, 1.0f);
+            gfx::SetUniform(m_TexSamplerLoc, static_cast<std::int32_t>(kMenuTextureUnit));
+            gfx::SetUniform(m_TexTintLoc, glm::vec4(0.88f, 0.90f, 0.94f, 1.0f));
+            gfx::SetUniform(m_TexVignetteLoc, 0.35f);
+            gfx::SetUniform(m_TexLeftGradLoc, static_cast<float>(m_Screen == MenuScreen::Settings ? 0.45f : 0.72f));
+            gfx::SetUniform(m_TexAlphaLoc, 1.0f);
 
             gfx::DrawDynamicQuad(m_Quad);
-            glUseProgram(0);
+            gfx::UseProgram(gfx::ProgramHandle());
         }
     }
     else if (IsPauseFlow())
     {
-        if (m_BlurTarget[0] && m_TexProgram != 0)
+        if (m_BlurTarget[0] && m_TexProgram)
         {
             UploadQuad(m_Quad, -1.0f, -1.0f, 1.0f, 1.0f);
-            glUseProgram(m_TexProgram);
+            gfx::UseProgram(m_TexProgram);
             gfx::BindTexture(kMenuTextureUnit, gfx::GetColorTexture(m_BlurTarget[0]));
-            glUniform1i(m_TexSamplerLoc, static_cast<GLint>(kMenuTextureUnit));
-            glUniform4f(m_TexTintLoc, 0.68f, 0.68f, 0.70f, 1.0f);
-            glUniform1f(m_TexVignetteLoc, 0.45f);
-            glUniform1f(m_TexLeftGradLoc, m_Screen == MenuScreen::Settings ? 0.25f : 0.55f);
-            glUniform1f(m_TexAlphaLoc, 1.0f);
+            gfx::SetUniform(m_TexSamplerLoc, static_cast<std::int32_t>(kMenuTextureUnit));
+            gfx::SetUniform(m_TexTintLoc, glm::vec4(0.68f, 0.68f, 0.70f, 1.0f));
+            gfx::SetUniform(m_TexVignetteLoc, 0.45f);
+            gfx::SetUniform(m_TexLeftGradLoc, static_cast<float>(m_Screen == MenuScreen::Settings ? 0.25f : 0.55f));
+            gfx::SetUniform(m_TexAlphaLoc, 1.0f);
 
             gfx::DrawDynamicQuad(m_Quad);
-            glUseProgram(0);
+            gfx::UseProgram(gfx::ProgramHandle());
         }
     }
 
@@ -1139,7 +1083,7 @@ void MenuSystem::ActivateItem(GLFWwindow* window, int index, int dir)
             m_SelectedIndex = 0;
         }
         else if (index == 2)
-            glfwSetWindowShouldClose(window, GL_TRUE);
+            glfwSetWindowShouldClose(window, GLFW_TRUE);
     }
     else if (m_Screen == MenuScreen::InGamePause)
     {
@@ -1152,7 +1096,7 @@ void MenuSystem::ActivateItem(GLFWwindow* window, int index, int dir)
             m_SelectedIndex = 0;
         }
         else if (index == 2)
-            glfwSetWindowShouldClose(window, GL_TRUE);
+            glfwSetWindowShouldClose(window, GLFW_TRUE);
     }
     else if (m_Screen == MenuScreen::Settings)
     {

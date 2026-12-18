@@ -2,6 +2,7 @@
 // antialiasing.cpp - Implementação de FXAA (pós-processamento) e MSAA (FBO)
 // ============================================================================
 
+#include <cstdint>
 #include "antialiasing.h"
 
 #include <algorithm>
@@ -12,12 +13,13 @@
 #include "gfx/mesh.h"
 #include "gfx/render_target.h"
 #include "gfx/texture.h"
+#include "gfx/program.h"
 
 AntiAliasing g_AntiAliasing;
 
 namespace
 {
-const GLuint kFxaaTextureUnit = 14; // Livre: cena usa 0..8, material 15, splash 30, texto 31
+const std::uint32_t kFxaaTextureUnit = 14; // Livre: cena usa 0..8, material 15, splash 30, texto 31
 }
 
 AntiAliasing::AntiAliasing()
@@ -27,9 +29,6 @@ AntiAliasing::AntiAliasing()
     , m_Height(0)
     , m_MaxSamples(1)
     , m_EffectiveSamples(0)
-    , m_FxaaProgram(0)
-    , m_SceneTexUniform(-1)
-    , m_InvResUniform(-1)
 {
 }
 
@@ -54,15 +53,13 @@ void AntiAliasing::Init(int width, int height)
 
 void AntiAliasing::ReloadShaders()
 {
-    GLuint vs = LoadShader_Vertex("../../src/shaders/shader_fxaa_vertex.glsl");
-    GLuint fs = LoadShader_Fragment("../../src/shaders/shader_fxaa_fragment.glsl");
 
-    if (m_FxaaProgram != 0)
-        glDeleteProgram(m_FxaaProgram);
+    gfx::DestroyProgram(m_FxaaProgram);
 
-    m_FxaaProgram     = CreateGpuProgram(vs, fs);
-    m_SceneTexUniform = glGetUniformLocation(m_FxaaProgram, "u_scene_tex");
-    m_InvResUniform   = glGetUniformLocation(m_FxaaProgram, "u_inv_resolution");
+    m_FxaaProgram     = gfx::CreateProgramFromFiles("../../src/shaders/shader_fxaa_vertex.glsl",
+                                                "../../src/shaders/shader_fxaa_fragment.glsl");
+    m_SceneTexUniform = gfx::GetUniformLocation(m_FxaaProgram, "u_scene_tex");
+    m_InvResUniform   = gfx::GetUniformLocation(m_FxaaProgram, "u_inv_resolution");
 }
 
 void AntiAliasing::Resize(int width, int height)
@@ -218,7 +215,7 @@ void AntiAliasing::EndScenePass() const
     if (!m_Initialized)
         return;
 
-    if (m_Mode == AAMode::FXAA && m_FxaaTarget && m_FxaaProgram != 0)
+    if (m_Mode == AAMode::FXAA && m_FxaaTarget && m_FxaaProgram)
     {
         gfx::BindRenderTarget(gfx::RenderTargetHandle());
         gfx::SetViewport(0, 0, m_Width, m_Height);
@@ -227,13 +224,13 @@ void AntiAliasing::EndScenePass() const
         gfx::SetCullMode(gfx::CullMode::None);
         gfx::SetBlendMode(gfx::BlendMode::Opaque);
 
-        glUseProgram(m_FxaaProgram);
+        gfx::UseProgram(m_FxaaProgram);
         gfx::BindTexture(kFxaaTextureUnit, gfx::GetColorTexture(m_FxaaTarget));
-        glUniform1i(m_SceneTexUniform, static_cast<GLint>(kFxaaTextureUnit));
-        glUniform2f(m_InvResUniform, 1.0f / static_cast<float>(m_Width), 1.0f / static_cast<float>(m_Height));
+        gfx::SetUniform(m_SceneTexUniform, static_cast<std::int32_t>(kFxaaTextureUnit));
+        gfx::SetUniform(m_InvResUniform, glm::vec2(1.0f / static_cast<float>(m_Width), 1.0f / static_cast<float>(m_Height)));
 
         gfx::Draw(m_FullscreenTriangle, 3);
-        glUseProgram(0);
+        gfx::UseProgram(gfx::ProgramHandle());
 
         gfx::SetDepthTest(true);
         gfx::SetCullMode(gfx::CullMode::Back);
@@ -251,11 +248,7 @@ void AntiAliasing::Destroy()
     DestroyFramebuffers();
 
     gfx::DestroyMesh(m_FullscreenTriangle);
-    if (m_FxaaProgram != 0)
-    {
-        glDeleteProgram(m_FxaaProgram);
-        m_FxaaProgram = 0;
-    }
+    gfx::DestroyProgram(m_FxaaProgram);
 
     m_Initialized = false;
 }

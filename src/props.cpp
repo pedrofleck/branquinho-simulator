@@ -1,3 +1,4 @@
+#include <cstdint>
 #include "props.h"
 
 #include <algorithm>
@@ -11,7 +12,6 @@
 #include <string>
 #include <vector>
 
-#include <glad/glad.h>
 #include <GLFW/glfw3.h>
 #include <glm/gtc/type_ptr.hpp>
 
@@ -2086,7 +2086,7 @@ void PropManager::BuildSpeedBumpMesh(
         gfx::ResizeBuffer(mesh.ebo, indices.size() * sizeof(unsigned int), indices.data());
     }
 
-    mesh.index_count = static_cast<GLsizei>(indices.size());
+    mesh.index_count = static_cast<std::int32_t>(indices.size());
 }
 
 void PropManager::DrawSpeedBumpMesh(const SpeedBumpGpuMesh& mesh, const glm::vec3& tint, float alpha) const
@@ -2116,7 +2116,7 @@ void PropManager::Destroy()
     }
 }
 
-void PropManager::DrawCatalogInstanced(const PropCatalogEntry& cat, GLsizei instance_count) const
+void PropManager::DrawCatalogInstanced(const PropCatalogEntry& cat, std::int32_t instance_count) const
 {
     if (instance_count <= 0)
         return;
@@ -2333,7 +2333,7 @@ void PropManager::Draw(const glm::mat4& view, const glm::mat4& projection, const
         }
         gfx::UpdateBuffer(cat.instance_vbo, 0, cat.visible_matrices.size() * sizeof(glm::mat4), cat.visible_matrices.data());
 
-        DrawCatalogInstanced(cat, static_cast<GLsizei>(cat.visible_matrices.size()));
+        DrawCatalogInstanced(cat, static_cast<std::int32_t>(cat.visible_matrices.size()));
     }
     if (any_instanced)
         gfx::SetInstancing(false);

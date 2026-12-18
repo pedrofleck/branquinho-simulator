@@ -13,8 +13,8 @@
 //   - Espuma orgânica de contato e até 32 ripples reativos (substitui o mais fraco)
 // ============================================================================
 
+#include <cstdint>
 #include <vector>
-#include <glad/glad.h>
 #include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -24,6 +24,7 @@
 #include "gfx/uniform_buffer.h"
 #include "gfx/texture.h"
 #include "gfx/render_target.h"
+#include "gfx/program.h"
 
 class Camera;
 class Bus;
@@ -119,7 +120,7 @@ public:
     bool SampleSurfaceHeight(float world_x, float world_z, float& out_y) const;
 
     void SetQuality(int quality);
-    bool  IsReady() const { return m_Initialized && m_HasWaterMesh && m_ProgramID != 0; }
+    bool  IsReady() const { return m_Initialized && m_HasWaterMesh && m_ProgramID; }
     float GetWaterPlaneY() const { return m_WaterPlaneY; }
     bool  ShouldRenderPlanarReflection(const glm::vec3& cam_pos, double cur_time = -1.0) const;
 
@@ -180,20 +181,20 @@ private:
     glm::vec4 m_WakePoints[kMaxWakePoints];
 
     // Programa de shader e uniforms da água
-    GLuint m_ProgramID;
+    gfx::ProgramHandle m_ProgramID;
     mutable gfx::UniformBuffer m_WaterUbo; // gfx::WaterBlock (tempo, WaterConfig, ondas, ripples, esteiras)
-    GLint  m_ModelUniform;
-    GLint  m_NormalMapUniform;
-    GLint  m_DetailMapUniform;
-    GLint  m_ReflectionTexUniform;
-    GLint  m_RefractionColorUniform;
-    GLint  m_RefractionDepthUniform;
+    gfx::UniformLocation  m_ModelUniform;
+    gfx::UniformLocation  m_NormalMapUniform;
+    gfx::UniformLocation  m_DetailMapUniform;
+    gfx::UniformLocation  m_ReflectionTexUniform;
+    gfx::UniformLocation  m_RefractionColorUniform;
+    gfx::UniformLocation  m_RefractionDepthUniform;
 
     // Geometria da superfície
     gfx::MeshHandle   m_Mesh;
     gfx::BufferHandle m_Vbo;
     gfx::BufferHandle m_Ebo;
-    GLsizei           m_IndexCount;
+    std::int32_t           m_IndexCount;
 
     // Texturas procedurais tileáveis
     gfx::TextureHandle m_NormalMapTex;

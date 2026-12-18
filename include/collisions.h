@@ -1,7 +1,6 @@
 #ifndef _COLLISIONS_H
 #define _COLLISIONS_H
 
-#include <glad/glad.h>
 #include <glm/glm.hpp>
 #include <vector>
 

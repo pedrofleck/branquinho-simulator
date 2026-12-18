@@ -16,12 +16,12 @@
 
 #include <string>
 #include <vector>
-#include <glad/glad.h>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 #include <glm/mat4x4.hpp>
 
 #include "gfx/mesh.h"
+#include "gfx/program.h"
 #include "gfx/render_target.h"
 #include "gfx/uniform_buffer.h"
 
@@ -224,19 +224,19 @@ private:
     mutable gfx::UniformBuffer lighting_ubo; // Buffer do gfx::LightingBlock
 
     bool   glare_gl_initialized;
-    GLuint glare_program_id;
+    gfx::ProgramHandle glare_program_id;
     gfx::DynamicQuad glare_quad; // (x, y) + (u, v) do glare de faróis e postes
-    GLint  glare_loc_col;
-    GLint  glare_loc_str;
-    GLint  glare_loc_star;
-    GLint  glare_loc_strk;
-    GLint  glare_loc_mode;
+    gfx::UniformLocation  glare_loc_col;
+    gfx::UniformLocation  glare_loc_str;
+    gfx::UniformLocation  glare_loc_star;
+    gfx::UniformLocation  glare_loc_strk;
+    gfx::UniformLocation  glare_loc_mode;
 
     // Recursos do Sol no céu, God Rays e Lens Flare solar
     bool   sun_gl_initialized;
-    GLuint sun_disc_program_id;
-    GLuint sun_occ_program_id;
-    GLuint sun_post_program_id;
+    gfx::ProgramHandle sun_disc_program_id;
+    gfx::ProgramHandle sun_occ_program_id;
+    gfx::ProgramHandle sun_post_program_id;
     gfx::DynamicQuad sun_quad;   // (x, y) + (u, v) do disco solar, oclusão e god rays
     gfx::RenderTargetHandle sun_depth_target; // Cópia da profundidade da cena (textura amostrável)
     gfx::RenderTargetHandle sun_occ_target;   // Oclusão do Sol em 1/4 de resolução

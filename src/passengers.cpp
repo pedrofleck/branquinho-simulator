@@ -1,3 +1,4 @@
+#include <cstdint>
 #include "passengers.h"
 
 #include <algorithm>
@@ -14,6 +15,7 @@
 #include "scene.h"
 #include "gfx/render_state.h"
 #include "gfx/render_target.h"
+#include "gfx/program.h"
 
 void TextRendering_PrintStringOutlinedCentered(
     GLFWwindow*        window,
@@ -37,42 +39,6 @@ const float kPi                 = 3.14159265358979323846f;
 const int kRouteOrder[] = { 27, 776, 26, 24, 23, 21, 129, 19, 33, 32, 29, 780, 28 };
 const size_t kRouteOrderCount = sizeof(kRouteOrder) / sizeof(kRouteOrder[0]);
 
-GLuint CompileMarkerShader(GLenum type, const char* src)
-{
-    GLuint shader = glCreateShader(type);
-    glShaderSource(shader, 1, &src, NULL);
-    glCompileShader(shader);
-    GLint ok = GL_FALSE;
-    glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
-    if (!ok)
-    {
-        char log[512];
-        glGetShaderInfoLog(shader, sizeof(log), NULL, log);
-        std::fprintf(stderr, "Marker shader compile error: %s\n", log);
-    }
-    return shader;
-}
-
-GLuint LinkMarkerProgram(const char* vs_src, const char* fs_src)
-{
-    GLuint vs = CompileMarkerShader(GL_VERTEX_SHADER, vs_src);
-    GLuint fs = CompileMarkerShader(GL_FRAGMENT_SHADER, fs_src);
-    GLuint prog = glCreateProgram();
-    glAttachShader(prog, vs);
-    glAttachShader(prog, fs);
-    glLinkProgram(prog);
-    GLint ok = GL_FALSE;
-    glGetProgramiv(prog, GL_LINK_STATUS, &ok);
-    if (!ok)
-    {
-        char log[512];
-        glGetProgramInfoLog(prog, sizeof(log), NULL, log);
-        std::fprintf(stderr, "Marker shader link error: %s\n", log);
-    }
-    glDeleteShader(vs);
-    glDeleteShader(fs);
-    return prog;
-}
 } // namespace
 
 // Malha com posição vec3 (location 0) seguida de um segundo atributo (location 1)
@@ -110,8 +76,6 @@ PassengerSystem::PassengerSystem()
     , show_nav_arrow(true)
     , anim_time(0.0)
     , gl_initialized(false)
-    , cylinder_program_id(0)
-    , arrow_program_id(0)
     , cylinder_vert_count(0)
     , ring_vert_count(0)
     , arrow_vert_count(0)
@@ -981,7 +945,7 @@ void PassengerSystem::InitGLResources()
         }
     )glsl";
 
-    cylinder_program_id = LinkMarkerProgram(cyl_vs, cyl_fs);
+    cylinder_program_id = gfx::CreateProgramFromSource(cyl_vs, cyl_fs, "stop marker");
 
     const char* arrow_vs = R"glsl(
         #version 330 core
@@ -1019,7 +983,7 @@ void PassengerSystem::InitGLResources()
         }
     )glsl";
 
-    arrow_program_id = LinkMarkerProgram(arrow_vs, arrow_fs);
+    arrow_program_id = gfx::CreateProgramFromSource(arrow_vs, arrow_fs, "next stop arrow");
 
     // 1. Cilindro aberto (48 segmentos radiais)
     const int segs = 48;
@@ -1043,7 +1007,7 @@ void PassengerSystem::InitGLResources()
         cyl_verts.push_back(x1); cyl_verts.push_back(1.0f); cyl_verts.push_back(z1); cyl_verts.push_back(u1); cyl_verts.push_back(1.0f);
         cyl_verts.push_back(x0); cyl_verts.push_back(1.0f); cyl_verts.push_back(z0); cyl_verts.push_back(u0); cyl_verts.push_back(1.0f);
     }
-    cylinder_vert_count = static_cast<GLsizei>(cyl_verts.size() / 5);
+    cylinder_vert_count = static_cast<std::int32_t>(cyl_verts.size() / 5);
     cylinder_vbo  = gfx::CreateBuffer(cyl_verts.size() * sizeof(float), cyl_verts.data(), gfx::BufferUsage::Static);
     cylinder_mesh = gfx::CreateMesh(PosAttrMeshDesc(cylinder_vbo, 5, gfx::VertexFormat::Float2));
 
@@ -1061,7 +1025,7 @@ void PassengerSystem::InitGLResources()
         ring_verts.push_back(x0);   ring_verts.push_back(0.02f); ring_verts.push_back(z0);   ring_verts.push_back(1.0f); ring_verts.push_back(0.0f);
         ring_verts.push_back(x1);   ring_verts.push_back(0.02f); ring_verts.push_back(z1);   ring_verts.push_back(1.0f); ring_verts.push_back(0.0f);
     }
-    ring_vert_count = static_cast<GLsizei>(ring_verts.size() / 5);
+    ring_vert_count = static_cast<std::int32_t>(ring_verts.size() / 5);
     ring_vbo  = gfx::CreateBuffer(ring_verts.size() * sizeof(float), ring_verts.data(), gfx::BufferUsage::Static);
     ring_mesh = gfx::CreateMesh(PosAttrMeshDesc(ring_vbo, 5, gfx::VertexFormat::Float2));
 
@@ -1122,7 +1086,7 @@ void PassengerSystem::InitGLResources()
     push_quad(hbT, hbL, htL, htT); // lateral esquerda da ponta
     push_quad(hbR, hbT, htT, htR); // lateral direita da ponta
 
-    arrow_vert_count = static_cast<GLsizei>(arrow_verts.size() / 6);
+    arrow_vert_count = static_cast<std::int32_t>(arrow_verts.size() / 6);
     arrow_vbo  = gfx::CreateBuffer(arrow_verts.size() * sizeof(float), arrow_verts.data(), gfx::BufferUsage::Static);
     arrow_mesh = gfx::CreateMesh(PosAttrMeshDesc(arrow_vbo, 6, gfx::VertexFormat::Float3));
 }
@@ -1137,7 +1101,7 @@ void PassengerSystem::DrawStopGroundMarker(const glm::mat4& view, const glm::mat
         return;
 
     InitGLResources();
-    if (cylinder_program_id == 0)
+    if (!cylinder_program_id)
         return;
 
     const BusStopState& s = stops[static_cast<size_t>(exp_idx)];
@@ -1161,34 +1125,34 @@ void PassengerSystem::DrawStopGroundMarker(const glm::mat4& view, const glm::mat
     gfx::SetDepthTest(true);
     gfx::SetDepthWrite(false);
 
-    glUseProgram(cylinder_program_id);
-    GLint loc_mvp   = glGetUniformLocation(cylinder_program_id, "u_mvp");
-    GLint loc_time  = glGetUniformLocation(cylinder_program_id, "u_time");
-    GLint loc_alpha = glGetUniformLocation(cylinder_program_id, "u_alpha");
-    GLint loc_mode  = glGetUniformLocation(cylinder_program_id, "u_mode");
+    gfx::UseProgram(cylinder_program_id);
+    gfx::UniformLocation loc_mvp   = gfx::GetUniformLocation(cylinder_program_id, "u_mvp");
+    gfx::UniformLocation loc_time  = gfx::GetUniformLocation(cylinder_program_id, "u_time");
+    gfx::UniformLocation loc_alpha = gfx::GetUniformLocation(cylinder_program_id, "u_alpha");
+    gfx::UniformLocation loc_mode  = gfx::GetUniformLocation(cylinder_program_id, "u_mode");
 
-    if (loc_time >= 0)
-        glUniform1f(loc_time, static_cast<float>(anim_time));
+    if (loc_time)
+        gfx::SetUniform(loc_time, static_cast<float>(static_cast<float>(anim_time)));
 
     // Passada 1: anel luminoso no chão
     gfx::SetBlendMode(gfx::BlendMode::Alpha);
-    if (loc_mvp >= 0)   glUniformMatrix4fv(loc_mvp, 1, GL_FALSE, glm::value_ptr(mvp_ring));
-    if (loc_alpha >= 0) glUniform1f(loc_alpha, base_alpha);
-    if (loc_mode >= 0)  glUniform1i(loc_mode, 1);
+    if (loc_mvp)   gfx::SetUniform(loc_mvp, glm::mat4(mvp_ring));
+    if (loc_alpha) gfx::SetUniform(loc_alpha, static_cast<float>(base_alpha));
+    if (loc_mode)  gfx::SetUniform(loc_mode, 1);
     gfx::Draw(ring_mesh, static_cast<std::uint32_t>(ring_vert_count));
 
     // Passada 2: cilindro externo translúcido
-    if (loc_mvp >= 0)   glUniformMatrix4fv(loc_mvp, 1, GL_FALSE, glm::value_ptr(mvp_cyl));
-    if (loc_mode >= 0)  glUniform1i(loc_mode, 0);
+    if (loc_mvp)   gfx::SetUniform(loc_mvp, glm::mat4(mvp_cyl));
+    if (loc_mode)  gfx::SetUniform(loc_mode, 0);
     gfx::Draw(cylinder_mesh, static_cast<std::uint32_t>(cylinder_vert_count));
 
     // Passada 3: brilho aditivo interno com raios subindo
     gfx::SetBlendMode(gfx::BlendMode::AlphaAdditive);
-    if (loc_mvp >= 0)   glUniformMatrix4fv(loc_mvp, 1, GL_FALSE, glm::value_ptr(mvp_inner));
-    if (loc_alpha >= 0) glUniform1f(loc_alpha, base_alpha * 0.20f);
+    if (loc_mvp)   gfx::SetUniform(loc_mvp, glm::mat4(mvp_inner));
+    if (loc_alpha) gfx::SetUniform(loc_alpha, static_cast<float>(base_alpha * 0.20f));
     gfx::Draw(cylinder_mesh, static_cast<std::uint32_t>(cylinder_vert_count));
 
-    glUseProgram(0);
+    gfx::UseProgram(gfx::ProgramHandle());
     gfx::SetBlendMode(gfx::BlendMode::Opaque);
     gfx::SetDepthWrite(true);
     gfx::SetCullMode(gfx::CullMode::Back);
@@ -1209,7 +1173,7 @@ void PassengerSystem::DrawNavArrowOverlay(GLFWwindow* window, const glm::mat4& v
         return;
 
     InitGLResources();
-    if (arrow_program_id == 0)
+    if (!arrow_program_id)
         return;
 
     const float aspect  = static_cast<float>(win_w) / static_cast<float>(win_h);
@@ -1219,13 +1183,13 @@ void PassengerSystem::DrawNavArrowOverlay(GLFWwindow* window, const glm::mat4& v
 
     auto draw_3d_arrow = [&](const glm::mat4& model_mat, float r, float g, float b)
     {
-        glUseProgram(arrow_program_id);
-        GLint loc_model = glGetUniformLocation(arrow_program_id, "u_model");
-        GLint loc_proj  = glGetUniformLocation(arrow_program_id, "u_proj");
-        GLint loc_col   = glGetUniformLocation(arrow_program_id, "u_color");
-        if (loc_model >= 0) glUniformMatrix4fv(loc_model, 1, GL_FALSE, glm::value_ptr(model_mat));
-        if (loc_proj >= 0)  glUniformMatrix4fv(loc_proj, 1, GL_FALSE, glm::value_ptr(proj));
-        if (loc_col >= 0)   glUniform3f(loc_col, r, g, b);
+        gfx::UseProgram(arrow_program_id);
+        gfx::UniformLocation loc_model = gfx::GetUniformLocation(arrow_program_id, "u_model");
+        gfx::UniformLocation loc_proj  = gfx::GetUniformLocation(arrow_program_id, "u_proj");
+        gfx::UniformLocation loc_col   = gfx::GetUniformLocation(arrow_program_id, "u_color");
+        if (loc_model) gfx::SetUniform(loc_model, glm::mat4(model_mat));
+        if (loc_proj)  gfx::SetUniform(loc_proj, glm::mat4(proj));
+        if (loc_col)   gfx::SetUniform(loc_col, glm::vec3(r, g, b));
 
         // Passada 1 (Depth pre-pass): evita sobreposição interna na transparência
         gfx::SetColorWrite(false);
@@ -1241,7 +1205,7 @@ void PassengerSystem::DrawNavArrowOverlay(GLFWwindow* window, const glm::mat4& v
         gfx::SetBlendMode(gfx::BlendMode::Alpha);
         gfx::Draw(arrow_mesh, static_cast<std::uint32_t>(arrow_vert_count));
 
-        glUseProgram(0);
+        gfx::UseProgram(gfx::ProgramHandle());
     };
 
     if (show_status_icons)

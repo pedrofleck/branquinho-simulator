@@ -1,6 +1,7 @@
 #ifndef _PROPS_H
 #define _PROPS_H
 
+#include <cstdint>
 #include <string>
 #include <vector>
 #include <glm/mat4x4.hpp>
@@ -221,7 +222,7 @@ private:
 
     void DrawPropObject(const PropCatalogEntry& cat, const glm::mat4& model_mat, const glm::vec3& tint, float alpha) const;
     void InitCatalogInstancing(PropCatalogEntry& cat);
-    void DrawCatalogInstanced(const PropCatalogEntry& cat, GLsizei instance_count) const;
+    void DrawCatalogInstanced(const PropCatalogEntry& cat, std::int32_t instance_count) const;
 
     struct SpeedBumpGpuMesh
     {
@@ -229,7 +230,7 @@ private:
         gfx::MeshHandle   mesh;
         gfx::BufferHandle vbo;
         gfx::BufferHandle ebo;
-        GLsizei           index_count = 0;
+        std::int32_t           index_count = 0;
     };
     mutable std::vector<SpeedBumpGpuMesh> speed_bump_meshes;
     mutable SpeedBumpGpuMesh              ghost_bump_mesh;

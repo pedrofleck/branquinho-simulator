@@ -25,7 +25,6 @@
 #include <string>
 #include <vector>
 
-#include <glad/glad.h>
 #include <GLFW/glfw3.h>
 #include <glm/gtc/type_ptr.hpp>
 
@@ -52,6 +51,9 @@
 #include "gfx/object_uniforms.h"
 #include "gfx/render_state.h"
 #include "gfx/render_target.h"
+#include "gfx/device.h"
+#include "gfx/program.h"
+#include "gfx/texture.h"
 
 extern float g_HudScale;
 
@@ -129,7 +131,7 @@ int main(int argc, char* argv[])
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
 
     #ifdef __APPLE__
-    glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
+    glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
     #endif
 
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
@@ -220,8 +222,12 @@ int main(int argc, char* argv[])
     // Definimos o contexto OpenGL da janela criada como o ativo na thread atual
     glfwMakeContextCurrent(window);
 
-    // Carregamos todos os ponteiros de funções OpenGL 3.3 via GLAD
-    gladLoadGLLoader((GLADloadproc)glfwGetProcAddress);
+    // Carrega as funções da API gráfica (OpenGL 3.3 via GLAD) a partir do contexto da janela
+    if (!gfx::InitializeDevice(glfwGetProcAddress))
+    {
+        fprintf(stderr, "ERROR: falha ao carregar as funções do OpenGL.\n");
+        std::exit(EXIT_FAILURE);
+    }
 
     // Exibe e foca a janela antes de aplicar fullscreen (evita que o DWM/Windows reverta o modo ao exibir)
     if (!g_IsFullscreen)
@@ -246,11 +252,8 @@ int main(int argc, char* argv[])
            g_IsFullscreen ? "fullscreen" : "janela", fbWidth, fbHeight);
 
     // Exibimos informações da GPU no terminal para diagnóstico
-    const GLubyte *vendor      = glGetString(GL_VENDOR);
-    const GLubyte *renderer    = glGetString(GL_RENDERER);
-    const GLubyte *glversion   = glGetString(GL_VERSION);
-    const GLubyte *glslversion = glGetString(GL_SHADING_LANGUAGE_VERSION);
-    printf("GPU: %s, %s, OpenGL %s, GLSL %s\n", vendor, renderer, glversion, glslversion);
+    const gfx::DeviceInfo gpu = gfx::GetDeviceInfo();
+    printf("GPU: %s, %s, %s, %s\n", gpu.vendor.c_str(), gpu.renderer.c_str(), gpu.api.c_str(), gpu.shading_language.c_str());
 
     // ------------------------------------------------------------------------
     // 2. Splash Screens e Carregamento Assíncrono (Thread CPU + Upload Fatiado GPU)
@@ -261,8 +264,7 @@ int main(int argc, char* argv[])
     // Compila e linka vertex e fragment shaders na thread principal antes do worker
     LoadShadersFromFiles();
 
-    GLint maxTexSize = 8192;
-    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTexSize);
+    const int maxTexSize = gfx::GetMaxTextureSize();
 
     SceneAsyncLoader loader;
     loader.Start(static_cast<int>(maxTexSize));
@@ -498,7 +500,7 @@ int main(int argc, char* argv[])
                 glm::vec3 m_cam_pos;
                 g_Mirrors.BeginPass(i, bus_M, m_view, m_proj, m_cam_pos, 0.0);
                 gfx::Clear(true, true, glm::vec4(w_sky_color.r, w_sky_color.g, w_sky_color.b, 1.0f));
-                glUseProgram(g_GpuProgramID);
+                gfx::UseProgram(g_GpuProgramID);
                 g_Lighting.UploadUniformBlock(true, w_focus_pos);
                 gfx::SetSatelliteTerrain(false);
                 gfx::SetWaterSystemActive(false);
@@ -514,7 +516,7 @@ int main(int argc, char* argv[])
         {
             g_Water.BeginReflectionPass();
             gfx::Clear(true, true, glm::vec4(w_sky_color.r, w_sky_color.g, w_sky_color.b, 1.0f));
-            glUseProgram(g_GpuProgramID);
+            gfx::UseProgram(g_GpuProgramID);
             g_Lighting.UploadUniformBlock(true, w_focus_pos);
             gfx::SetSatelliteTerrain(false);
             gfx::SetWaterSystemActive(true);
@@ -531,14 +533,14 @@ int main(int argc, char* argv[])
 
         g_AntiAliasing.BeginScenePass();
         gfx::Clear(true, true, glm::vec4(w_sky_color.r, w_sky_color.g, w_sky_color.b, 1.0f));
-        glUseProgram(g_GpuProgramID);
+        gfx::UseProgram(g_GpuProgramID);
         g_Lighting.UploadUniformBlock(true, w_focus_pos);
         gfx::SetSatelliteTerrain(false);
         gfx::SetWaterSystemActive(w_water_active);
         renderOpaqueScene(w_view, w_projection, w_cam_pos, g_Bus.position, w_focus_pos, false, false, false, false, glm::vec4(0.0f));
         g_Skybox.Draw(w_view, w_projection, g_Lighting, true, 0.0f);
         g_Lighting.DrawSunSkyDisc(w_view, w_projection);
-        glUseProgram(g_GpuProgramID);
+        gfx::UseProgram(g_GpuProgramID);
         if (w_water_active)
         {
             if (g_Water.config.enable_refraction)
@@ -548,7 +550,7 @@ int main(int argc, char* argv[])
             }
             g_Water.Draw(w_view, w_projection, w_cam_pos, g_Lighting, true, w_focus_pos,
                          g_Camera.use_perspective, g_Camera.nearplane, g_Camera.farplane);
-            glUseProgram(g_GpuProgramID);
+            gfx::UseProgram(g_GpuProgramID);
         }
         g_Bus.DrawGlass(*branquinhomodel);
         g_Smoke.Draw(w_view, w_projection, w_cam_pos, g_Lighting, g_Bus, true, w_focus_pos);
@@ -556,8 +558,8 @@ int main(int argc, char* argv[])
         g_AntiAliasing.EndScenePass();
         g_Lighting.DrawSunPostEffects(window, w_view, w_projection);
         g_Lighting.DrawCameraLightGlare(window, w_view, w_projection, w_cam_pos);
-        glUseProgram(0);
-        glFinish();
+        gfx::UseProgram(gfx::ProgramHandle());
+        gfx::WaitIdle();
     }
 
     g_Menu.Init(curFbW, curFbH);
@@ -720,7 +722,7 @@ int main(int argc, char* argv[])
                 glm::vec3 mirror_cam_pos;
                 g_Mirrors.BeginPass(i, bus_M, mirror_view, mirror_proj, mirror_cam_pos, curTime);
                 gfx::Clear(true, true, glm::vec4(sky_color.r, sky_color.g, sky_color.b, 1.0f));
-                glUseProgram(g_GpuProgramID);
+                gfx::UseProgram(g_GpuProgramID);
                 g_Lighting.UploadUniformBlock(!is_free_cam, active_focus_pos);
                 gfx::SetSatelliteTerrain(false);
                 gfx::SetWaterSystemActive(false);
@@ -737,7 +739,7 @@ int main(int argc, char* argv[])
             g_Water.BeginReflectionPass(curTime);
             gfx::Clear(true, true, glm::vec4(sky_color.r, sky_color.g, sky_color.b, 1.0f));
 
-            glUseProgram(g_GpuProgramID);
+            gfx::UseProgram(g_GpuProgramID);
             g_Lighting.UploadUniformBlock(!is_free_cam, active_focus_pos);
             gfx::SetSatelliteTerrain(false);
             gfx::SetWaterSystemActive(true);
@@ -752,7 +754,7 @@ int main(int argc, char* argv[])
             // Desenha o skybox e o disco solar no céu para aparecerem refletidos na superfície do lago
             g_Skybox.Draw(refl_view, projection, g_Lighting, !is_free_cam, static_cast<float>(curTime));
             g_Lighting.DrawSunSkyDisc(refl_view, projection);
-            glUseProgram(g_GpuProgramID);
+            gfx::UseProgram(g_GpuProgramID);
 
             g_Water.EndReflectionPass();
         }
@@ -762,7 +764,7 @@ int main(int argc, char* argv[])
 
         gfx::Clear(true, true, glm::vec4(sky_color.r, sky_color.g, sky_color.b, 1.0f));
 
-        glUseProgram(g_GpuProgramID);
+        gfx::UseProgram(g_GpuProgramID);
         g_Lighting.UploadUniformBlock(!is_free_cam && !is_satellite_mode, active_focus_pos);
         gfx::SetSatelliteTerrain(is_satellite_mode);
         gfx::SetWaterSystemActive(water_active);
@@ -772,7 +774,7 @@ int main(int argc, char* argv[])
         // Skybox HDR dinâmico + Sol visual no céu (z = 1.0, ocluídos por montanhas/prédios/árvores e visíveis através dos vidros/água)
         g_Skybox.Draw(view, projection, g_Lighting, !is_free_cam && !is_satellite_mode, static_cast<float>(curTime));
         g_Lighting.DrawSunSkyDisc(view, projection);
-        glUseProgram(g_GpuProgramID);
+        gfx::UseProgram(g_GpuProgramID);
 
         // 3. Captura cor + profundidade da cena opaca (se refração ativa) e renderiza a superfície da água
         if (water_active)
@@ -799,7 +801,7 @@ int main(int argc, char* argv[])
                 g_Camera.farplane
             );
 
-            glUseProgram(g_GpuProgramID);
+            gfx::UseProgram(g_GpuProgramID);
         }
 
         // Vidros do ônibus por último: são translúcidos e precisam do resto da cena (incluindo água) já desenhado atrás deles
@@ -815,7 +817,7 @@ int main(int argc, char* argv[])
             !is_free_cam && !is_satellite_mode,
             active_focus_pos
         );
-        glUseProgram(g_GpuProgramID);
+        gfx::UseProgram(g_GpuProgramID);
 
         // Marcador 3D luminoso estilo GTA PS2 no centro da próxima parada da rota
         g_Passengers.DrawStopGroundMarker(view, projection, g_Bus);
@@ -1119,7 +1121,7 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
 {
     // Shift + ESC fecha a janela da aplicação a qualquer momento (inclusive durante a splash screen); Alt + F4 também fecha pelo sistema
     if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS && (mod & GLFW_MOD_SHIFT))
-        glfwSetWindowShouldClose(window, GL_TRUE);
+        glfwSetWindowShouldClose(window, GLFW_TRUE);
 
     // Alt + Enter alterna entre modo tela cheia e modo janela a qualquer momento (inclusive na splash screen)
     if ((key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER) &&

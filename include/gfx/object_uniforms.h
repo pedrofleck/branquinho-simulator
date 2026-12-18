@@ -20,11 +20,13 @@
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 
+#include "gfx/program.h"
+
 namespace gfx
 {
 
 // Busca as locations no programa recém-linkado (chamar após cada (re)link).
-void BindObjectUniformLocations(unsigned int program);
+void BindObjectUniformLocations(ProgramHandle program);
 
 void SetModelMatrix(const glm::mat4& model);
 void SetObjectId(int object_id);                 // Constantes PLANE, BUS, PROP, ... de shader_fragment.glsl

@@ -12,6 +12,7 @@
 // funções de álgebra linear de "matrices.h" para cálculos com vetores homogêneos.
 // ============================================================================
 
+#include <cstdint>
 #include "lighting.h"
 
 #include <cmath>
@@ -31,6 +32,7 @@
 #include "gfx/render_state.h"
 #include "gfx/mesh.h"
 #include "gfx/texture.h"
+#include "gfx/program.h"
 
 void TextRendering_PrintString(GLFWwindow* window, const std::string &str, float x, float y, float scale = 1.0f);
 float TextRendering_CharWidth(GLFWwindow* window);
@@ -59,16 +61,7 @@ Lighting::Lighting()
     , bus_rear_lights_active(false)
     , bus_blinker_light_count(0)
     , glare_gl_initialized(false)
-    , glare_program_id(0)
-    , glare_loc_col(-1)
-    , glare_loc_str(-1)
-    , glare_loc_star(-1)
-    , glare_loc_strk(-1)
-    , glare_loc_mode(-1)
     , sun_gl_initialized(false)
-    , sun_disc_program_id(0)
-    , sun_occ_program_id(0)
-    , sun_post_program_id(0)
     , sun_fb_w(0)
     , sun_fb_h(0)
     , sun_occ_w(0)
@@ -1068,26 +1061,13 @@ void Lighting::InitGlareResources()
         }
     )glsl";
 
-    auto compile = [](GLenum type, const char* src) -> GLuint {
-        GLuint s = glCreateShader(type);
-        glShaderSource(s, 1, &src, NULL);
-        glCompileShader(s);
-        return s;
-    };
-    GLuint vs = compile(GL_VERTEX_SHADER, vs_src);
-    GLuint fs = compile(GL_FRAGMENT_SHADER, fs_src);
-    glare_program_id = glCreateProgram();
-    glAttachShader(glare_program_id, vs);
-    glAttachShader(glare_program_id, fs);
-    glLinkProgram(glare_program_id);
-    glDeleteShader(vs);
-    glDeleteShader(fs);
+    glare_program_id = gfx::CreateProgramFromSource(vs_src, fs_src, "light glare");
 
-    glare_loc_col  = glGetUniformLocation(glare_program_id, "u_color");
-    glare_loc_str  = glGetUniformLocation(glare_program_id, "u_strength");
-    glare_loc_star = glGetUniformLocation(glare_program_id, "u_starburst");
-    glare_loc_strk = glGetUniformLocation(glare_program_id, "u_streak");
-    glare_loc_mode = glGetUniformLocation(glare_program_id, "u_mode");
+    glare_loc_col  = gfx::GetUniformLocation(glare_program_id, "u_color");
+    glare_loc_str  = gfx::GetUniformLocation(glare_program_id, "u_strength");
+    glare_loc_star = gfx::GetUniformLocation(glare_program_id, "u_starburst");
+    glare_loc_strk = gfx::GetUniformLocation(glare_program_id, "u_streak");
+    glare_loc_mode = gfx::GetUniformLocation(glare_program_id, "u_mode");
 
     glare_quad = gfx::CreateDynamicQuad(gfx::QuadLayout::Vec2Vec2);
 }
@@ -1206,7 +1186,7 @@ void Lighting::DrawCameraLightGlare(
         return;
 
     InitGlareResources();
-    if (glare_program_id == 0)
+    if (!glare_program_id)
         return;
 
     auto smoothstep_f = [](float e0, float e1, float x) -> float {
@@ -1219,12 +1199,12 @@ void Lighting::DrawCameraLightGlare(
     gfx::SetDepthWrite(false);
     gfx::SetBlendMode(gfx::BlendMode::Additive);
 
-    glUseProgram(glare_program_id);
-    GLint loc_col   = glare_loc_col;
-    GLint loc_str   = glare_loc_str;
-    GLint loc_star  = glare_loc_star;
-    GLint loc_strk  = glare_loc_strk;
-    GLint loc_mode  = glare_loc_mode;
+    gfx::UseProgram(glare_program_id);
+    const gfx::UniformLocation loc_col   = glare_loc_col;
+    const gfx::UniformLocation loc_str   = glare_loc_str;
+    const gfx::UniformLocation loc_star  = glare_loc_star;
+    const gfx::UniformLocation loc_strk  = glare_loc_strk;
+    const gfx::UniformLocation loc_mode  = glare_loc_mode;
 
     auto draw_quad = [&](float ndc_x, float ndc_y, float rad_x_px, float rad_y_px)
     {
@@ -1281,19 +1261,19 @@ void Lighting::DrawCameraLightGlare(
 
         const float base_rad = std::max(24.0f, std::min(220.0f, (110.0f + 70.0f * src.strength) / (0.45f + 0.10f * dist)));
 
-        if (loc_col >= 0)  glUniform3fv(loc_col, 1, glm::value_ptr(src.color));
-        if (loc_str >= 0)  glUniform1f(loc_str, std::min(0.85f, s));
-        if (loc_star >= 0) glUniform1f(loc_star, src.starburst);
-        if (loc_strk >= 0) glUniform1f(loc_strk, src.streak);
-        if (loc_mode >= 0) glUniform1i(loc_mode, 0);
+        if (loc_col)  gfx::SetUniform(loc_col, glm::vec3(src.color));
+        if (loc_str)  gfx::SetUniform(loc_str, static_cast<float>(std::min(0.85f, s)));
+        if (loc_star) gfx::SetUniform(loc_star, static_cast<float>(src.starburst));
+        if (loc_strk) gfx::SetUniform(loc_strk, static_cast<float>(src.streak));
+        if (loc_mode) gfx::SetUniform(loc_mode, 0);
         draw_quad(ndc_x, ndc_y, base_rad * 1.20f, base_rad);
 
         if (src.causes_veil && s > 0.15f)
         {
-            if (loc_mode >= 0) glUniform1i(loc_mode, 1);
-            if (loc_str >= 0)  glUniform1f(loc_str, std::min(0.40f, s * 0.30f));
+            if (loc_mode) gfx::SetUniform(loc_mode, 1);
+            if (loc_str)  gfx::SetUniform(loc_str, static_cast<float>(std::min(0.40f, s * 0.30f)));
             draw_quad(-0.45f * ndc_x, -0.45f * ndc_y, 44.0f, 44.0f);
-            if (loc_str >= 0)  glUniform1f(loc_str, std::min(0.32f, s * 0.22f));
+            if (loc_str)  gfx::SetUniform(loc_str, static_cast<float>(std::min(0.32f, s * 0.22f)));
             draw_quad(0.35f * ndc_x, 0.35f * ndc_y, 28.0f, 28.0f);
 
             total_veil += src.color * (s * 0.09f);
@@ -1305,9 +1285,9 @@ void Lighting::DrawCameraLightGlare(
     {
         const float clamped_mag = std::min(0.16f, veil_mag);
         const glm::vec3 veil_col = total_veil * (clamped_mag / veil_mag);
-        if (loc_col >= 0)  glUniform3fv(loc_col, 1, glm::value_ptr(veil_col));
-        if (loc_str >= 0)  glUniform1f(loc_str, 1.0f);
-        if (loc_mode >= 0) glUniform1i(loc_mode, 2);
+        if (loc_col)  gfx::SetUniform(loc_col, glm::vec3(veil_col));
+        if (loc_str)  gfx::SetUniform(loc_str, 1.0f);
+        if (loc_mode) gfx::SetUniform(loc_mode, 2);
 
         const float full_quad[24] = {
             -1.0f,  1.0f, -1.0f,  1.0f,
@@ -1321,7 +1301,7 @@ void Lighting::DrawCameraLightGlare(
         gfx::DrawDynamicQuad(glare_quad);
     }
 
-    glUseProgram(0);
+    gfx::UseProgram(gfx::ProgramHandle());
     gfx::SetBlendMode(gfx::BlendMode::Opaque);
     gfx::SetDepthWrite(true);
     gfx::SetDepthTest(true);
@@ -1334,8 +1314,8 @@ void Lighting::DrawCameraLightGlare(
 
 namespace
 {
-const GLuint kSunDepthTexUnit = 27;
-const GLuint kSunOccTexUnit   = 28;
+const std::uint32_t kSunDepthTexUnit = 27;
+const std::uint32_t kSunOccTexUnit   = 28;
 }
 
 void Lighting::DestroySunFramebuffers()
@@ -1397,9 +1377,9 @@ void Lighting::Destroy()
     DestroySunFramebuffers();
     lighting_ubo.Destroy();
     gfx::DestroyDynamicQuad(sun_quad);
-    if (sun_disc_program_id != 0) { glDeleteProgram(sun_disc_program_id); sun_disc_program_id = 0; }
-    if (sun_occ_program_id != 0)  { glDeleteProgram(sun_occ_program_id);  sun_occ_program_id  = 0; }
-    if (sun_post_program_id != 0) { glDeleteProgram(sun_post_program_id); sun_post_program_id = 0; }
+    gfx::DestroyProgram(sun_disc_program_id);
+    gfx::DestroyProgram(sun_occ_program_id);
+    gfx::DestroyProgram(sun_post_program_id);
     sun_gl_initialized = false;
 }
 
@@ -1409,32 +1389,6 @@ void Lighting::InitSunResources()
         return;
     sun_gl_initialized = true;
 
-    auto compile = [](GLenum type, const char* src) -> GLuint {
-        GLuint s = glCreateShader(type);
-        glShaderSource(s, 1, &src, NULL);
-        glCompileShader(s);
-        GLint ok = GL_FALSE;
-        glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
-        if (!ok)
-        {
-            char log[512];
-            glGetShaderInfoLog(s, sizeof(log), NULL, log);
-            fprintf(stderr, "Sun shader error: %s\n", log);
-        }
-        return s;
-    };
-
-    auto link_prog = [&](const char* vs_src, const char* fs_src) -> GLuint {
-        GLuint vs = compile(GL_VERTEX_SHADER, vs_src);
-        GLuint fs = compile(GL_FRAGMENT_SHADER, fs_src);
-        GLuint p  = glCreateProgram();
-        glAttachShader(p, vs);
-        glAttachShader(p, fs);
-        glLinkProgram(p);
-        glDeleteShader(vs);
-        glDeleteShader(fs);
-        return p;
-    };
 
     const char* vs_sky_disc = R"glsl(
         #version 330 core
@@ -1602,9 +1556,9 @@ void Lighting::InitSunResources()
         }
     )glsl";
 
-    sun_disc_program_id = link_prog(vs_sky_disc, fs_sky_disc);
-    sun_occ_program_id  = link_prog(vs_quad, fs_occ);
-    sun_post_program_id = link_prog(vs_quad, fs_post);
+    sun_disc_program_id = gfx::CreateProgramFromSource(vs_sky_disc, fs_sky_disc, "sun disc");
+    sun_occ_program_id  = gfx::CreateProgramFromSource(vs_quad, fs_occ, "sun occlusion");
+    sun_post_program_id = gfx::CreateProgramFromSource(vs_quad, fs_post, "sun god rays");
 
     sun_quad = gfx::CreateDynamicQuad(gfx::QuadLayout::Vec2Vec2);
 }
@@ -1643,7 +1597,7 @@ void Lighting::DrawSunSkyDisc(const glm::mat4& view, const glm::mat4& projection
         return;
 
     InitSunResources();
-    if (sun_disc_program_id == 0)
+    if (!sun_disc_program_id)
         return;
 
     const glm::vec4 sun_dir = GetSunDirection();
@@ -1679,13 +1633,13 @@ void Lighting::DrawSunSkyDisc(const glm::mat4& view, const glm::mat4& projection
     gfx::SetDepthWrite(false);
     gfx::SetBlendMode(gfx::BlendMode::Additive);
 
-    glUseProgram(sun_disc_program_id);
-    glUniform3fv(glGetUniformLocation(sun_disc_program_id, "u_sun_color"), 1, glm::value_ptr(sun_col));
-    glUniform1f(glGetUniformLocation(sun_disc_program_id, "u_strength"), strength);
+    gfx::UseProgram(sun_disc_program_id);
+    gfx::SetUniform(gfx::GetUniformLocation(sun_disc_program_id, "u_sun_color"), glm::vec3(sun_col));
+    gfx::SetUniform(gfx::GetUniformLocation(sun_disc_program_id, "u_strength"), static_cast<float>(strength));
 
     gfx::UpdateDynamicQuad(sun_quad, quad);
     gfx::DrawDynamicQuad(sun_quad);
-    glUseProgram(0);
+    gfx::UseProgram(gfx::ProgramHandle());
 
     gfx::SetBlendMode(gfx::BlendMode::Opaque);
     gfx::SetDepthWrite(true);
@@ -1724,7 +1678,7 @@ void Lighting::CaptureSunDepth(
 
 void Lighting::DrawSunPostEffects(GLFWwindow* window, const glm::mat4& view, const glm::mat4& projection)
 {
-    if (!sun_depth_captured || !window || !sun_occ_target || sun_occ_program_id == 0 || sun_post_program_id == 0)
+    if (!sun_depth_captured || !window || !sun_occ_target || !sun_occ_program_id || !sun_post_program_id)
         return;
 
     float ndc_x = 0.0f, ndc_y = 0.0f;
@@ -1775,12 +1729,12 @@ void Lighting::DrawSunPostEffects(GLFWwindow* window, const glm::mat4& view, con
     gfx::SetViewport(0, 0, sun_occ_w, sun_occ_h);
     gfx::Clear(true, false, glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
 
-    glUseProgram(sun_occ_program_id);
+    gfx::UseProgram(sun_occ_program_id);
     gfx::BindTexture(kSunDepthTexUnit, gfx::GetDepthTexture(sun_depth_target));
-    glUniform1i(glGetUniformLocation(sun_occ_program_id, "u_depth_tex"), static_cast<GLint>(kSunDepthTexUnit));
-    glUniform2f(glGetUniformLocation(sun_occ_program_id, "u_sun_uv"), sun_u, sun_v);
-    glUniform1f(glGetUniformLocation(sun_occ_program_id, "u_aspect"), aspect);
-    glUniform1f(glGetUniformLocation(sun_occ_program_id, "u_strength"), strength);
+    gfx::SetUniform(gfx::GetUniformLocation(sun_occ_program_id, "u_depth_tex"), static_cast<std::int32_t>(kSunDepthTexUnit));
+    gfx::SetUniform(gfx::GetUniformLocation(sun_occ_program_id, "u_sun_uv"), glm::vec2(sun_u, sun_v));
+    gfx::SetUniform(gfx::GetUniformLocation(sun_occ_program_id, "u_aspect"), static_cast<float>(aspect));
+    gfx::SetUniform(gfx::GetUniformLocation(sun_occ_program_id, "u_strength"), static_cast<float>(strength));
 
     gfx::DrawDynamicQuad(sun_quad);
 
@@ -1789,16 +1743,16 @@ void Lighting::DrawSunPostEffects(GLFWwindow* window, const glm::mat4& view, con
     gfx::SetViewport(0, 0, fb_w, fb_h);
     gfx::SetBlendMode(gfx::BlendMode::Additive);
 
-    glUseProgram(sun_post_program_id);
+    gfx::UseProgram(sun_post_program_id);
     gfx::BindTexture(kSunOccTexUnit, gfx::GetColorTexture(sun_occ_target));
-    glUniform1i(glGetUniformLocation(sun_post_program_id, "u_occ_tex"), static_cast<GLint>(kSunOccTexUnit));
-    glUniform2f(glGetUniformLocation(sun_post_program_id, "u_sun_uv"), sun_u, sun_v);
-    glUniform1f(glGetUniformLocation(sun_post_program_id, "u_aspect"), aspect);
-    glUniform3fv(glGetUniformLocation(sun_post_program_id, "u_sun_color"), 1, glm::value_ptr(sun_col));
-    glUniform1f(glGetUniformLocation(sun_post_program_id, "u_strength"), strength);
+    gfx::SetUniform(gfx::GetUniformLocation(sun_post_program_id, "u_occ_tex"), static_cast<std::int32_t>(kSunOccTexUnit));
+    gfx::SetUniform(gfx::GetUniformLocation(sun_post_program_id, "u_sun_uv"), glm::vec2(sun_u, sun_v));
+    gfx::SetUniform(gfx::GetUniformLocation(sun_post_program_id, "u_aspect"), static_cast<float>(aspect));
+    gfx::SetUniform(gfx::GetUniformLocation(sun_post_program_id, "u_sun_color"), glm::vec3(sun_col));
+    gfx::SetUniform(gfx::GetUniformLocation(sun_post_program_id, "u_strength"), static_cast<float>(strength));
 
     gfx::DrawDynamicQuad(sun_quad);
-    glUseProgram(0);
+    gfx::UseProgram(gfx::ProgramHandle());
 
     gfx::SetBlendMode(gfx::BlendMode::Opaque);
     gfx::SetDepthWrite(true);

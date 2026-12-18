@@ -20,9 +20,9 @@
 //       * Modo Debug: Ativado (padrao) / Desativado (funcional - controla teclas F e HUD debug)
 // ============================================================================
 
-#include <glad/glad.h>
 
 #include "gfx/mesh.h"
+#include "gfx/program.h"
 #include "gfx/texture.h"
 #include "gfx/render_target.h"
 
@@ -111,32 +111,32 @@ private:
     int  m_ShadowQuality;        // 0 = Desligado (padrão), 1 = Baixo, 2 = Alto (placeholder)
 
     // Recursos OpenGL
-    GLuint m_PanelProgram;
-    GLuint m_TexProgram;
-    GLuint m_BlurProgram;
+    gfx::ProgramHandle m_PanelProgram;
+    gfx::ProgramHandle m_TexProgram;
+    gfx::ProgramHandle m_BlurProgram;
     gfx::DynamicQuad m_Quad; // Quad (x, y, u, v) dos painéis, fundo e blur
     gfx::TextureHandle m_BgTexture;
 
     gfx::RenderTargetHandle m_BlurTarget[2]; // Meia resolução: [0] recebe a cena e o resultado final, [1] é intermediário
 
     // Uniforms do PanelProgram
-    GLint m_PanelRectSizeLoc;
-    GLint m_PanelRadiusLoc;
-    GLint m_PanelFillLoc;
-    GLint m_PanelBorderLoc;
-    GLint m_PanelBorderWidthLoc;
-    GLint m_PanelAlphaLoc;
+    gfx::UniformLocation m_PanelRectSizeLoc;
+    gfx::UniformLocation m_PanelRadiusLoc;
+    gfx::UniformLocation m_PanelFillLoc;
+    gfx::UniformLocation m_PanelBorderLoc;
+    gfx::UniformLocation m_PanelBorderWidthLoc;
+    gfx::UniformLocation m_PanelAlphaLoc;
 
     // Uniforms do TexProgram
-    GLint m_TexSamplerLoc;
-    GLint m_TexTintLoc;
-    GLint m_TexVignetteLoc;
-    GLint m_TexLeftGradLoc;
-    GLint m_TexAlphaLoc;
+    gfx::UniformLocation m_TexSamplerLoc;
+    gfx::UniformLocation m_TexTintLoc;
+    gfx::UniformLocation m_TexVignetteLoc;
+    gfx::UniformLocation m_TexLeftGradLoc;
+    gfx::UniformLocation m_TexAlphaLoc;
 
     // Uniforms do BlurProgram
-    GLint m_BlurTexLoc;
-    GLint m_BlurDirLoc;
+    gfx::UniformLocation m_BlurTexLoc;
+    gfx::UniformLocation m_BlurDirLoc;
 
     ItemHitRect m_HitRects[kMaxItems];
     int         m_ItemCount;

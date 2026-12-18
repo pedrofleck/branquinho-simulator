@@ -10,6 +10,7 @@
 //   - Até 32 ripples reativos (substitui o de menor energia restante)
 // ============================================================================
 
+#include <cstdint>
 #include "water.h"
 
 #include <cstring>
@@ -32,17 +33,18 @@
 #include "gfx/render_state.h"
 #include "gfx/texture.h"
 #include "gfx/render_target.h"
+#include "gfx/program.h"
 
 Water g_Water;
 
 namespace
 {
 // Unidades de textura dedicadas à água (0..8 = terreno/árvores, 14 = FXAA, 15 = material)
-const GLuint kUnitNormalMap      = 9;
-const GLuint kUnitDetailMap      = 10;
-const GLuint kUnitReflectionTex  = 11;
-const GLuint kUnitRefractColor   = 12;
-const GLuint kUnitRefractDepth   = 13;
+const std::uint32_t kUnitNormalMap      = 9;
+const std::uint32_t kUnitDetailMap      = 10;
+const std::uint32_t kUnitReflectionTex  = 11;
+const std::uint32_t kUnitRefractColor   = 12;
+const std::uint32_t kUnitRefractDepth   = 13;
 
 struct WaterVertex
 {
@@ -267,13 +269,6 @@ Water::Water()
     , m_GridH(1703)
     , m_WorldW(1930.0f)
     , m_WorldH(1703.0f)
-    , m_ProgramID(0)
-    , m_ModelUniform(-1)
-    , m_NormalMapUniform(-1)
-    , m_DetailMapUniform(-1)
-    , m_ReflectionTexUniform(-1)
-    , m_RefractionColorUniform(-1)
-    , m_RefractionDepthUniform(-1)
     , m_IndexCount(0)
     , m_LastReflRenderTime(-1.0)
     , m_HasValidReflection(false)
@@ -305,20 +300,18 @@ void Water::Init(int fb_width, int fb_height)
 
 void Water::ReloadShaders()
 {
-    GLuint vs = LoadShader_Vertex("../../src/shaders/shader_water_vertex.glsl");
-    GLuint fs = LoadShader_Fragment("../../src/shaders/shader_water_fragment.glsl");
 
-    if (m_ProgramID != 0)
-        glDeleteProgram(m_ProgramID);
+    gfx::DestroyProgram(m_ProgramID);
 
-    m_ProgramID = CreateGpuProgram(vs, fs);
+    m_ProgramID = gfx::CreateProgramFromFiles("../../src/shaders/shader_water_vertex.glsl",
+                                              "../../src/shaders/shader_water_fragment.glsl");
 
-    m_ModelUniform            = glGetUniformLocation(m_ProgramID, "model");
-    m_NormalMapUniform        = glGetUniformLocation(m_ProgramID, "u_WaterNormalMap");
-    m_DetailMapUniform        = glGetUniformLocation(m_ProgramID, "u_WaterDetailMap");
-    m_ReflectionTexUniform    = glGetUniformLocation(m_ProgramID, "u_ReflectionTex");
-    m_RefractionColorUniform  = glGetUniformLocation(m_ProgramID, "u_RefractionColorTex");
-    m_RefractionDepthUniform  = glGetUniformLocation(m_ProgramID, "u_RefractionDepthTex");
+    m_ModelUniform            = gfx::GetUniformLocation(m_ProgramID, "model");
+    m_NormalMapUniform        = gfx::GetUniformLocation(m_ProgramID, "u_WaterNormalMap");
+    m_DetailMapUniform        = gfx::GetUniformLocation(m_ProgramID, "u_WaterDetailMap");
+    m_ReflectionTexUniform    = gfx::GetUniformLocation(m_ProgramID, "u_ReflectionTex");
+    m_RefractionColorUniform  = gfx::GetUniformLocation(m_ProgramID, "u_RefractionColorTex");
+    m_RefractionDepthUniform  = gfx::GetUniformLocation(m_ProgramID, "u_RefractionDepthTex");
 }
 
 void Water::Resize(int fb_width, int fb_height)
@@ -632,10 +625,10 @@ void Water::Draw(
     if (!IsReady())
         return;
 
-    glUseProgram(m_ProgramID);
+    gfx::UseProgram(m_ProgramID);
 
     glm::mat4 model = Matrix_Identity();
-    glUniformMatrix4fv(m_ModelUniform,      1, GL_FALSE, glm::value_ptr(model));
+    gfx::SetUniform(m_ModelUniform, glm::mat4(model));
 
     // Câmera e iluminação compartilhadas (a água só é desenhada na passada principal, sem plano de recorte)
     gfx::UploadCameraBlock(view, projection, camera_pos);
@@ -699,19 +692,19 @@ void Water::Draw(
 
     // Liga texturas nas unidades dedicadas 9..13
     gfx::BindTexture(kUnitNormalMap, m_NormalMapTex);
-    glUniform1i(m_NormalMapUniform, static_cast<GLint>(kUnitNormalMap));
+    gfx::SetUniform(m_NormalMapUniform, static_cast<std::int32_t>(kUnitNormalMap));
 
     gfx::BindTexture(kUnitDetailMap, m_DetailMapTex);
-    glUniform1i(m_DetailMapUniform, static_cast<GLint>(kUnitDetailMap));
+    gfx::SetUniform(m_DetailMapUniform, static_cast<std::int32_t>(kUnitDetailMap));
 
     gfx::BindTexture(kUnitReflectionTex, refl_color);
-    glUniform1i(m_ReflectionTexUniform, static_cast<GLint>(kUnitReflectionTex));
+    gfx::SetUniform(m_ReflectionTexUniform, static_cast<std::int32_t>(kUnitReflectionTex));
 
     gfx::BindTexture(kUnitRefractColor, refr_color);
-    glUniform1i(m_RefractionColorUniform, static_cast<GLint>(kUnitRefractColor));
+    gfx::SetUniform(m_RefractionColorUniform, static_cast<std::int32_t>(kUnitRefractColor));
 
     gfx::BindTexture(kUnitRefractDepth, refr_depth);
-    glUniform1i(m_RefractionDepthUniform, static_cast<GLint>(kUnitRefractDepth));
+    gfx::SetUniform(m_RefractionDepthUniform, static_cast<std::int32_t>(kUnitRefractDepth));
 
     gfx::SetBlendMode(gfx::BlendMode::Alpha);
     gfx::SetDepthWrite(false);
@@ -722,7 +715,7 @@ void Water::Draw(
     gfx::SetDepthBias(false);
     gfx::SetDepthWrite(true);
     gfx::SetBlendMode(gfx::BlendMode::Opaque);
-    glUseProgram(0);
+    gfx::UseProgram(gfx::ProgramHandle());
 }
 
 // Textura procedural tileável (RGBA8, trilinear, repetição nos dois eixos)
@@ -895,10 +888,10 @@ bool Water::BuildWaterMesh(const char* splat1_filename)
     float min_wz =  std::numeric_limits<float>::max();
     float max_wz = -std::numeric_limits<float>::max();
 
-    auto mark_vertex = [&](int vx, int vz) -> GLuint {
+    auto mark_vertex = [&](int vx, int vz) -> std::uint32_t {
         size_t idx = static_cast<size_t>(vz) * W + vx;
         if (vertex_remap[idx] >= 0)
-            return static_cast<GLuint>(vertex_remap[idx]);
+            return static_cast<std::uint32_t>(vertex_remap[idx]);
 
         int new_id = static_cast<int>(active_coords.size());
         vertex_remap[idx] = new_id;
@@ -920,10 +913,10 @@ bool Water::BuildWaterMesh(const char* splat1_filename)
             if (wm >= 0.75f && sd >= 3.0f)
                 interior_heights.push_back(wy);
         }
-        return static_cast<GLuint>(new_id);
+        return static_cast<std::uint32_t>(new_id);
     };
 
-    std::vector<GLuint> indices;
+    std::vector<std::uint32_t> indices;
     for (int z = 0; z < H - 1; ++z)
     {
         for (int x = 0; x < W - 1; ++x)
@@ -938,10 +931,10 @@ bool Water::BuildWaterMesh(const char* splat1_filename)
             if (max_w <= 0.015f)
                 continue;
 
-            GLuint v00 = mark_vertex(x,     z);
-            GLuint v10 = mark_vertex(x + 1, z);
-            GLuint v01 = mark_vertex(x,     z + 1);
-            GLuint v11 = mark_vertex(x + 1, z + 1);
+            std::uint32_t v00 = mark_vertex(x,     z);
+            std::uint32_t v10 = mark_vertex(x + 1, z);
+            std::uint32_t v01 = mark_vertex(x,     z + 1);
+            std::uint32_t v11 = mark_vertex(x + 1, z + 1);
 
             // Winding CCW voltado para +Y (idêntico ao terreno em scene.cpp)
             indices.push_back(v00);
@@ -1015,7 +1008,7 @@ bool Water::BuildWaterMesh(const char* splat1_filename)
     if (!m_Mesh)
     {
         m_Vbo = gfx::CreateBuffer(vertices.size() * sizeof(WaterVertex), vertices.data(), gfx::BufferUsage::Static);
-        m_Ebo = gfx::CreateBuffer(indices.size() * sizeof(GLuint), indices.data(), gfx::BufferUsage::Static);
+        m_Ebo = gfx::CreateBuffer(indices.size() * sizeof(std::uint32_t), indices.data(), gfx::BufferUsage::Static);
 
         gfx::MeshDesc desc;
         desc.topology     = gfx::Topology::Triangles;
@@ -1030,10 +1023,10 @@ bool Water::BuildWaterMesh(const char* splat1_filename)
     else
     {
         gfx::ResizeBuffer(m_Vbo, vertices.size() * sizeof(WaterVertex), vertices.data());
-        gfx::ResizeBuffer(m_Ebo, indices.size() * sizeof(GLuint), indices.data());
+        gfx::ResizeBuffer(m_Ebo, indices.size() * sizeof(std::uint32_t), indices.data());
     }
 
-    m_IndexCount = static_cast<GLsizei>(indices.size());
+    m_IndexCount = static_cast<std::int32_t>(indices.size());
     return true;
 }
 
@@ -1097,7 +1090,7 @@ void Water::Destroy()
     gfx::DestroyMesh(m_Mesh);
     gfx::DestroyBuffer(m_Vbo);
     gfx::DestroyBuffer(m_Ebo);
-    if (m_ProgramID != 0) { glDeleteProgram(m_ProgramID);   m_ProgramID = 0; }
+    gfx::DestroyProgram(m_ProgramID);
     m_WaterUbo.Destroy();
 
     m_WaterMaskGrid.clear();

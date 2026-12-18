@@ -28,6 +28,7 @@
 #include "scene.h"
 #include "gfx/render_state.h"
 #include "gfx/texture.h"
+#include "gfx/program.h"
 
 SmokeSystem g_Smoke;
 
@@ -179,7 +180,6 @@ SmokeSystem::SmokeSystem()
     , m_ExhaustAccum(0.0f)
     , m_RngState(0x9E3779B9u)
     , m_Initialized(false)
-    , m_ProgramID(0)
 {
     std::memset(m_Particles, 0, sizeof(m_Particles));
     std::memset(m_InstanceBuffer, 0, sizeof(m_InstanceBuffer));
@@ -202,23 +202,17 @@ void SmokeSystem::Init()
 
 void SmokeSystem::ReloadShaders()
 {
-    GLuint vs = LoadShader_Vertex("../../src/shaders/shader_smoke_vertex.glsl");
-    GLuint fs = LoadShader_Fragment("../../src/shaders/shader_smoke_fragment.glsl");
 
-    if (m_ProgramID != 0)
-        glDeleteProgram(m_ProgramID);
+    gfx::DestroyProgram(m_ProgramID);
 
-    m_ProgramID = CreateGpuProgram(vs, fs);
+    m_ProgramID = gfx::CreateProgramFromFiles("../../src/shaders/shader_smoke_vertex.glsl",
+                                              "../../src/shaders/shader_smoke_fragment.glsl");
 }
 
 void SmokeSystem::Destroy()
 {
     m_SmokeUbo.Destroy();
-    if (m_ProgramID != 0)
-    {
-        glDeleteProgram(m_ProgramID);
-        m_ProgramID = 0;
-    }
+    gfx::DestroyProgram(m_ProgramID);
     gfx::DestroyMesh(m_Mesh);
     gfx::DestroyBuffer(m_QuadVbo);
     gfx::DestroyBuffer(m_InstanceVbo);
@@ -635,7 +629,7 @@ void SmokeSystem::Draw(
     const glm::vec3& focus_pos
 )
 {
-    if (!m_Initialized || m_ProgramID == 0 || !m_Mesh)
+    if (!m_Initialized || !m_ProgramID || !m_Mesh)
         return;
 
     struct SortItem
@@ -696,7 +690,7 @@ void SmokeSystem::Draw(
     GetBusCabinBounds(cabin_min, cabin_max);
     glm::mat4 bus_inv_model = ComputeBusInverseModel(bus);
 
-    glUseProgram(m_ProgramID);
+    gfx::UseProgram(m_ProgramID);
     gfx::SmokeBlock smoke_block = {};
     smoke_block.bus_inv_model = bus_inv_model;
     smoke_block.bus_cabin_min = cabin_min;
@@ -708,7 +702,7 @@ void SmokeSystem::Draw(
     lighting.UploadUniformBlock(fog_enabled, focus_pos);
 
     gfx::BindTexture(15, m_SmokeTex);
-    glUniform1i(glGetUniformLocation(m_ProgramID, "SmokeTex"), 15);
+    gfx::SetUniform(gfx::GetUniformLocation(m_ProgramID, "SmokeTex"), 15);
 
     gfx::SetBlendMode(gfx::BlendMode::AlphaKeepDstAlpha);
     gfx::SetDepthWrite(false);

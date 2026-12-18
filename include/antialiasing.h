@@ -8,10 +8,10 @@
 #ifndef _ANTIALIASING_H
 #define _ANTIALIASING_H
 
-#include <glad/glad.h>
 
 #include "gfx/mesh.h"
 #include "gfx/render_target.h"
+#include "gfx/program.h"
 
 enum class AAMode
 {
@@ -56,9 +56,9 @@ private:
     int    m_MaxSamples;
     int    m_EffectiveSamples;
 
-    GLuint m_FxaaProgram;
-    GLint  m_SceneTexUniform;
-    GLint  m_InvResUniform;
+    gfx::ProgramHandle m_FxaaProgram;
+    gfx::UniformLocation  m_SceneTexUniform;
+    gfx::UniformLocation  m_InvResUniform;
     gfx::MeshHandle m_FullscreenTriangle;
 
     gfx::RenderTargetHandle m_FxaaTarget; // Cor amostrável + profundidade (pós-processada pelo FXAA)

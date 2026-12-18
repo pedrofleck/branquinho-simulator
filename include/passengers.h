@@ -1,15 +1,16 @@
 #ifndef _PASSENGERS_H
 #define _PASSENGERS_H
 
+#include <cstdint>
 #include <random>
 #include <string>
 #include <vector>
 
-#include <glad/glad.h>
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 
 #include "gfx/mesh.h"
+#include "gfx/program.h"
 
 struct GLFWwindow;
 class Bus;
@@ -107,17 +108,17 @@ private:
     bool    show_nav_arrow;
     double  anim_time;
     bool    gl_initialized;
-    GLuint  cylinder_program_id;
-    GLuint  arrow_program_id;
+    gfx::ProgramHandle  cylinder_program_id;
+    gfx::ProgramHandle  arrow_program_id;
     gfx::MeshHandle   cylinder_mesh;
     gfx::BufferHandle cylinder_vbo;
-    GLsizei           cylinder_vert_count;
+    std::int32_t           cylinder_vert_count;
     gfx::MeshHandle   ring_mesh;
     gfx::BufferHandle ring_vbo;
-    GLsizei           ring_vert_count;
+    std::int32_t           ring_vert_count;
     gfx::MeshHandle   arrow_mesh;
     gfx::BufferHandle arrow_vbo;
-    GLsizei           arrow_vert_count;
+    std::int32_t           arrow_vert_count;
 
     std::mt19937 rng;
 

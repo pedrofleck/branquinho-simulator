@@ -1,10 +1,10 @@
 #ifndef _SPLASH_H
 #define _SPLASH_H
 
-#include <glad/glad.h>
 #include <GLFW/glfw3.h>
 
 #include "gfx/mesh.h"
+#include "gfx/program.h"
 #include "gfx/texture.h"
 
 // Tela de abertura (Splash Screen) escalável com a resolução:
@@ -37,12 +37,12 @@ private:
     SplashTexture m_TitleText;
     SplashTexture m_LoadingBg;
 
-    GLuint m_Program       = 0;
+    gfx::ProgramHandle m_Program       ;
     gfx::DynamicQuad m_Quad; // Quad (x, y, u, v) dos logos, texto e barra de progresso
-    GLint  m_TexUniform    = -1;
-    GLint  m_AlphaUniform  = -1;
-    GLint  m_UseTexUniform = -1;
-    GLint  m_ColorUniform  = -1;
+    gfx::UniformLocation  m_TexUniform    ;
+    gfx::UniformLocation  m_AlphaUniform  ;
+    gfx::UniformLocation  m_UseTexUniform ;
+    gfx::UniformLocation  m_ColorUniform  ;
     bool   m_Initialized   = false;
 };
 

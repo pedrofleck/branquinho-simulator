@@ -22,7 +22,6 @@
 #include "bus_materials.h"
 
 #include <cctype>
-#include <glad/glad.h>
 
 #include "scene.h"
 #include "gfx/object_uniforms.h"

@@ -46,12 +46,12 @@
 #include "collisions.h"
 #include "gfx/uniform_blocks.h"
 #include "gfx/object_uniforms.h"
+#include "gfx/program.h"
 #include "gfx/render_target.h"
 #include "gfx/texture.h"
 #include "gfx/uniform_buffer.h"
 #include "lighting.h"
 #include "matrices.h"
-#include "utils.h"
 #include "gfx/render_state.h"
 
 // Definições de variáveis globais de cena e GPU
@@ -136,32 +136,32 @@ static float                         g_TreeLastCullRadius  = -1.0f;
 static size_t                        g_LastVisibleTreeCount = 0;
 
 // Atlas de impostors 2D por espécie para árvores distantes
-static const GLuint                  kTreeImpostorTextureUnit = 19;
+static const std::uint32_t                  kTreeImpostorTextureUnit = 19;
 static gfx::TextureHandle            g_TreeImpostorTexArray;
-static GLuint                        g_TreeImpostorProgram  = 0;
+static gfx::ProgramHandle            g_TreeImpostorProgram;
 static gfx::MeshHandle               g_TreeImpostorMesh;
 static gfx::BufferHandle             g_TreeImpostorQuadVBO;
 static gfx::BufferHandle             g_TreeImpostorInstVBO;
 static size_t                        g_TreeImpostorInstCap  = 0;
 static std::vector<TreeImpostorInstance> g_VisibleImpostors;
-static GLint                         g_ImpLocAtlas          = -1;
-static GLint                         g_ImpLocMacroAlbedo    = -1;
+static gfx::UniformLocation          g_ImpLocAtlas;
+static gfx::UniformLocation          g_ImpLocMacroAlbedo;
 
 // Paredes de mata fechada (Treelines)
 static std::vector<TreelineRibbon>   g_Treelines;
 static gfx::MeshHandle               g_TreelineMesh;
 static gfx::BufferHandle             g_TreelineVBO;
 static gfx::BufferHandle             g_TreelineEBO;
-static GLsizei                       g_TreelineIndexCount  = 0;
+static std::int32_t                       g_TreelineIndexCount  = 0;
 static gfx::TextureHandle            g_TreelineTex;
 
-GLuint g_GpuProgramID = 0;
+gfx::ProgramHandle g_GpuProgramID;
 static gfx::SamplerHandle g_TerrainMaterialsSampler; // Anisotropia ligada/desligada com o PBR do terreno
 static int g_SidewalkStyle           = 0;
 std::vector<SceneMaterial> g_SceneMaterials;
 glm::vec3 g_BusOriginShift = glm::vec3(0.0f);
 float  g_TreeDrawRadius         = kTreeRadiusMed;
-GLuint g_NumLoadedTextures   = 0;
+std::uint32_t g_NumLoadedTextures   = 0;
 // Textura ligada a cada unidade fixa do terreno (0..8), para atualizações parciais (editor F5)
 static gfx::TextureHandle g_FixedUnitTextures[16];
 bool   g_HasSatelliteTexture = false;
@@ -393,7 +393,7 @@ static gfx::TextureHandle UploadMaterialTextureGPU(const PreparedTexture2D& tex)
 
 struct PreparedObjMesh
 {
-    std::vector<GLuint>            indices;
+    std::vector<std::uint32_t>            indices;
     std::vector<float>             model_coefficients;
     std::vector<float>             normal_coefficients;
     std::vector<float>             texture_coefficients;
@@ -532,7 +532,7 @@ static PreparedObjMesh PrepareObjMeshCPU(
             {
                 tinyobj::index_t idx = shape_mesh.indices[3 * triangle + vertex];
 
-                mesh.indices.push_back(static_cast<GLuint>(first_index + 3 * k + vertex));
+                mesh.indices.push_back(static_cast<std::uint32_t>(first_index + 3 * k + vertex));
 
                 const float vx = model->attrib.vertices[3 * idx.vertex_index + 0];
                 const float vy = model->attrib.vertices[3 * idx.vertex_index + 1];
@@ -642,7 +642,7 @@ static void UploadObjMeshGPU(const PreparedObjMesh& mesh)
         desc.attributes.push_back({ 2, 2, gfx::VertexFormat::Float2, 0 });
     }
 
-    desc.index_buffer = gfx::CreateBuffer(mesh.indices.size() * sizeof(GLuint), mesh.indices.data(), gfx::BufferUsage::Static);
+    desc.index_buffer = gfx::CreateBuffer(mesh.indices.size() * sizeof(std::uint32_t), mesh.indices.data(), gfx::BufferUsage::Static);
 
     const gfx::MeshHandle gpu_mesh = gfx::CreateMesh(desc);
 
@@ -746,7 +746,7 @@ void BindSceneMaterialTexture(const SceneMaterial* mat)
     gfx::BindTexture(kMaterialTextureUnit, mat->diffuse_texture); // amostragem da própria textura
 }
 
-void DrawVirtualObjectInstanced(const char* object_name, GLsizei instance_count)
+void DrawVirtualObjectInstanced(const char* object_name, std::int32_t instance_count)
 {
     if (instance_count <= 0)
         return;
@@ -761,7 +761,7 @@ void DrawVirtualObjectInstanced(const char* object_name, GLsizei instance_count)
                      static_cast<std::uint32_t>(instance_count));
 }
 
-static void DrawVirtualObjectInstancedWithMaterials(const char* object_name, GLsizei instance_count)
+static void DrawVirtualObjectInstancedWithMaterials(const char* object_name, std::int32_t instance_count)
 {
     if (instance_count <= 0)
         return;
@@ -1500,8 +1500,8 @@ static void PrepareRoadsAndSmoothTerrain(
 // ============================================================================
 struct EdgeCrossInfo
 {
-    GLuint    v_top_idx;
-    GLuint    v_bot_idx;
+    std::uint32_t    v_top_idx;
+    std::uint32_t    v_bot_idx;
     glm::vec2 pos_xz;
     float     h_curb;
     float     recess;
@@ -1538,11 +1538,11 @@ static uint64_t MakeGridEdgeKey(int x0, int z0, int x1, int z1)
 }
 
 static void EmitUpwardTriangle(
-    std::vector<GLuint>&              indices,
+    std::vector<std::uint32_t>&              indices,
     const std::vector<TerrainVertex>& vertices,
-    GLuint                            a,
-    GLuint                            b,
-    GLuint                            c
+    std::uint32_t                            a,
+    std::uint32_t                            b,
+    std::uint32_t                            c
 )
 {
     const glm::vec3& pa = vertices[a].position;
@@ -1567,7 +1567,7 @@ static void EmitUpwardTriangle(
 
 static void AddCurbQuadSmooth(
     std::vector<TerrainVertex>& verts,
-    std::vector<GLuint>&        indices,
+    std::vector<std::uint32_t>&        indices,
     glm::vec3&                  bbox_min,
     glm::vec3&                  bbox_max,
     const glm::vec3&            p0, const glm::vec3& n0, const glm::vec2& uv0,
@@ -1585,7 +1585,7 @@ static void AddCurbQuadSmooth(
         bbox_max.z = std::max(bbox_max.z, p.z);
     };
 
-    GLuint base = static_cast<GLuint>(verts.size());
+    std::uint32_t base = static_cast<std::uint32_t>(verts.size());
     verts.push_back({ p0, n0, uv0, 0.0f });
     verts.push_back({ p1, n1, uv1, 0.0f });
     verts.push_back({ p2, n2, uv2, 0.0f });
@@ -1616,7 +1616,7 @@ static void AddCurbQuadSmooth(
 struct PreparedCurbMesh
 {
     std::vector<TerrainVertex> curb_verts;
-    std::vector<GLuint>        curb_indices;
+    std::vector<std::uint32_t>        curb_indices;
     std::vector<CurbSegment>   curb_segments;
     glm::vec3                  bbox_min = glm::vec3(0.0f);
     glm::vec3                  bbox_max = glm::vec3(0.0f);
@@ -1638,7 +1638,7 @@ static PreparedCurbMesh PrepareRoadCurbsMeshCPU(
         return result;
 
     std::vector<TerrainVertex>& curb_verts = result.curb_verts;
-    std::vector<GLuint>&        curb_indices = result.curb_indices;
+    std::vector<std::uint32_t>&        curb_indices = result.curb_indices;
     glm::vec3 bbox_min(std::numeric_limits<float>::max());
     glm::vec3 bbox_max(std::numeric_limits<float>::lowest());
 
@@ -1929,7 +1929,7 @@ static void UploadRoadCurbsMeshGPU(const PreparedCurbMesh& mesh)
     }
 
     g_RoadCurbsVBO  = gfx::CreateBuffer(mesh.curb_verts.size() * sizeof(TerrainVertex), mesh.curb_verts.data(), gfx::BufferUsage::Static);
-    g_RoadCurbsEBO  = gfx::CreateBuffer(mesh.curb_indices.size() * sizeof(GLuint), mesh.curb_indices.data(), gfx::BufferUsage::Static);
+    g_RoadCurbsEBO  = gfx::CreateBuffer(mesh.curb_indices.size() * sizeof(std::uint32_t), mesh.curb_indices.data(), gfx::BufferUsage::Static);
     g_RoadCurbsMesh = gfx::CreateMesh(TerrainVertexMeshDesc(g_RoadCurbsVBO, g_RoadCurbsEBO, true));
 
     SceneObject curb_obj;
@@ -1997,7 +1997,7 @@ std::vector<TreelineRibbon>& GetTreelines()
 void RebuildTreelinesGPU()
 {
     std::vector<TerrainVertex> verts;
-    std::vector<GLuint>        indices;
+    std::vector<std::uint32_t>        indices;
 
     const float kTileMeters = 45.0f;
     const float kStepMeters = 8.0f;
@@ -2024,7 +2024,7 @@ void RebuildTreelinesGPU()
             }
         }
 
-        const GLuint base_v = static_cast<GLuint>(verts.size());
+        const std::uint32_t base_v = static_cast<std::uint32_t>(verts.size());
         for (size_t i = 0; i < sub_pts.size(); ++i)
         {
             if (i > 0)
@@ -2063,10 +2063,10 @@ void RebuildTreelinesGPU()
 
             if (i > 0)
             {
-                GLuint i0 = base_v + static_cast<GLuint>((i - 1) * 2);
-                GLuint i1 = i0 + 1;
-                GLuint i2 = i0 + 2;
-                GLuint i3 = i0 + 3;
+                std::uint32_t i0 = base_v + static_cast<std::uint32_t>((i - 1) * 2);
+                std::uint32_t i1 = i0 + 1;
+                std::uint32_t i2 = i0 + 2;
+                std::uint32_t i3 = i0 + 3;
                 indices.push_back(i0);
                 indices.push_back(i2);
                 indices.push_back(i1);
@@ -2077,7 +2077,7 @@ void RebuildTreelinesGPU()
         }
     }
 
-    g_TreelineIndexCount = static_cast<GLsizei>(indices.size());
+    g_TreelineIndexCount = static_cast<std::int32_t>(indices.size());
     if (g_TreelineIndexCount == 0)
         return;
 
@@ -2085,13 +2085,13 @@ void RebuildTreelinesGPU()
     {
         // Sem o atributo de zona (location 3): o shader recebe o valor padrão 0 (ver gfx/mesh.h)
         g_TreelineVBO  = gfx::CreateBuffer(verts.size() * sizeof(TerrainVertex), verts.data(), gfx::BufferUsage::Static);
-        g_TreelineEBO  = gfx::CreateBuffer(indices.size() * sizeof(GLuint), indices.data(), gfx::BufferUsage::Static);
+        g_TreelineEBO  = gfx::CreateBuffer(indices.size() * sizeof(std::uint32_t), indices.data(), gfx::BufferUsage::Static);
         g_TreelineMesh = gfx::CreateMesh(TerrainVertexMeshDesc(g_TreelineVBO, g_TreelineEBO, false));
     }
     else
     {
         gfx::ResizeBuffer(g_TreelineVBO, verts.size() * sizeof(TerrainVertex), verts.data());
-        gfx::ResizeBuffer(g_TreelineEBO, indices.size() * sizeof(GLuint), indices.data());
+        gfx::ResizeBuffer(g_TreelineEBO, indices.size() * sizeof(std::uint32_t), indices.data());
     }
 }
 
@@ -2192,7 +2192,7 @@ struct TerrainChunk
     glm::vec3 bbox_min;
     glm::vec3 bbox_max;
     size_t    first_index[3];
-    GLsizei   num_indices[3];
+    std::int32_t   num_indices[3];
 };
 
 static std::vector<TerrainChunk> g_TerrainChunks;
@@ -2201,9 +2201,9 @@ struct PreparedHeightmapData
 {
     std::string                object_name;
     std::vector<TerrainVertex> vertices;
-    std::vector<GLuint>        indices;
+    std::vector<std::uint32_t>        indices;
     std::vector<TerrainChunk>  chunks;
-    std::vector<GLuint>        chunk_indices;
+    std::vector<std::uint32_t>        chunk_indices;
     glm::vec3                  bbox_min = glm::vec3(0.0f);
     glm::vec3                  bbox_max = glm::vec3(0.0f);
     PreparedCurbMesh           curbs;
@@ -2211,7 +2211,7 @@ struct PreparedHeightmapData
 };
 
 static void EmitTerrainLodIndices(
-    std::vector<GLuint>&              out_indices,
+    std::vector<std::uint32_t>&              out_indices,
     const std::vector<TerrainVertex>& vertices,
     const std::vector<unsigned char>& valid_mask,
     int                               width,
@@ -2223,8 +2223,8 @@ static void EmitTerrainLodIndices(
 )
 {
     const int fine = step / 2;
-    auto vid = [width](int x, int z) -> GLuint {
-        return static_cast<GLuint>(static_cast<size_t>(z) * static_cast<size_t>(width) + static_cast<size_t>(x));
+    auto vid = [width](int x, int z) -> std::uint32_t {
+        return static_cast<std::uint32_t>(static_cast<size_t>(z) * static_cast<size_t>(width) + static_cast<size_t>(x));
     };
 
     for (int z = cz0; z < cz1; z += step)
@@ -2234,10 +2234,10 @@ static void EmitTerrainLodIndices(
         {
             const int x_next = std::min(x + step, cx1);
 
-            const GLuint v00 = vid(x, z);
-            const GLuint v10 = vid(x_next, z);
-            const GLuint v01 = vid(x, z_next);
-            const GLuint v11 = vid(x_next, z_next);
+            const std::uint32_t v00 = vid(x, z);
+            const std::uint32_t v10 = vid(x_next, z);
+            const std::uint32_t v01 = vid(x, z_next);
+            const std::uint32_t v11 = vid(x_next, z_next);
 
             if (valid_mask[v00] == 0 && valid_mask[v10] == 0 &&
                 valid_mask[v01] == 0 && valid_mask[v11] == 0)
@@ -2248,8 +2248,8 @@ static void EmitTerrainLodIndices(
             const bool on_border = (x == cx0 || x_next == cx1 || z == cz0 || z_next == cz1);
             if (on_border && (x_next - x == step) && (z_next - z == step) && fine >= 1)
             {
-                const GLuint v_center = vid(x + fine, z + fine);
-                GLuint ring[8];
+                const std::uint32_t v_center = vid(x + fine, z + fine);
+                std::uint32_t ring[8];
                 int    ring_n = 0;
 
                 ring[ring_n++] = v00;
@@ -2295,7 +2295,7 @@ static void BuildTerrainChunksCPU(
     const int chunksZ = (height - 1 + kChunkCells - 1) / kChunkCells;
     const int numChunks = chunksX * chunksZ;
 
-    std::vector<std::vector<GLuint>> lod0_per_chunk(static_cast<size_t>(numChunks));
+    std::vector<std::vector<std::uint32_t>> lod0_per_chunk(static_cast<size_t>(numChunks));
     const float big = std::numeric_limits<float>::max();
     std::vector<glm::vec3> bmin(static_cast<size_t>(numChunks), glm::vec3( big));
     std::vector<glm::vec3> bmax(static_cast<size_t>(numChunks), glm::vec3(-big));
@@ -2307,9 +2307,9 @@ static void BuildTerrainChunksCPU(
     const size_t num_tris = data.indices.size() / 3;
     for (size_t t = 0; t < num_tris; ++t)
     {
-        const GLuint i0 = data.indices[t * 3 + 0];
-        const GLuint i1 = data.indices[t * 3 + 1];
-        const GLuint i2 = data.indices[t * 3 + 2];
+        const std::uint32_t i0 = data.indices[t * 3 + 0];
+        const std::uint32_t i1 = data.indices[t * 3 + 1];
+        const std::uint32_t i2 = data.indices[t * 3 + 2];
 
         const glm::vec3& p0 = data.vertices[i0].position;
         const glm::vec3& p1 = data.vertices[i1].position;
@@ -2359,14 +2359,14 @@ static void BuildTerrainChunksCPU(
 
             // LOD 0 (1 m, com Marching Squares completo)
             chunk.first_index[0] = data.chunk_indices.size();
-            chunk.num_indices[0] = static_cast<GLsizei>(lod0_per_chunk[c].size());
+            chunk.num_indices[0] = static_cast<std::int32_t>(lod0_per_chunk[c].size());
             data.chunk_indices.insert(data.chunk_indices.end(), lod0_per_chunk[c].begin(), lod0_per_chunk[c].end());
             total_lod0 += static_cast<size_t>(chunk.num_indices[0]);
 
             // LOD 1 (2 m com costura de borda 1 m)
             chunk.first_index[1] = data.chunk_indices.size();
             EmitTerrainLodIndices(data.chunk_indices, data.vertices, valid_mask, width, x0, z0, x1, z1, 2);
-            chunk.num_indices[1] = static_cast<GLsizei>(data.chunk_indices.size() - chunk.first_index[1]);
+            chunk.num_indices[1] = static_cast<std::int32_t>(data.chunk_indices.size() - chunk.first_index[1]);
             if (chunk.num_indices[1] == 0)
             {
                 chunk.first_index[1] = chunk.first_index[0];
@@ -2377,7 +2377,7 @@ static void BuildTerrainChunksCPU(
             // LOD 2 (4 m com costura de borda 2 m)
             chunk.first_index[2] = data.chunk_indices.size();
             EmitTerrainLodIndices(data.chunk_indices, data.vertices, valid_mask, width, x0, z0, x1, z1, 4);
-            chunk.num_indices[2] = static_cast<GLsizei>(data.chunk_indices.size() - chunk.first_index[2]);
+            chunk.num_indices[2] = static_cast<std::int32_t>(data.chunk_indices.size() - chunk.first_index[2]);
             if (chunk.num_indices[2] == 0)
             {
                 chunk.first_index[2] = chunk.first_index[1];
@@ -3120,11 +3120,11 @@ static PreparedHeightmapData PrepareHeightmapCPU(
             ec_cut = (d_cross >= 2.5f) ? 1.0f : Smoothstep(1.2f, 2.5f, d_cross);
         }
 
-        ec.v_top_idx = static_cast<GLuint>(vertices.size());
+        ec.v_top_idx = static_cast<std::uint32_t>(vertices.size());
         vertices.push_back({ glm::vec3(ec.pos_xz.x, ec.h_curb, ec.pos_xz.y), interp_norm(normals_out), glm::vec2(u_c, v_c), -ec_cut });
 
         float y_bot = ec.h_curb - kCurbHeight * ec.recess;
-        ec.v_bot_idx = static_cast<GLuint>(vertices.size());
+        ec.v_bot_idx = static_cast<std::uint32_t>(vertices.size());
         vertices.push_back({ glm::vec3(ec.pos_xz.x, y_bot, ec.pos_xz.y), interp_norm(normals_in), glm::vec2(u_c, v_c), ec_cut });
 
         bbox_min.y = std::min(bbox_min.y, y_bot);
@@ -3132,7 +3132,7 @@ static PreparedHeightmapData PrepareHeightmapCPU(
     }
 
     // Fase 4: Emite o EBO com split exato nos quads de borda
-    std::vector<GLuint> indices;
+    std::vector<std::uint32_t> indices;
     indices.reserve(static_cast<size_t>(width - 1) * static_cast<size_t>(height - 1) * 2);
 
     auto emit_vertical_skirt = [&](const EdgeCrossInfo& e_from, const EdgeCrossInfo& e_to) {
@@ -3175,8 +3175,8 @@ static PreparedHeightmapData PrepareHeightmapCPU(
 
             if (in_c[0] == in_c[1] && in_c[1] == in_c[2] && in_c[2] == in_c[3])
             {
-                EmitUpwardTriangle(indices, vertices, static_cast<GLuint>(i00), static_cast<GLuint>(i01), static_cast<GLuint>(i10));
-                EmitUpwardTriangle(indices, vertices, static_cast<GLuint>(i10), static_cast<GLuint>(i01), static_cast<GLuint>(i11));
+                EmitUpwardTriangle(indices, vertices, static_cast<std::uint32_t>(i00), static_cast<std::uint32_t>(i01), static_cast<std::uint32_t>(i10));
+                EmitUpwardTriangle(indices, vertices, static_cast<std::uint32_t>(i10), static_cast<std::uint32_t>(i01), static_cast<std::uint32_t>(i11));
                 continue;
             }
 
@@ -3203,17 +3203,17 @@ static PreparedHeightmapData PrepareHeightmapCPU(
 
             if (num_cross == 2)
             {
-                std::vector<GLuint> poly_in;
-                std::vector<GLuint> poly_out;
+                std::vector<std::uint32_t> poly_in;
+                std::vector<std::uint32_t> poly_out;
                 poly_in.reserve(5);
                 poly_out.reserve(5);
 
                 for (int k = 0; k < 4; ++k)
                 {
                     if (in_c[k])
-                        poly_in.push_back(static_cast<GLuint>(ccw[k]));
+                        poly_in.push_back(static_cast<std::uint32_t>(ccw[k]));
                     else
-                        poly_out.push_back(static_cast<GLuint>(ccw[k]));
+                        poly_out.push_back(static_cast<std::uint32_t>(ccw[k]));
 
                     if (has_cross[k])
                     {
@@ -3270,10 +3270,10 @@ static PreparedHeightmapData PrepareHeightmapCPU(
 
                 float d_c   = 0.25f * (dist_to_sec[i00] + dist_to_sec[i10] + dist_to_sec[i01] + dist_to_sec[i11]);
                 float cut_c = (d_c >= 2.5f) ? 1.0f : Smoothstep(1.2f, 2.5f, d_c);
-                GLuint center_idx = static_cast<GLuint>(vertices.size());
+                std::uint32_t center_idx = static_cast<std::uint32_t>(vertices.size());
                 vertices.push_back({ glm::vec3(px_c, h_c_y, pz_c), n_c, glm::vec2(u_c, v_c), center_in ? cut_c : -cut_c });
 
-                std::vector<GLuint> ring;
+                std::vector<std::uint32_t> ring;
                 ring.reserve(6);
 
                 if (center_in)
@@ -3285,13 +3285,13 @@ static PreparedHeightmapData PrepareHeightmapCPU(
                             int prev_e = (k + 3) & 3;
                             int curr_e = k;
                             EmitUpwardTriangle(indices, vertices,
-                                               static_cast<GLuint>(ccw[k]), ec[curr_e].v_top_idx, ec[prev_e].v_top_idx);
+                                               static_cast<std::uint32_t>(ccw[k]), ec[curr_e].v_top_idx, ec[prev_e].v_top_idx);
                             if (!allow_curb)
                                 emit_vertical_skirt(ec[prev_e], ec[curr_e]);
                         }
                         else
                         {
-                            ring.push_back(static_cast<GLuint>(ccw[k]));
+                            ring.push_back(static_cast<std::uint32_t>(ccw[k]));
                         }
                         ring.push_back(ec[k].v_bot_idx);
                     }
@@ -3305,13 +3305,13 @@ static PreparedHeightmapData PrepareHeightmapCPU(
                             int prev_e = (k + 3) & 3;
                             int curr_e = k;
                             EmitUpwardTriangle(indices, vertices,
-                                               static_cast<GLuint>(ccw[k]), ec[curr_e].v_bot_idx, ec[prev_e].v_bot_idx);
+                                               static_cast<std::uint32_t>(ccw[k]), ec[curr_e].v_bot_idx, ec[prev_e].v_bot_idx);
                             if (!allow_curb)
                                 emit_vertical_skirt(ec[curr_e], ec[prev_e]);
                         }
                         else
                         {
-                            ring.push_back(static_cast<GLuint>(ccw[k]));
+                            ring.push_back(static_cast<std::uint32_t>(ccw[k]));
                         }
                         ring.push_back(ec[k].v_top_idx);
                     }
@@ -3351,9 +3351,9 @@ static void UploadHeightmapGPU(const PreparedHeightmapData& data)
 
     // 4. Envia para a GPU o VBO único intercalado (posição, normal, UV, zona) e o index buffer dos chunks.
     // O editor de terreno (F5) reenvia trechos do VBO depois (UpdateBuffer).
-    const std::vector<GLuint>& ebo_indices = data.chunk_indices.empty() ? data.indices : data.chunk_indices;
+    const std::vector<std::uint32_t>& ebo_indices = data.chunk_indices.empty() ? data.indices : data.chunk_indices;
     g_TerrainVBO  = gfx::CreateBuffer(data.vertices.size() * sizeof(TerrainVertex), data.vertices.data(), gfx::BufferUsage::Static);
-    g_TerrainEBO  = gfx::CreateBuffer(ebo_indices.size() * sizeof(GLuint), ebo_indices.data(), gfx::BufferUsage::Static);
+    g_TerrainEBO  = gfx::CreateBuffer(ebo_indices.size() * sizeof(std::uint32_t), ebo_indices.data(), gfx::BufferUsage::Static);
     g_TerrainMesh = gfx::CreateMesh(TerrainVertexMeshDesc(g_TerrainVBO, g_TerrainEBO, true));
 
     SceneObject theobject;
@@ -3977,9 +3977,9 @@ void RebuildTerrainFromMemory(
         float no_len = std::sqrt(n_out_c.x*n_out_c.x + n_out_c.y*n_out_c.y + n_out_c.z*n_out_c.z);
         if (no_len > 1e-6f) n_out_c /= no_len;
         float y_bot = ec.h_curb - kCurbHeight * ec.recess;
-        ec.v_top_idx = static_cast<GLuint>(result.vertices.size());
+        ec.v_top_idx = static_cast<std::uint32_t>(result.vertices.size());
         result.vertices.push_back({ glm::vec3(ec.pos_xz.x, ec.h_curb, ec.pos_xz.y), n_out_c, glm::vec2(u_c, v_c), -cut_c });
-        ec.v_bot_idx = static_cast<GLuint>(result.vertices.size());
+        ec.v_bot_idx = static_cast<std::uint32_t>(result.vertices.size());
         result.vertices.push_back({ glm::vec3(ec.pos_xz.x, y_bot, ec.pos_xz.y), n_in_c, glm::vec2(u_c, v_c), cut_c });
     }
 
@@ -3994,7 +3994,7 @@ void RebuildTerrainFromMemory(
             size_t i11 = static_cast<size_t>(z + 1) * static_cast<size_t>(width) + static_cast<size_t>(x + 1);
             if (valid_mask[i00] == 0 && valid_mask[i10] == 0 && valid_mask[i01] == 0 && valid_mask[i11] == 0)
                 continue;
-            const GLuint ccw_v[4] = { static_cast<GLuint>(i00), static_cast<GLuint>(i01), static_cast<GLuint>(i11), static_cast<GLuint>(i10) };
+            const std::uint32_t ccw_v[4] = { static_cast<std::uint32_t>(i00), static_cast<std::uint32_t>(i01), static_cast<std::uint32_t>(i11), static_cast<std::uint32_t>(i10) };
             const int cx[4] = { x, x, x + 1, x + 1 };
             const int cz[4] = { z, z + 1, z + 1, z };
             bool in_c[4];
@@ -4002,8 +4002,8 @@ void RebuildTerrainFromMemory(
             int num_in = (in_c[0]?1:0) + (in_c[1]?1:0) + (in_c[2]?1:0) + (in_c[3]?1:0);
             if (num_in == 0 || num_in == 4)
             {
-                EmitUpwardTriangle(result.indices, result.vertices, static_cast<GLuint>(i00), static_cast<GLuint>(i01), static_cast<GLuint>(i10));
-                EmitUpwardTriangle(result.indices, result.vertices, static_cast<GLuint>(i10), static_cast<GLuint>(i01), static_cast<GLuint>(i11));
+                EmitUpwardTriangle(result.indices, result.vertices, static_cast<std::uint32_t>(i00), static_cast<std::uint32_t>(i01), static_cast<std::uint32_t>(i10));
+                EmitUpwardTriangle(result.indices, result.vertices, static_cast<std::uint32_t>(i10), static_cast<std::uint32_t>(i01), static_cast<std::uint32_t>(i11));
                 continue;
             }
             bool has_cross[4] = { false, false, false, false };
@@ -4016,7 +4016,7 @@ void RebuildTerrainFromMemory(
             }
             if (num_cross == 2)
             {
-                std::vector<GLuint> poly_in, poly_out;
+                std::vector<std::uint32_t> poly_in, poly_out;
                 for (int k = 0; k < 4; ++k)
                 {
                     if (in_c[k]) poly_in.push_back(ccw_v[k]); else poly_out.push_back(ccw_v[k]);
@@ -4037,25 +4037,25 @@ void RebuildTerrainFromMemory(
                 glm::vec3 n_c = 0.25f * (center_in ? (normals_in[i00]+normals_in[i10]+normals_in[i01]+normals_in[i11]) : (normals_out[i00]+normals_out[i10]+normals_out[i01]+normals_out[i11]));
                 float nl = std::sqrt(n_c.x*n_c.x + n_c.y*n_c.y + n_c.z*n_c.z);
                 if (nl > 1e-6f) n_c /= nl;
-                GLuint v_center = static_cast<GLuint>(result.vertices.size());
+                std::uint32_t v_center = static_cast<std::uint32_t>(result.vertices.size());
                 result.vertices.push_back({ glm::vec3(px_c, h_c_y, pz_c), n_c, glm::vec2((fx_c / static_cast<float>(width - 1)) * uv_tile, (fz_c / static_cast<float>(height - 1)) * uv_tile), center_in ? 1.0f : -1.0f });
                 for (int k = 0; k < 4; ++k)
                 {
                     int prev_e = (k + 3) & 3, curr_e = k;
                     if (in_c[k] == center_in)
                     {
-                        GLuint v_prev = center_in ? ec[prev_e].v_bot_idx : ec[prev_e].v_top_idx;
-                        GLuint v_curr = center_in ? ec[curr_e].v_bot_idx : ec[curr_e].v_top_idx;
+                        std::uint32_t v_prev = center_in ? ec[prev_e].v_bot_idx : ec[prev_e].v_top_idx;
+                        std::uint32_t v_curr = center_in ? ec[curr_e].v_bot_idx : ec[curr_e].v_top_idx;
                         EmitUpwardTriangle(result.indices, result.vertices, v_center, v_prev, ccw_v[k]);
                         EmitUpwardTriangle(result.indices, result.vertices, v_center, ccw_v[k], v_curr);
                     }
                     else
                     {
-                        GLuint v_prev_out = center_in ? ec[prev_e].v_top_idx : ec[prev_e].v_bot_idx;
-                        GLuint v_curr_out = center_in ? ec[curr_e].v_top_idx : ec[curr_e].v_bot_idx;
+                        std::uint32_t v_prev_out = center_in ? ec[prev_e].v_top_idx : ec[prev_e].v_bot_idx;
+                        std::uint32_t v_curr_out = center_in ? ec[curr_e].v_top_idx : ec[curr_e].v_bot_idx;
                         EmitUpwardTriangle(result.indices, result.vertices, v_prev_out, ccw_v[k], v_curr_out);
-                        GLuint v_prev_c = center_in ? ec[prev_e].v_bot_idx : ec[prev_e].v_top_idx;
-                        GLuint v_curr_c = center_in ? ec[curr_e].v_bot_idx : ec[curr_e].v_top_idx;
+                        std::uint32_t v_prev_c = center_in ? ec[prev_e].v_bot_idx : ec[prev_e].v_top_idx;
+                        std::uint32_t v_curr_c = center_in ? ec[curr_e].v_bot_idx : ec[curr_e].v_top_idx;
                         EmitUpwardTriangle(result.indices, result.vertices, v_center, v_prev_c, v_curr_c);
                     }
                 }
@@ -4398,22 +4398,20 @@ static void AttachInstanceMatrixAttribs(const std::set<gfx::MeshHandle>& meshes,
 
 void ReloadTreeImpostorShader()
 {
-    GLuint vs = LoadShader_Vertex("../../src/shaders/shader_tree_impostor_vertex.glsl");
-    GLuint fs = LoadShader_Fragment("../../src/shaders/shader_tree_impostor_fragment.glsl");
-    GLuint prog = CreateGpuProgram(vs, fs);
-    if (prog == 0)
+    gfx::ProgramHandle prog = gfx::CreateProgramFromFiles("../../src/shaders/shader_tree_impostor_vertex.glsl",
+                                                          "../../src/shaders/shader_tree_impostor_fragment.glsl");
+    if (!prog)
         return;
-    if (g_TreeImpostorProgram != 0)
-        glDeleteProgram(g_TreeImpostorProgram);
+    gfx::DestroyProgram(g_TreeImpostorProgram);
     g_TreeImpostorProgram = prog;
-    g_ImpLocAtlas       = glGetUniformLocation(prog, "TreeImpostorAtlas");
-    g_ImpLocMacroAlbedo = glGetUniformLocation(prog, "TerrainMacroAlbedo");
+    g_ImpLocAtlas       = gfx::GetUniformLocation(prog, "TreeImpostorAtlas");
+    g_ImpLocMacroAlbedo = gfx::GetUniformLocation(prog, "TerrainMacroAlbedo");
 }
 
 void DestroyTreeImpostors()
 {
     gfx::DestroyTexture(g_TreeImpostorTexArray);
-    if (g_TreeImpostorProgram != 0)  { glDeleteProgram(g_TreeImpostorProgram);   g_TreeImpostorProgram  = 0; }
+    gfx::DestroyProgram(g_TreeImpostorProgram);
     gfx::DestroyMesh(g_TreeImpostorMesh);
     gfx::DestroyBuffer(g_TreeImpostorQuadVBO);
     gfx::DestroyBuffer(g_TreeImpostorInstVBO);
@@ -4464,8 +4462,7 @@ static void BakeTreeImpostorAtlas()
     const gfx::RenderTargetHandle prev_target = gfx::GetBoundRenderTarget();
     int prev_viewport[4] = { 0, 0, 0, 0 };
     gfx::GetViewport(prev_viewport);
-    GLint prev_prog = 0;
-    glGetIntegerv(GL_CURRENT_PROGRAM, &prev_prog);
+    const gfx::ProgramHandle prev_prog = gfx::GetCurrentProgram();
 
     {
         // Uma camada por (espécie, vista); preenchida por render-to-texture abaixo
@@ -4522,27 +4519,14 @@ static void BakeTreeImpostorAtlas()
         }
     )glsl";
 
-    auto compile_inline = [](GLenum t, const char* s) -> GLuint {
-        GLuint sh = glCreateShader(t);
-        glShaderSource(sh, 1, &s, nullptr);
-        glCompileShader(sh);
-        return sh;
-    };
-    GLuint vs_b = compile_inline(GL_VERTEX_SHADER, vs_bake_src);
-    GLuint fs_b = compile_inline(GL_FRAGMENT_SHADER, fs_bake_src);
-    GLuint bake_prog = glCreateProgram();
-    glAttachShader(bake_prog, vs_b);
-    glAttachShader(bake_prog, fs_b);
-    glLinkProgram(bake_prog);
-    glDeleteShader(vs_b);
-    glDeleteShader(fs_b);
+    gfx::ProgramHandle bake_prog = gfx::CreateProgramFromSource(vs_bake_src, fs_bake_src, "tree impostor bake");
 
-    const GLint loc_mvp   = glGetUniformLocation(bake_prog, "u_mvp");
-    const GLint loc_ymin  = glGetUniformLocation(bake_prog, "u_y_min");
-    const GLint loc_ymax  = glGetUniformLocation(bake_prog, "u_y_max");
-    const GLint loc_tex   = glGetUniformLocation(bake_prog, "MaterialDiffuseTex");
-    const GLint loc_usetx = glGetUniformLocation(bake_prog, "use_tex");
-    const GLint loc_kd    = glGetUniformLocation(bake_prog, "u_kd");
+    const gfx::UniformLocation loc_mvp   = gfx::GetUniformLocation(bake_prog, "u_mvp");
+    const gfx::UniformLocation loc_ymin  = gfx::GetUniformLocation(bake_prog, "u_y_min");
+    const gfx::UniformLocation loc_ymax  = gfx::GetUniformLocation(bake_prog, "u_y_max");
+    const gfx::UniformLocation loc_tex   = gfx::GetUniformLocation(bake_prog, "MaterialDiffuseTex");
+    const gfx::UniformLocation loc_usetx = gfx::GetUniformLocation(bake_prog, "use_tex");
+    const gfx::UniformLocation loc_kd    = gfx::GetUniformLocation(bake_prog, "u_kd");
 
     // Profundidade própria + cor = cada camada do atlas (SetColorLayer no laço abaixo)
     gfx::RenderTargetDesc bake_desc;
@@ -4559,8 +4543,8 @@ static void BakeTreeImpostorAtlas()
     gfx::SetDepthWrite(true);
     gfx::SetBlendMode(gfx::BlendMode::Opaque);
 
-    glUseProgram(bake_prog);
-    glUniform1i(loc_tex, static_cast<GLint>(kMaterialTextureUnit));
+    gfx::UseProgram(bake_prog);
+    gfx::SetUniform(loc_tex, static_cast<std::int32_t>(kMaterialTextureUnit));
 
     const float kHalfPi = 1.5707963267948966f;
     for (size_t s = 0; s < g_ForestSpecies.size(); ++s)
@@ -4580,8 +4564,8 @@ static void BakeTreeImpostorAtlas()
         );
         const glm::mat4 P = Matrix_Orthographic(-hw, hw, -half_h, half_h, -0.1f, -(cam_dist + hw * 2.5f + 2.0f));
 
-        glUniform1f(loc_ymin, y_min);
-        glUniform1f(loc_ymax, y_max);
+        gfx::SetUniform(loc_ymin, static_cast<float>(y_min));
+        gfx::SetUniform(loc_ymax, static_cast<float>(y_max));
 
         for (int v_idx = 0; v_idx < kViews; ++v_idx)
         {
@@ -4593,7 +4577,7 @@ static void BakeTreeImpostorAtlas()
 
             const glm::mat4 M = (v_idx == 0) ? Matrix_Identity() : Matrix_Rotate_Y(kHalfPi);
             const glm::mat4 MVP = P * V * M;
-            glUniformMatrix4fv(loc_mvp, 1, GL_FALSE, glm::value_ptr(MVP));
+            gfx::SetUniform(loc_mvp, glm::mat4(MVP));
 
             for (size_t k = 0; k < sp.shape_names.size(); ++k)
             {
@@ -4604,8 +4588,8 @@ static void BakeTreeImpostorAtlas()
 
                 if (obj.submeshes.empty())
                 {
-                    glUniform1i(loc_usetx, 0);
-                    glUniform3f(loc_kd, 0.25f, 0.45f, 0.18f);
+                    gfx::SetUniform(loc_usetx, 0);
+                    gfx::SetUniform(loc_kd, glm::vec3(0.25f, 0.45f, 0.18f));
                     gfx::DrawIndexed(obj.mesh, static_cast<std::uint32_t>(obj.num_indices), static_cast<std::uint32_t>(obj.first_index));
                 }
                 else
@@ -4625,8 +4609,8 @@ static void BakeTreeImpostorAtlas()
                                 has_tex = true;
                             }
                         }
-                        glUniform1i(loc_usetx, has_tex ? 1 : 0);
-                        glUniform3f(loc_kd, std::pow(kd.r, 2.2f), std::pow(kd.g, 2.2f), std::pow(kd.b, 2.2f));
+                        gfx::SetUniform(loc_usetx, static_cast<int>(has_tex ? 1 : 0));
+                        gfx::SetUniform(loc_kd, glm::vec3(std::pow(kd.r, 2.2f), std::pow(kd.g, 2.2f), std::pow(kd.b, 2.2f)));
                         gfx::DrawIndexed(obj.mesh, static_cast<std::uint32_t>(sm.num_indices), static_cast<std::uint32_t>(sm.first_index));
                     }
                 }
@@ -4637,12 +4621,12 @@ static void BakeTreeImpostorAtlas()
     gfx::GenerateMipmaps(g_TreeImpostorTexArray);
 
     gfx::DestroyRenderTarget(bake_target);
-    glDeleteProgram(bake_prog);
+    gfx::DestroyProgram(bake_prog);
 
     gfx::BindRenderTarget(prev_target);
     gfx::SetViewport(prev_viewport[0], prev_viewport[1], prev_viewport[2], prev_viewport[3]);
     gfx::SetCullMode(gfx::CullMode::Back);
-    glUseProgram(static_cast<GLuint>(prev_prog));
+    gfx::UseProgram(prev_prog);
 
     // Prepara shader e VAO instanciado dos impostors
     ReloadTreeImpostorShader();
@@ -4815,7 +4799,7 @@ void DrawTreeForest(
     for (size_t s = 0; s < g_ForestSpecies.size(); ++s)
         g_ForestSpecies[s].visible_matrices.clear();
 
-    const bool  use_impostors = multi_species && static_cast<bool>(g_TreeImpostorTexArray) && (g_TreeImpostorProgram != 0);
+    const bool  use_impostors = multi_species && static_cast<bool>(g_TreeImpostorTexArray) && (g_TreeImpostorProgram);
     const float lod_fade_start = (reduced_detail || water_reflection) ? 28.0f : 115.0f;
     const float lod_fade_end   = (reduced_detail || water_reflection) ? 44.0f : 155.0f;
     const float emit_3d_max    = lod_fade_end + 10.0f;
@@ -4943,7 +4927,7 @@ void DrawTreeForest(
             const ForestSpeciesData& sp = g_ForestSpecies[s];
             if (sp.visible_matrices.empty())
                 continue;
-            const GLsizei cnt = static_cast<GLsizei>(sp.visible_matrices.size());
+            const std::int32_t cnt = static_cast<std::int32_t>(sp.visible_matrices.size());
             for (size_t k = 0; k < sp.shape_names.size(); ++k)
                 DrawVirtualObjectInstancedWithMaterials(sp.shape_names[k].c_str(), cnt);
         }
@@ -4951,7 +4935,7 @@ void DrawTreeForest(
         gfx::SetInstancing(false);
 
         // Renderiza todas as árvores distantes em 1 único draw instanciado com impostor 2D por espécie
-        if (!g_VisibleImpostors.empty() && g_TreeImpostorProgram != 0 && g_TreeImpostorTexArray)
+        if (!g_VisibleImpostors.empty() && g_TreeImpostorProgram && g_TreeImpostorTexArray)
         {
             if (g_VisibleImpostors.size() > g_TreeImpostorInstCap)
             {
@@ -4961,16 +4945,16 @@ void DrawTreeForest(
             gfx::UpdateBuffer(g_TreeImpostorInstVBO, 0, g_VisibleImpostors.size() * sizeof(TreeImpostorInstance), g_VisibleImpostors.data());
 
             // Sol, luz ambiente e névoa vêm do LightingBlock já enviado no início da passada
-            glUseProgram(g_TreeImpostorProgram);
+            gfx::UseProgram(g_TreeImpostorProgram);
 
             gfx::BindTexture(kTreeImpostorTextureUnit, g_TreeImpostorTexArray);
-            if (g_ImpLocAtlas >= 0)
-                glUniform1i(g_ImpLocAtlas, static_cast<GLint>(kTreeImpostorTextureUnit));
-            if (g_ImpLocMacroAlbedo >= 0)
-                glUniform1i(g_ImpLocMacroAlbedo, 5); // TerrainMacroAlbedo já ligado na unidade 5
+            if (g_ImpLocAtlas)
+                gfx::SetUniform(g_ImpLocAtlas, static_cast<std::int32_t>(kTreeImpostorTextureUnit));
+            if (g_ImpLocMacroAlbedo)
+                gfx::SetUniform(g_ImpLocMacroAlbedo, 5); // TerrainMacroAlbedo já ligado na unidade 5
 
             gfx::Draw(g_TreeImpostorMesh, 6, 0, static_cast<std::uint32_t>(g_VisibleImpostors.size()));
-            glUseProgram(g_GpuProgramID);
+            gfx::UseProgram(g_GpuProgramID);
         }
 
         gfx::SetCullMode(gfx::CullMode::Back);
@@ -4997,7 +4981,7 @@ void DrawTreeForest(
     if (g_VisibleTreeMatrices.empty())
         return;
 
-    const GLsizei visible_count = static_cast<GLsizei>(g_VisibleTreeMatrices.size());
+    const std::int32_t visible_count = static_cast<std::int32_t>(g_VisibleTreeMatrices.size());
     gfx::SetInstancing(true);
 
     gfx::SetObjectId(TREE_TRUNK);
@@ -5433,7 +5417,7 @@ static bool UploadTexture2DGPU(const PreparedTexture2D& tex)
         desc, tex.is_rgba ? gfx::PixelData::RGBA_U8 : gfx::PixelData::RGB_U8, tex.pixels.data());
     const gfx::SamplerHandle sampler = gfx::CreateSampler(sampling);
 
-    const GLuint textureunit = g_NumLoadedTextures;
+    const std::uint32_t textureunit = g_NumLoadedTextures;
     gfx::BindTexture(textureunit, texture, sampler);
     if (textureunit < 16)
         g_FixedUnitTextures[textureunit] = texture;
@@ -5524,7 +5508,7 @@ struct PreparedTexture2DArray
     int                                     layer_h    = 0;
     gfx::Wrap                               wrap_mode  = gfx::Wrap::Repeat;
     bool                                    is_srgb    = true;
-    GLint                                   fixed_unit = -1;
+    std::int32_t                                   fixed_unit = -1;
     bool                                    valid      = false;
     std::vector<std::vector<unsigned char>> layers;
 };
@@ -5537,7 +5521,7 @@ static PreparedTexture2DArray PrepareTextureArrayCPU(
     int                             max_tex_size,
     std::string*                    error_out = nullptr,
     bool                            is_srgb = true,
-    GLint                           fixed_unit = -1
+    std::int32_t                           fixed_unit = -1
 )
 {
     PreparedTexture2DArray arr;
@@ -5654,7 +5638,7 @@ static bool UploadTextureArrayGPU(const PreparedTexture2DArray& arr)
         gfx::UpdateTexture(texture, 0, 0, static_cast<int>(i), arr.layer_w, arr.layer_h, gfx::PixelData::RGB_U8, arr.layers[i].data());
     gfx::GenerateMipmaps(texture);
 
-    const GLuint textureunit = (arr.fixed_unit >= 0) ? static_cast<GLuint>(arr.fixed_unit) : g_NumLoadedTextures;
+    const std::uint32_t textureunit = (arr.fixed_unit >= 0) ? static_cast<std::uint32_t>(arr.fixed_unit) : g_NumLoadedTextures;
     gfx::BindTexture(textureunit, texture, sampler);
 
     if (arr.fixed_unit < 0)
@@ -5673,7 +5657,7 @@ static bool LoadTextureArray(
     gfx::Wrap                       wrap_mode,
     bool                            optional,
     bool                            is_srgb = true,
-    GLint                           fixed_unit = -1
+    std::int32_t                           fixed_unit = -1
 )
 {
     const int max_tex_size = gfx::GetMaxTextureSize();
@@ -5698,8 +5682,8 @@ void LoadTerrainTextures()
     bool ok4 = LoadTextureImage("../../data/terrain/tree_bark.png",    true, gfx::Wrap::Repeat, true); // Unit 7
     bool ok5 = LoadTextureImage("../../data/terrain/tree_foliage.png", true, gfx::Wrap::Repeat, true); // Unit 8
 
-    bool ok_nor = LoadTextureArray(GetTerrainMaterialLayerPaths("_nor"), true, gfx::Wrap::Repeat, true, false, static_cast<GLint>(kTerrainNormalsTextureUnit));
-    bool ok_arm = LoadTextureArray(GetTerrainMaterialLayerPaths("_arm"), true, gfx::Wrap::Repeat, true, false, static_cast<GLint>(kTerrainArmTextureUnit));
+    bool ok_nor = LoadTextureArray(GetTerrainMaterialLayerPaths("_nor"), true, gfx::Wrap::Repeat, true, false, static_cast<std::int32_t>(kTerrainNormalsTextureUnit));
+    bool ok_arm = LoadTextureArray(GetTerrainMaterialLayerPaths("_arm"), true, gfx::Wrap::Repeat, true, false, static_cast<std::int32_t>(kTerrainArmTextureUnit));
 
     g_HasTerrainSplatmaps = (ok0 && ok1 && ok2 && ok3 && ok4 && ok5);
     g_HasTerrainPbrMaps   = (ok_nor && ok_arm);
@@ -5708,184 +5692,11 @@ void LoadTerrainTextures()
     gfx::SetTerrainPbrMaps(g_HasTerrainPbrMaps && g_TerrainPbrEnabled);
 }
 
-// Lê um arquivo de shader expandindo diretivas #include "caminho" (relativas ao
-// diretório do arquivo que inclui). Diretivas #line mantêm os números de linha
-// dos logs de compilação corretos dentro de cada arquivo. A sintaxe é a mesma
-// aceita pelo glslc (GL_GOOGLE_include_directive), para o futuro porte a SPIR-V.
-static bool ReadShaderSourceWithIncludes(const std::string& path, std::string& out, int depth)
-{
-    if (depth > 8)
-    {
-        fprintf(stderr, "ERROR: #include aninhado demais (ciclo?) em \"%s\".\n", path.c_str());
-        return false;
-    }
-
-    std::ifstream file(path, std::ios::in | std::ios::binary);
-    if (!file.is_open())
-        return false;
-
-    const size_t slash = path.find_last_of("/\\");
-    const std::string dir = (slash == std::string::npos) ? std::string() : path.substr(0, slash + 1);
-
-    std::string line;
-    int line_number = 0;
-    while (std::getline(file, line))
-    {
-        ++line_number;
-        if (!line.empty() && line.back() == '\r')
-            line.pop_back();
-
-        const size_t first = line.find_first_not_of(" \t");
-        if (first != std::string::npos && line.compare(first, 8, "#include") == 0)
-        {
-            const size_t q0 = line.find('"', first + 8);
-            const size_t q1 = (q0 == std::string::npos) ? std::string::npos : line.find('"', q0 + 1);
-            if (q1 == std::string::npos)
-            {
-                fprintf(stderr, "ERROR: #include malformado em \"%s\":%d.\n", path.c_str(), line_number);
-                return false;
-            }
-            const std::string inc_path = dir + line.substr(q0 + 1, q1 - q0 - 1);
-            out += "#line 1\n";
-            if (!ReadShaderSourceWithIncludes(inc_path, out, depth + 1))
-            {
-                fprintf(stderr, "ERROR: Cannot open included file \"%s\" (from \"%s\":%d).\n",
-                        inc_path.c_str(), path.c_str(), line_number);
-                return false;
-            }
-            out += "#line " + std::to_string(line_number + 1) + "\n";
-            continue;
-        }
-
-        out += line;
-        out += '\n';
-    }
-    return true;
-}
-
-void LoadShader(const char* filename, GLuint shader_id)
-{
-    std::string str;
-    if (!ReadShaderSourceWithIncludes(filename, str, 0))
-    {
-        fprintf(stderr, "ERROR: Cannot open file \"%s\".\n", filename);
-        std::exit(EXIT_FAILURE);
-    }
-    const GLchar* shader_string = str.c_str();
-    const GLint   shader_string_length = static_cast<GLint>(str.length());
-
-    glShaderSource(shader_id, 1, &shader_string, &shader_string_length);
-    glCompileShader(shader_id);
-
-    GLint compiled_ok;
-    glGetShaderiv(shader_id, GL_COMPILE_STATUS, &compiled_ok);
-
-    GLint log_length = 0;
-    glGetShaderiv(shader_id, GL_INFO_LOG_LENGTH, &log_length);
-
-    GLchar* log = new GLchar[log_length];
-    glGetShaderInfoLog(shader_id, log_length, &log_length, log);
-
-    if (log_length != 0)
-    {
-        std::string output;
-        if (!compiled_ok)
-        {
-            output += "ERROR: OpenGL compilation of \"";
-            output += filename;
-            output += "\" failed.\n== Start of compilation log\n";
-            output += log;
-            output += "== End of compilation log\n";
-        }
-        else
-        {
-            output += "WARNING: OpenGL compilation of \"";
-            output += filename;
-            output += "\".\n== Start of compilation log\n";
-            output += log;
-            output += "== End of compilation log\n";
-        }
-        fprintf(stderr, "%s", output.c_str());
-    }
-
-    delete[] log;
-}
-
-GLuint LoadShader_Vertex(const char* filename)
-{
-    GLuint vertex_shader_id = glCreateShader(GL_VERTEX_SHADER);
-    LoadShader(filename, vertex_shader_id);
-    return vertex_shader_id;
-}
-
-GLuint LoadShader_Fragment(const char* filename)
-{
-    GLuint fragment_shader_id = glCreateShader(GL_FRAGMENT_SHADER);
-    LoadShader(filename, fragment_shader_id);
-    return fragment_shader_id;
-}
-
-GLuint CreateGpuProgram(GLuint vertex_shader_id, GLuint fragment_shader_id)
-{
-    GLuint program_id = glCreateProgram();
-
-    glAttachShader(program_id, vertex_shader_id);
-    glAttachShader(program_id, fragment_shader_id);
-
-    glLinkProgram(program_id);
-
-    GLint linked_ok = GL_FALSE;
-    glGetProgramiv(program_id, GL_LINK_STATUS, &linked_ok);
-
-    if (linked_ok == GL_FALSE)
-    {
-        GLint log_length = 0;
-        glGetProgramiv(program_id, GL_INFO_LOG_LENGTH, &log_length);
-
-        GLchar* log = new GLchar[log_length];
-        glGetProgramInfoLog(program_id, log_length, &log_length, log);
-
-        std::string output;
-        output += "ERROR: OpenGL linking of program failed.\n== Start of link log\n";
-        output += log;
-        output += "\n== End of link log\n";
-
-        delete[] log;
-        fprintf(stderr, "%s", output.c_str());
-    }
-
-    // Liga os blocos de uniforms compartilhados (gfx/uniform_blocks.h) aos seus
-    // binding points. Programas que não declaram um bloco simplesmente o ignoram.
-    static const struct { const char* name; GLuint binding; } kSharedBlocks[] = {
-        { gfx::kLightingBlockName, gfx::kLightingBlockBinding },
-        { gfx::kCameraBlockName,   gfx::kCameraBlockBinding   },
-        { gfx::kSceneBlockName,    gfx::kSceneBlockBinding    },
-        { gfx::kWaterBlockName,    gfx::kWaterBlockBinding    },
-        { gfx::kSkyBlockName,      gfx::kSkyBlockBinding      },
-        { gfx::kSmokeBlockName,    gfx::kSmokeBlockBinding    },
-    };
-    for (const auto& block : kSharedBlocks)
-    {
-        const GLuint index = glGetUniformBlockIndex(program_id, block.name);
-        if (index != GL_INVALID_INDEX)
-            glUniformBlockBinding(program_id, index, block.binding);
-    }
-
-    glDeleteShader(vertex_shader_id);
-    glDeleteShader(fragment_shader_id);
-
-    return program_id;
-}
-
 void LoadShadersFromFiles()
 {
-    GLuint vertex_shader_id = LoadShader_Vertex("../../src/shaders/shader_vertex.glsl");
-    GLuint fragment_shader_id = LoadShader_Fragment("../../src/shaders/shader_fragment.glsl");
-
-    if (g_GpuProgramID != 0)
-        glDeleteProgram(g_GpuProgramID);
-
-    g_GpuProgramID = CreateGpuProgram(vertex_shader_id, fragment_shader_id);
+    gfx::DestroyProgram(g_GpuProgramID);
+    g_GpuProgramID = gfx::CreateProgramFromFiles("../../src/shaders/shader_vertex.glsl",
+                                                 "../../src/shaders/shader_fragment.glsl");
     gfx::BindObjectUniformLocations(g_GpuProgramID);
 
     {
@@ -5907,25 +5718,25 @@ void LoadShadersFromFiles()
         }
     }
 
-    glUseProgram(g_GpuProgramID);
+    gfx::UseProgram(g_GpuProgramID);
     gfx::SetInstancing(false);
     gfx::SetMaterialTexture(false);
     gfx::SetTint(glm::vec3(1.0f, 1.0f, 1.0f));
     gfx::SetAlpha(1.0f);
-    glUniform1i(glGetUniformLocation(g_GpuProgramID, "MaterialDiffuseTex"), kMaterialTextureUnit);
-    glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage0"),      0);
-    glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage1"),      1);
-    glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage2"),      2);
-    glUniform1i(glGetUniformLocation(g_GpuProgramID, "TerrainSplat0"),      3);
-    glUniform1i(glGetUniformLocation(g_GpuProgramID, "TerrainSplat1"),      4);
-    glUniform1i(glGetUniformLocation(g_GpuProgramID, "TerrainMacroAlbedo"), 5);
-    glUniform1i(glGetUniformLocation(g_GpuProgramID, "TerrainMaterials"),   6);
-    glUniform1i(glGetUniformLocation(g_GpuProgramID, "TreeBarkTex"),        7);
-    glUniform1i(glGetUniformLocation(g_GpuProgramID, "TreeFoliageTex"),     8);
-    glUniform1i(glGetUniformLocation(g_GpuProgramID, "TerrainNormals"),       static_cast<GLint>(kTerrainNormalsTextureUnit));
-    glUniform1i(glGetUniformLocation(g_GpuProgramID, "TerrainARM"),           static_cast<GLint>(kTerrainArmTextureUnit));
-    glUniform1i(glGetUniformLocation(g_GpuProgramID, "TreelineTex"),          static_cast<GLint>(kTreelineTextureUnit));
-    glUseProgram(0);
+    gfx::SetUniform(gfx::GetUniformLocation(g_GpuProgramID, "MaterialDiffuseTex"), static_cast<int>(kMaterialTextureUnit));
+    gfx::SetUniform(gfx::GetUniformLocation(g_GpuProgramID, "TextureImage0"), 0);
+    gfx::SetUniform(gfx::GetUniformLocation(g_GpuProgramID, "TextureImage1"), 1);
+    gfx::SetUniform(gfx::GetUniformLocation(g_GpuProgramID, "TextureImage2"), 2);
+    gfx::SetUniform(gfx::GetUniformLocation(g_GpuProgramID, "TerrainSplat0"), 3);
+    gfx::SetUniform(gfx::GetUniformLocation(g_GpuProgramID, "TerrainSplat1"), 4);
+    gfx::SetUniform(gfx::GetUniformLocation(g_GpuProgramID, "TerrainMacroAlbedo"), 5);
+    gfx::SetUniform(gfx::GetUniformLocation(g_GpuProgramID, "TerrainMaterials"), 6);
+    gfx::SetUniform(gfx::GetUniformLocation(g_GpuProgramID, "TreeBarkTex"), 7);
+    gfx::SetUniform(gfx::GetUniformLocation(g_GpuProgramID, "TreeFoliageTex"), 8);
+    gfx::SetUniform(gfx::GetUniformLocation(g_GpuProgramID, "TerrainNormals"), static_cast<std::int32_t>(kTerrainNormalsTextureUnit));
+    gfx::SetUniform(gfx::GetUniformLocation(g_GpuProgramID, "TerrainARM"), static_cast<std::int32_t>(kTerrainArmTextureUnit));
+    gfx::SetUniform(gfx::GetUniformLocation(g_GpuProgramID, "TreelineTex"), static_cast<std::int32_t>(kTreelineTextureUnit));
+    gfx::UseProgram(gfx::ProgramHandle());
 
     gfx::SetWaterSystemActive(false);
     gfx::SetSidewalkStyle(g_SidewalkStyle);
@@ -6032,9 +5843,9 @@ struct SceneAsyncLoader::Impl
             std::vector<std::string> material_layers = GetTerrainMaterialLayerPaths("");
             tex_materials = PrepareTextureArrayCPU(material_layers, true, gfx::Wrap::Repeat, true, max_tex_size, &err);
             if (!err.empty()) { error_message = err; has_error.store(true); cpu_done.store(true); return; }
-            tex_materials_nor = PrepareTextureArrayCPU(GetTerrainMaterialLayerPaths("_nor"), true, gfx::Wrap::Repeat, true, max_tex_size, &err, false, static_cast<GLint>(kTerrainNormalsTextureUnit));
+            tex_materials_nor = PrepareTextureArrayCPU(GetTerrainMaterialLayerPaths("_nor"), true, gfx::Wrap::Repeat, true, max_tex_size, &err, false, static_cast<std::int32_t>(kTerrainNormalsTextureUnit));
             if (!err.empty()) { error_message = err; has_error.store(true); cpu_done.store(true); return; }
-            tex_materials_arm = PrepareTextureArrayCPU(GetTerrainMaterialLayerPaths("_arm"), true, gfx::Wrap::Repeat, true, max_tex_size, &err, false, static_cast<GLint>(kTerrainArmTextureUnit));
+            tex_materials_arm = PrepareTextureArrayCPU(GetTerrainMaterialLayerPaths("_arm"), true, gfx::Wrap::Repeat, true, max_tex_size, &err, false, static_cast<std::int32_t>(kTerrainArmTextureUnit));
             if (!err.empty()) { error_message = err; has_error.store(true); cpu_done.store(true); return; }
             progress.store(0.34f);
             if (cancelled()) { cpu_done.store(true); return; }

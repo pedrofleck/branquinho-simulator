@@ -10,12 +10,12 @@
 #ifndef _SKYBOX_H
 #define _SKYBOX_H
 
-#include <glad/glad.h>
 #include <glm/mat4x4.hpp>
 
 #include "gfx/mesh.h"
 #include "gfx/uniform_buffer.h"
 #include "gfx/texture.h"
+#include "gfx/program.h"
 
 class Lighting;
 
@@ -56,12 +56,12 @@ public:
     ) const;
 
 private:
-    GLuint   m_Program;
+    gfx::ProgramHandle   m_Program;
     gfx::MeshHandle   m_Mesh;
     gfx::BufferHandle m_Vbo;
     SkyLayer m_Layers[LAYER_COUNT];
 
-    GLint m_LocTex[LAYER_COUNT];
+    gfx::UniformLocation m_LocTex[LAYER_COUNT];
     mutable gfx::UniformBuffer m_SkyUbo; // gfx::SkyBlock
 
     bool LoadShaders();

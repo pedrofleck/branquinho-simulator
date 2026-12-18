@@ -35,8 +35,9 @@ struct ObjectUniformLocations
 ObjectUniformLocations s_Loc;
 } // namespace
 
-void BindObjectUniformLocations(unsigned int program)
+void BindObjectUniformLocations(ProgramHandle program_handle)
 {
+    const GLuint program = GetNativeProgram(program_handle);
     s_Loc.model                    = glGetUniformLocation(program, "model");
     s_Loc.object_id                = glGetUniformLocation(program, "object_id");
     s_Loc.use_instancing           = glGetUniformLocation(program, "use_instancing");

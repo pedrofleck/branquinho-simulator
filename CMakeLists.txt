@@ -35,6 +35,8 @@ set(SOURCES
   src/gfx/mesh.cpp           # Buffers de GPU, malhas (layout de vértices) e chamadas de draw
   src/gfx/texture.cpp        # Texturas, samplers e unidades de textura
   src/gfx/render_target.cpp  # Alvos de renderização (framebuffers), clears e cópias entre alvos
+  src/gfx/program.cpp        # Programas de shader (arquivo com #include ou embutidos) e uniforms avulsos
+  src/gfx/device.cpp         # Informações do dispositivo gráfico e sincronização
 
   # Utilitários
   src/textrendering.cpp # Renderização de texto e métricas de desempenho (FPS) no HUD

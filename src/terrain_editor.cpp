@@ -9,7 +9,6 @@
 #include <string>
 #include <vector>
 
-#include <glad/glad.h>
 #include <GLFW/glfw3.h>
 #include <glm/gtc/type_ptr.hpp>
 
@@ -22,6 +21,7 @@
 #include "scene.h"
 #include "stb_image.h"
 #include "gfx/render_state.h"
+#include "gfx/program.h"
 
 void  TextRendering_PrintString(GLFWwindow* window, const std::string& str, float x, float y, float scale = 1.0f);
 float TextRendering_LineHeight(GLFWwindow* window);
@@ -470,8 +470,6 @@ TerrainEditor::TerrainEditor()
     , sculpt_stroke_active(false)
     , status_timer(0.0)
     , panel_x0(12.0f), panel_y0(46.0f), panel_x1(356.0f), panel_y1(330.0f)
-    , overlay_prog(0)
-    , overlay_view_loc(-1), overlay_proj_loc(-1)
 {
 }
 
@@ -577,26 +575,13 @@ bool TerrainEditor::EnsureLoaded()
 
 void TerrainEditor::EnsureOverlayGL()
 {
-    if (overlay_prog != 0)
+    if (overlay_prog)
         return;
 
-    auto compile = [](GLenum type, const char* src) -> GLuint {
-        GLuint s = glCreateShader(type);
-        glShaderSource(s, 1, &src, NULL);
-        glCompileShader(s);
-        return s;
-    };
-    GLuint vs = compile(GL_VERTEX_SHADER, kOverlayVS);
-    GLuint fs = compile(GL_FRAGMENT_SHADER, kOverlayFS);
-    overlay_prog = glCreateProgram();
-    glAttachShader(overlay_prog, vs);
-    glAttachShader(overlay_prog, fs);
-    glLinkProgram(overlay_prog);
-    glDeleteShader(vs);
-    glDeleteShader(fs);
+    overlay_prog = gfx::CreateProgramFromSource(kOverlayVS, kOverlayFS, "terrain editor overlay");
 
-    overlay_view_loc = glGetUniformLocation(overlay_prog, "u_view");
-    overlay_proj_loc = glGetUniformLocation(overlay_prog, "u_proj");
+    overlay_view_loc = gfx::GetUniformLocation(overlay_prog, "u_view");
+    overlay_proj_loc = gfx::GetUniformLocation(overlay_prog, "u_proj");
 
     // Posição vec3 + cor RGBA, reenviados a cada frame; uma malha por topologia sobre o mesmo buffer
     overlay_vbo = gfx::CreateBuffer(0, nullptr, gfx::BufferUsage::Dynamic);
@@ -1988,15 +1973,15 @@ void TerrainEditor::DrawOverlay(const glm::mat4& view, const glm::mat4& projecti
     if (verts.empty())
         return;
 
-    glUseProgram(overlay_prog);
-    glUniformMatrix4fv(overlay_view_loc, 1, GL_FALSE, glm::value_ptr(view));
-    glUniformMatrix4fv(overlay_proj_loc, 1, GL_FALSE, glm::value_ptr(projection));
+    gfx::UseProgram(overlay_prog);
+    gfx::SetUniform(overlay_view_loc, glm::mat4(view));
+    gfx::SetUniform(overlay_proj_loc, glm::mat4(projection));
 
     gfx::ResizeBuffer(overlay_vbo, verts.size() * sizeof(float), verts.data());
     gfx::SetLineWidth(2.5f);
     gfx::Draw(overlay_lines_mesh, static_cast<std::uint32_t>(verts.size() / 7));
     gfx::SetLineWidth(1.0f);
-    glUseProgram(g_GpuProgramID);
+    gfx::UseProgram(g_GpuProgramID);
 }
 
 void TerrainEditor::RebuildMenuLayout(int win_w, int win_h)
@@ -2521,15 +2506,15 @@ void TerrainEditor::DrawHUD(GLFWwindow* window)
     gfx::SetBlendMode(gfx::BlendMode::Alpha);
 
     glm::mat4 id = Matrix_Identity();
-    glUseProgram(overlay_prog);
-    glUniformMatrix4fv(overlay_view_loc, 1, GL_FALSE, glm::value_ptr(id));
-    glUniformMatrix4fv(overlay_proj_loc, 1, GL_FALSE, glm::value_ptr(id));
+    gfx::UseProgram(overlay_prog);
+    gfx::SetUniform(overlay_view_loc, glm::mat4(id));
+    gfx::SetUniform(overlay_proj_loc, glm::mat4(id));
     gfx::ResizeBuffer(overlay_vbo, qv.size() * sizeof(float), qv.data());
     gfx::Draw(overlay_tris_mesh, static_cast<std::uint32_t>(qv.size() / 7));
 
     if (depth_was) gfx::SetDepthTest(true);
     if (!blend_was) gfx::SetBlendMode(gfx::BlendMode::Opaque);
-    glUseProgram(g_GpuProgramID);
+    gfx::UseProgram(g_GpuProgramID);
 
     // Textos do título e dos botões
     const float cw = TextRendering_CharWidth(window);

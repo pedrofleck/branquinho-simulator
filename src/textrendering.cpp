@@ -9,28 +9,27 @@
 
 // Based on http://hamelot.io/visualization/opengl-text-without-any-external-libraries/
 //   and on https://github.com/rougier/freetype-gl
+#include <cstdint>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <string>
 
-#include <glad/glad.h>
 #include <GLFW/glfw3.h>
 
 #include <glm/mat4x4.hpp>
 #include <glm/vec4.hpp>
 
-#include "utils.h"
 #include "dejavufont.h"
 #include "palatinofont.h"
 #include "gfx/render_state.h"
 #include "gfx/mesh.h"
 #include "gfx/texture.h"
 #include "gfx/render_target.h"
+#include "gfx/program.h"
 
-GLuint CreateGpuProgram(GLuint vertex_shader_id, GLuint fragment_shader_id); // Função definida em main.cpp
 
-const GLchar* const textvertexshader_source = ""
+const char* const textvertexshader_source = ""
 "#version 330\n"
 "layout (location = 0) in vec4 position;\n"
 "out vec2 texCoords;\n"
@@ -41,7 +40,7 @@ const GLchar* const textvertexshader_source = ""
 "}\n"
 "\0";
 
-const GLchar* const textfragmentshader_source = ""
+const char* const textfragmentshader_source = ""
 "#version 330\n"
 "uniform sampler2D tex;\n"
 "uniform vec4 text_color;\n"
@@ -53,7 +52,7 @@ const GLchar* const textfragmentshader_source = ""
 "}\n"
 "\0";
 
-const GLchar* const badgevertexshader_source = ""
+const char* const badgevertexshader_source = ""
 "#version 330\n"
 "layout (location = 0) in vec4 position;\n"
 "out vec2 localUV;\n"
@@ -64,7 +63,7 @@ const GLchar* const badgevertexshader_source = ""
 "}\n"
 "\0";
 
-const GLchar* const badgefragmentshader_source = ""
+const char* const badgefragmentshader_source = ""
 "#version 330\n"
 "uniform vec4 fill_color;\n"
 "uniform vec4 border_color;\n"
@@ -83,65 +82,18 @@ const GLchar* const badgefragmentshader_source = ""
 "}\n"
 "\0";
 
-void TextRendering_LoadShader(const GLchar* const shader_string, GLuint shader_id)
-{
-    // Define o código do shader, contido na string "shader_string"
-    glShaderSource(shader_id, 1, &shader_string, NULL);
-
-    // Compila o código do shader (em tempo de execução)
-    glCompileShader(shader_id);
-
-    // Verificamos se ocorreu algum erro ou "warning" durante a compilação
-    GLint compiled_ok;
-    glGetShaderiv(shader_id, GL_COMPILE_STATUS, &compiled_ok);
-
-    GLint log_length = 0;
-    glGetShaderiv(shader_id, GL_INFO_LOG_LENGTH, &log_length);
-
-    // Alocamos memória para guardar o log de compilação.
-    // A chamada "new" em C++ é equivalente ao "malloc()" do C.
-    GLchar* log = new GLchar[log_length];
-    glGetShaderInfoLog(shader_id, log_length, &log_length, log);
-
-    // Imprime no terminal qualquer erro ou "warning" de compilação
-    if ( log_length != 0 )
-    {
-        std::string  output;
-
-        if ( !compiled_ok )
-        {
-            output += "ERROR: OpenGL compilation failed.\n";
-            output += "== Start of compilation log\n";
-            output += log;
-            output += "== End of compilation log\n";
-        }
-        else
-        {
-            output += "ERROR: OpenGL compilation failed.\n";
-            output += "== Start of compilation log\n";
-            output += log;
-            output += "== End of compilation log\n";
-        }
-
-        fprintf(stderr, "%s", output.c_str());
-    }
-
-    // A chamada "delete" em C++ é equivalente ao "free()" do C
-    delete [] log;
-}
-
 gfx::DynamicQuad textQuad;   // Quad (x, y, s, t) de cada string
-GLuint textprogram_id;
+gfx::ProgramHandle textprogram_id;
 gfx::TextureHandle texttexture_id;      // Atlas DejaVu (padrão)
 gfx::TextureHandle palatino_texture_id; // Atlas Palatino
 gfx::SamplerHandle text_sampler;        // Bilinear sem mipmaps, preso nas bordas
-const GLuint       kTextTextureUnit = 31;
-GLint  textcolor_uniform = -1;
+const std::uint32_t       kTextTextureUnit = 31;
+gfx::UniformLocation textcolor_uniform;
 
 gfx::DynamicQuad badgeQuad;  // Quad dos ícones circulares (badges)
-GLuint badgeprogram_id = 0;
-GLint  badge_fill_uniform = -1;
-GLint  badge_border_uniform = -1;
+gfx::ProgramHandle   badgeprogram_id;
+gfx::UniformLocation badge_fill_uniform;
+gfx::UniformLocation badge_border_uniform;
 
 void TextRendering_Init()
 {
@@ -151,26 +103,14 @@ void TextRendering_Init()
     sampling.wrap_u     = gfx::Wrap::ClampToEdge;
     sampling.wrap_v     = gfx::Wrap::ClampToEdge;
     text_sampler = gfx::CreateSampler(sampling);
-    glCheckError();
 
-    GLuint textvertexshader_id = glCreateShader(GL_VERTEX_SHADER);
-    TextRendering_LoadShader(textvertexshader_source, textvertexshader_id);
-    glCheckError();
+    textprogram_id = gfx::CreateProgramFromSource(textvertexshader_source, textfragmentshader_source, "text");
 
-    GLuint textfragmentshader_id = glCreateShader(GL_FRAGMENT_SHADER);
-    TextRendering_LoadShader(textfragmentshader_source, textfragmentshader_id);
-    glCheckError();
+    gfx::UniformLocation texttex_uniform;
+    texttex_uniform = gfx::GetUniformLocation(textprogram_id, "tex");
+    textcolor_uniform = gfx::GetUniformLocation(textprogram_id, "text_color");
 
-    textprogram_id = CreateGpuProgram(textvertexshader_id, textfragmentshader_id);
-    glLinkProgram(textprogram_id);
-    glCheckError();
-
-    GLuint texttex_uniform;
-    texttex_uniform = glGetUniformLocation(textprogram_id, "tex");
-    textcolor_uniform = glGetUniformLocation(textprogram_id, "text_color");
-    glCheckError();
-
-    const GLuint textureunit = kTextTextureUnit;
+    const std::uint32_t textureunit = kTextTextureUnit;
     gfx::TextureDesc font_desc;
     font_desc.format   = gfx::TextureFormat::R8;
     font_desc.sampling = sampling;
@@ -181,29 +121,21 @@ void TextRendering_Init()
     font_desc.height   = dejavufont.tex_height;
     texttexture_id      = gfx::CreateTexture(font_desc, gfx::PixelData::R_U8, dejavufont.tex_data);
     gfx::BindTexture(textureunit, texttexture_id, text_sampler);
-    glCheckError();
 
     textQuad = gfx::CreateDynamicQuad(gfx::QuadLayout::Vec4);
-    glCheckError();
 
-    glUseProgram(textprogram_id);
-    glUniform1i(texttex_uniform, textureunit);
-    if (textcolor_uniform >= 0)
-        glUniform4f(textcolor_uniform, 0.0f, 0.0f, 0.0f, 1.0f);
-    glUseProgram(0);
-    glCheckError();
+    gfx::UseProgram(textprogram_id);
+    gfx::SetUniform(texttex_uniform, static_cast<int>(textureunit));
+    if (textcolor_uniform)
+        gfx::SetUniform(textcolor_uniform, glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
+    gfx::UseProgram(gfx::ProgramHandle());
 
     // Quad e shaders para os ícones circulares (badges)
     badgeQuad = gfx::CreateDynamicQuad(gfx::QuadLayout::Vec4);
 
-    GLuint badgevertexshader_id = glCreateShader(GL_VERTEX_SHADER);
-    TextRendering_LoadShader(badgevertexshader_source, badgevertexshader_id);
-    GLuint badgefragmentshader_id = glCreateShader(GL_FRAGMENT_SHADER);
-    TextRendering_LoadShader(badgefragmentshader_source, badgefragmentshader_id);
-    badgeprogram_id = CreateGpuProgram(badgevertexshader_id, badgefragmentshader_id);
-    badge_fill_uniform = glGetUniformLocation(badgeprogram_id, "fill_color");
-    badge_border_uniform = glGetUniformLocation(badgeprogram_id, "border_color");
-    glCheckError();
+    badgeprogram_id = gfx::CreateProgramFromSource(badgevertexshader_source, badgefragmentshader_source, "hud badge");
+    badge_fill_uniform = gfx::GetUniformLocation(badgeprogram_id, "fill_color");
+    badge_border_uniform = gfx::GetUniformLocation(badgeprogram_id, "border_color");
 }
 
 float textscale = 1.5f;
@@ -226,9 +158,9 @@ static void DrawGlyphQuad(float x0, float y0, float x1, float y1, float s0, floa
     static_assert(sizeof(data) == 24 * sizeof(float), "quad de texto deve ter 6 vértices (x, y, s, t)");
     gfx::UpdateDynamicQuad(textQuad, &data[0].x);
 
-    glUseProgram(textprogram_id);
+    gfx::UseProgram(textprogram_id);
     gfx::DrawDynamicQuad(textQuad);
-    glUseProgram(0);
+    gfx::UseProgram(gfx::ProgramHandle());
     gfx::SetDepthCompare(gfx::CompareOp::Less);
 
     gfx::SetBlendMode(gfx::BlendMode::Opaque);
@@ -427,7 +359,7 @@ void TextRendering_DrawCircleIndicator(
 {
     int width = 0, height = 0;
     glfwGetWindowSize(window, &width, &height);
-    if (width <= 0 || height <= 0 || badgeprogram_id == 0)
+    if (width <= 0 || height <= 0 || !badgeprogram_id)
         return;
 
     const float eff_r = radius_px * g_HudScale;
@@ -455,13 +387,13 @@ void TextRendering_DrawCircleIndicator(
     static_assert(sizeof(quad) == 24 * sizeof(float), "badge quad deve ter 6 vértices (x, y, u, v)");
     gfx::UpdateDynamicQuad(badgeQuad, &quad[0].x);
 
-    glUseProgram(badgeprogram_id);
-    if (badge_fill_uniform >= 0)
-        glUniform4f(badge_fill_uniform, r, g, b, alpha);
-    if (badge_border_uniform >= 0)
-        glUniform4f(badge_border_uniform, 1.0f, 1.0f, 1.0f, std::min(1.0f, alpha + 0.25f));
+    gfx::UseProgram(badgeprogram_id);
+    if (badge_fill_uniform)
+        gfx::SetUniform(badge_fill_uniform, glm::vec4(r, g, b, alpha));
+    if (badge_border_uniform)
+        gfx::SetUniform(badge_border_uniform, glm::vec4(1.0f, 1.0f, 1.0f, std::min(1.0f, alpha + 0.25f)));
     gfx::DrawDynamicQuad(badgeQuad);
-    glUseProgram(0);
+    gfx::UseProgram(gfx::ProgramHandle());
 
     gfx::SetDepthWrite(true);
     gfx::SetDepthCompare(gfx::CompareOp::Less);
@@ -483,7 +415,7 @@ void TextRendering_DrawPassengerBadge(
 {
     int width = 0, height = 0;
     glfwGetWindowSize(window, &width, &height);
-    if (width <= 0 || height <= 0 || badgeprogram_id == 0)
+    if (width <= 0 || height <= 0 || !badgeprogram_id)
         return;
 
     const float eff_r = radius_px * g_HudScale;
@@ -511,13 +443,13 @@ void TextRendering_DrawPassengerBadge(
     static_assert(sizeof(quad) == 24 * sizeof(float), "badge quad deve ter 6 vértices (x, y, u, v)");
     gfx::UpdateDynamicQuad(badgeQuad, &quad[0].x);
 
-    glUseProgram(badgeprogram_id);
-    if (badge_fill_uniform >= 0)
-        glUniform4f(badge_fill_uniform, r, g, b, alpha);
-    if (badge_border_uniform >= 0)
-        glUniform4f(badge_border_uniform, 1.0f, 1.0f, 1.0f, std::min(1.0f, alpha + 0.25f));
+    gfx::UseProgram(badgeprogram_id);
+    if (badge_fill_uniform)
+        gfx::SetUniform(badge_fill_uniform, glm::vec4(r, g, b, alpha));
+    if (badge_border_uniform)
+        gfx::SetUniform(badge_border_uniform, glm::vec4(1.0f, 1.0f, 1.0f, std::min(1.0f, alpha + 0.25f)));
     gfx::DrawDynamicQuad(badgeQuad);
-    glUseProgram(0);
+    gfx::UseProgram(gfx::ProgramHandle());
 
     // Mede a bounding box exata dos glifos para centralizar o número dentro do círculo
     std::string num_str = std::to_string(count);
@@ -575,20 +507,20 @@ void TextRendering_DrawPassengerBadge(
         float draw_x = ndc_x - center_gx * sx;
         float draw_y = ndc_y - center_gy * sy;
 
-        if (textcolor_uniform >= 0)
+        if (textcolor_uniform)
         {
-            glUseProgram(textprogram_id);
-            glUniform4f(textcolor_uniform, 1.0f, 1.0f, 1.0f, std::min(1.0f, alpha + 0.30f));
-            glUseProgram(0);
+            gfx::UseProgram(textprogram_id);
+            gfx::SetUniform(textcolor_uniform, glm::vec4(1.0f, 1.0f, 1.0f, std::min(1.0f, alpha + 0.30f)));
+            gfx::UseProgram(gfx::ProgramHandle());
         }
 
         TextRendering_PrintString(window, num_str, draw_x, draw_y, font_scale);
 
-        if (textcolor_uniform >= 0)
+        if (textcolor_uniform)
         {
-            glUseProgram(textprogram_id);
-            glUniform4f(textcolor_uniform, 0.0f, 0.0f, 0.0f, 1.0f);
-            glUseProgram(0);
+            gfx::UseProgram(textprogram_id);
+            gfx::SetUniform(textcolor_uniform, glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
+            gfx::UseProgram(gfx::ProgramHandle());
         }
     }
 
@@ -667,28 +599,28 @@ void TextRendering_PrintStringOutlinedCentered(
         { -0.707f * dx,  0.707f * dy }, {  0.707f * dx,  0.707f * dy }
     };
 
-    if (textcolor_uniform >= 0)
+    if (textcolor_uniform)
     {
-        glUseProgram(textprogram_id);
-        glUniform4f(textcolor_uniform, 0.0f, 0.0f, 0.0f, alpha);
-        glUseProgram(0);
+        gfx::UseProgram(textprogram_id);
+        gfx::SetUniform(textcolor_uniform, glm::vec4(0.0f, 0.0f, 0.0f, alpha));
+        gfx::UseProgram(gfx::ProgramHandle());
     }
     for (int i = 0; i < 8; ++i)
         TextRendering_PrintString(window, str, draw_x + offsets[i][0], draw_y + offsets[i][1], scale);
 
-    if (textcolor_uniform >= 0)
+    if (textcolor_uniform)
     {
-        glUseProgram(textprogram_id);
-        glUniform4f(textcolor_uniform, 1.0f, 1.0f, 1.0f, alpha);
-        glUseProgram(0);
+        gfx::UseProgram(textprogram_id);
+        gfx::SetUniform(textcolor_uniform, glm::vec4(1.0f, 1.0f, 1.0f, alpha));
+        gfx::UseProgram(gfx::ProgramHandle());
     }
     TextRendering_PrintString(window, str, draw_x, draw_y, scale);
 
-    if (textcolor_uniform >= 0)
+    if (textcolor_uniform)
     {
-        glUseProgram(textprogram_id);
-        glUniform4f(textcolor_uniform, 0.0f, 0.0f, 0.0f, 1.0f);
-        glUseProgram(0);
+        gfx::UseProgram(textprogram_id);
+        gfx::SetUniform(textcolor_uniform, glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
+        gfx::UseProgram(gfx::ProgramHandle());
     }
 }
 
@@ -746,20 +678,20 @@ void TextRendering_PrintStringColored(
     float              a
 )
 {
-    if (textcolor_uniform >= 0)
+    if (textcolor_uniform)
     {
-        glUseProgram(textprogram_id);
-        glUniform4f(textcolor_uniform, r, g, b, a);
-        glUseProgram(0);
+        gfx::UseProgram(textprogram_id);
+        gfx::SetUniform(textcolor_uniform, glm::vec4(r, g, b, a));
+        gfx::UseProgram(gfx::ProgramHandle());
     }
 
     PrintStringRaw(window, str, x, y, scale * textscale);
 
-    if (textcolor_uniform >= 0)
+    if (textcolor_uniform)
     {
-        glUseProgram(textprogram_id);
-        glUniform4f(textcolor_uniform, 0.0f, 0.0f, 0.0f, 1.0f);
-        glUseProgram(0);
+        gfx::UseProgram(textprogram_id);
+        gfx::SetUniform(textcolor_uniform, glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
+        gfx::UseProgram(gfx::ProgramHandle());
     }
 }
 
@@ -816,19 +748,19 @@ void TextRendering_PrintPalatinoColored(
     float              a
 )
 {
-    if (textcolor_uniform >= 0)
+    if (textcolor_uniform)
     {
-        glUseProgram(textprogram_id);
-        glUniform4f(textcolor_uniform, r, g, b, a);
-        glUseProgram(0);
+        gfx::UseProgram(textprogram_id);
+        gfx::SetUniform(textcolor_uniform, glm::vec4(r, g, b, a));
+        gfx::UseProgram(gfx::ProgramHandle());
     }
 
     PrintPalatinoRaw(window, str, x, y, scale);
 
-    if (textcolor_uniform >= 0)
+    if (textcolor_uniform)
     {
-        glUseProgram(textprogram_id);
-        glUniform4f(textcolor_uniform, 0.0f, 0.0f, 0.0f, 1.0f);
-        glUseProgram(0);
+        gfx::UseProgram(textprogram_id);
+        gfx::SetUniform(textcolor_uniform, glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
+        gfx::UseProgram(gfx::ProgramHandle());
     }
 }

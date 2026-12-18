@@ -9,6 +9,7 @@
 #include <glm/vec4.hpp>
 
 #include "scene.h"
+#include "gfx/program.h"
 
 struct GLFWwindow;
 class Camera;
@@ -167,12 +168,12 @@ private:
     void RebuildMenuLayout(int win_w, int win_h);
     bool HandleMenuClick(double xpos, double ypos);
 
-    unsigned int overlay_prog;
+    gfx::ProgramHandle overlay_prog;
     gfx::MeshHandle   overlay_lines_mesh; // Anel do pincel e faixa de rua (linhas)
     gfx::MeshHandle   overlay_tris_mesh;  // Painel do menu (triângulos)
     gfx::BufferHandle overlay_vbo;        // Compartilhado pelas duas malhas
-    int          overlay_view_loc;
-    int          overlay_proj_loc;
+    gfx::UniformLocation overlay_view_loc;
+    gfx::UniformLocation overlay_proj_loc;
 
     bool EnsureLoaded();
     void EnsureOverlayGL();

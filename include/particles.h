@@ -11,13 +11,13 @@
 //   - Hook pronto para futuro Shadow Mapping
 // ============================================================================
 
-#include <glad/glad.h>
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 
 #include "gfx/mesh.h"
 #include "gfx/uniform_buffer.h"
 #include "gfx/texture.h"
+#include "gfx/program.h"
 
 class Bus;
 class Lighting;
@@ -98,7 +98,7 @@ private:
     unsigned int m_RngState;
 
     bool   m_Initialized;
-    GLuint m_ProgramID;
+    gfx::ProgramHandle m_ProgramID;
     gfx::MeshHandle   m_Mesh;
     gfx::BufferHandle m_QuadVbo;
     gfx::BufferHandle m_InstanceVbo;

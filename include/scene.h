@@ -1,6 +1,7 @@
 #ifndef _SCENE_H
 #define _SCENE_H
 
+#include <cstdint>
 #include <string>
 #include <vector>
 #include <map>
@@ -9,7 +10,6 @@
 #include <cmath>
 #include <algorithm>
 
-#include <glad/glad.h>
 #include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -17,6 +17,7 @@
 #include <tiny_obj_loader.h>
 
 #include "gfx/mesh.h"
+#include "gfx/program.h"
 #include "gfx/texture.h"
 
 // Identificadores de objetos passados ao Fragment Shader
@@ -98,10 +99,10 @@ extern glm::vec3 g_BusOriginShift;
 
 // Unidade de textura reservada para a textura difusa do material sendo desenhado.
 // Fica abaixo de 16 (mínimo garantido de GL_MAX_TEXTURE_IMAGE_UNITS) e acima das unidades 0-8 do terreno.
-const GLuint kMaterialTextureUnit       = 15;
-const GLuint kTerrainNormalsTextureUnit = 16;
-const GLuint kTerrainArmTextureUnit     = 17;
-const GLuint kTreelineTextureUnit       = 18;
+const std::uint32_t kMaterialTextureUnit       = 15;
+const std::uint32_t kTerrainNormalsTextureUnit = 16;
+const std::uint32_t kTerrainArmTextureUnit     = 17;
+const std::uint32_t kTreelineTextureUnit       = 18;
 
 // Pilha de matrizes de modelagem
 extern std::stack<glm::mat4> g_MatrixStack;
@@ -131,7 +132,7 @@ void DrawTerrain(
     bool             reduced_detail   = false,
     bool             water_reflection = false
 );
-void DrawVirtualObjectInstanced(const char* object_name, GLsizei instance_count);
+void DrawVirtualObjectInstanced(const char* object_name, std::int32_t instance_count);
 void DrawVirtualSubMesh(const SceneObject& obj, const SceneSubMesh& sub);
 const SceneMaterial* GetSceneMaterial(int material_index);
 // Liga a textura difusa do material (ou desliga, se mat == nullptr / sem textura) para o próximo draw
@@ -350,10 +351,6 @@ void RebuildTerrainFromMemory(
 
 // Funções de shaders e GPU
 void LoadShadersFromFiles();
-GLuint LoadShader_Vertex(const char* filename);
-GLuint LoadShader_Fragment(const char* filename);
-void LoadShader(const char* filename, GLuint shader_id);
-GLuint CreateGpuProgram(GLuint vertex_shader_id, GLuint fragment_shader_id);
 
 // Funções de texturas (RGB sRGB e RGBA Linear para Splatmaps)
 bool LoadTextureImage(const char* filename, bool flip_vertically = true, gfx::Wrap wrap_mode = gfx::Wrap::Repeat, bool optional = false);
@@ -361,12 +358,12 @@ bool LoadTextureImageRGBA(const char* filename, bool flip_vertically = false, gf
 void LoadTerrainTextures();
 
 // Variáveis globais dos uniforms do shader
-extern GLuint g_GpuProgramID;
+extern gfx::ProgramHandle g_GpuProgramID; // Programa principal da cena (shader_vertex/shader_fragment.glsl)
 extern float  g_TreeDrawRadius;
 const float   kTreeRadiusLow = 180.0f; // F6: círculo menor (maior performance)
 const float   kTreeRadiusMed = 350.0f; // F7: círculo padrão
 const float   kTreeRadiusAll = 0.0f;   // F8: 100% das árvores (sem culling de raio)
-extern GLuint g_NumLoadedTextures;
+extern std::uint32_t g_NumLoadedTextures;
 extern bool   g_HasSatelliteTexture;
 extern bool   g_SatelliteTerrainMode;
 extern bool   g_HasTerrainSplatmaps;

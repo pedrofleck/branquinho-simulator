@@ -2,6 +2,7 @@
 // skybox.cpp - Implementação do Skybox equiretangular HDR dinâmico (24h)
 // ============================================================================
 
+#include <cstdint>
 #include "skybox.h"
 
 #include <algorithm>
@@ -20,12 +21,13 @@
 #include "gfx/uniform_blocks.h"
 #include "gfx/render_state.h"
 #include "gfx/texture.h"
+#include "gfx/program.h"
 
 Skybox g_Skybox;
 
 namespace
 {
-const GLuint kSkyTexUnitBase = 20; // Unidades 20..23 livres (cena 0..8, água 9..13, AA 14, mat 15, sun 27..28, menu 29)
+const std::uint32_t kSkyTexUnitBase = 20; // Unidades 20..23 livres (cena 0..8, água 9..13, AA 14, mat 15, sun 27..28, menu 29)
 const float  kPi             = 3.14159265358979323846f;
 
 inline float Clamp01(float v)
@@ -61,14 +63,13 @@ const float kCubeVertices[] = {
 } // namespace
 
 Skybox::Skybox()
-    : m_Program(0)
 {
     for (int i = 0; i < LAYER_COUNT; ++i)
     {
         m_Layers[i].exposure_scale = 1.0f;
         m_Layers[i].sun_yaw        = 0.0f;
         m_Layers[i].loaded         = false;
-        m_LocTex[i]                = -1;
+        m_LocTex[i]                = gfx::UniformLocation();
     }
 }
 
@@ -79,14 +80,12 @@ Skybox::~Skybox()
 
 bool Skybox::LoadShaders()
 {
-    GLuint vs = LoadShader_Vertex("../../src/shaders/shader_skybox_vertex.glsl");
-    GLuint fs = LoadShader_Fragment("../../src/shaders/shader_skybox_fragment.glsl");
-    GLuint prog = CreateGpuProgram(vs, fs);
-    if (prog == 0)
+    gfx::ProgramHandle prog = gfx::CreateProgramFromFiles("../../src/shaders/shader_skybox_vertex.glsl",
+                                                          "../../src/shaders/shader_skybox_fragment.glsl");
+    if (!prog)
         return false;
 
-    if (m_Program != 0)
-        glDeleteProgram(m_Program);
+    gfx::DestroyProgram(m_Program);
     m_Program = prog;
     CacheUniforms();
     return true;
@@ -94,10 +93,10 @@ bool Skybox::LoadShaders()
 
 void Skybox::CacheUniforms()
 {
-    m_LocTex[0]         = glGetUniformLocation(m_Program, "u_tex_day");
-    m_LocTex[1]         = glGetUniformLocation(m_Program, "u_tex_sunset");
-    m_LocTex[2]         = glGetUniformLocation(m_Program, "u_tex_dusk");
-    m_LocTex[3]         = glGetUniformLocation(m_Program, "u_tex_stars");
+    m_LocTex[0]         = gfx::GetUniformLocation(m_Program, "u_tex_day");
+    m_LocTex[1]         = gfx::GetUniformLocation(m_Program, "u_tex_sunset");
+    m_LocTex[2]         = gfx::GetUniformLocation(m_Program, "u_tex_dusk");
+    m_LocTex[3]         = gfx::GetUniformLocation(m_Program, "u_tex_stars");
 }
 
 bool Skybox::LoadHdrLayer(int index, const char* filepath, float target_median_lum)
@@ -213,7 +212,7 @@ void Skybox::Destroy()
     }
     gfx::DestroyMesh(m_Mesh);
     gfx::DestroyBuffer(m_Vbo);
-    if (m_Program != 0) { glDeleteProgram(m_Program);         m_Program = 0; }
+    gfx::DestroyProgram(m_Program);
     m_SkyUbo.Destroy();
 }
 
@@ -224,7 +223,7 @@ bool Skybox::ReloadShaders()
 
 bool Skybox::IsReady() const
 {
-    return m_Program != 0 && static_cast<bool>(m_Mesh);
+    return m_Program && static_cast<bool>(m_Mesh);
 }
 
 void Skybox::Draw(
@@ -288,7 +287,7 @@ void Skybox::Draw(
     gfx::SetDepthWrite(false);
     gfx::SetBlendMode(gfx::BlendMode::Opaque);
 
-    glUseProgram(m_Program);
+    gfx::UseProgram(m_Program);
     gfx::SkyBlock sb = {};
     sb.u_view_rot        = view_rot;
     sb.u_projection      = sky_proj;
@@ -307,16 +306,16 @@ void Skybox::Draw(
 
     for (int i = 0; i < LAYER_COUNT; ++i)
     {
-        if (m_Layers[i].loaded && m_LocTex[i] >= 0)
+        if (m_Layers[i].loaded && m_LocTex[i])
         {
-            const GLuint unit = kSkyTexUnitBase + static_cast<GLuint>(i);
+            const std::uint32_t unit = kSkyTexUnitBase + static_cast<std::uint32_t>(i);
             gfx::BindTexture(unit, m_Layers[i].tex);
-            glUniform1i(m_LocTex[i], static_cast<GLint>(unit));
+            gfx::SetUniform(m_LocTex[i], static_cast<std::int32_t>(unit));
         }
     }
 
     gfx::Draw(m_Mesh, 36);
-    glUseProgram(0);
+    gfx::UseProgram(gfx::ProgramHandle());
 
     gfx::SetDepthWrite(true);
     gfx::SetDepthCompare(gfx::CompareOp::Less);
