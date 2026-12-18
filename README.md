@@ -174,12 +174,12 @@ O jogo foi feito com muito trabalho manual, mas, contou com o uso de IAs generat
 Com MSYS2 UCRT64 (ou MinGW-w64) e CMake:
 
 ```powershell
-cmake --preset opengl-mingw
-cmake --build --preset build-opengl
+cmake --preset mingw
+cmake --build --preset build
 .\bin\RelWithDebInfo\main.exe
 ```
 
-Para a versão de depuração, use os presets `opengl-mingw-debug` / `build-opengl-debug` (executável em `bin/Debug/`). O jogo ajusta o diretório de trabalho para a pasta do executável e carrega os shaders de `../../src/shaders` e os recursos de `../../data`, então pode ser iniciado de qualquer lugar. Mais opções de compilação em [COMPILACAO.md](COMPILACAO.md).
+O jogo usa **Vulkan 1.3**; o backend OpenGL 3.3 continua disponível pelos presets `opengl-*`. Para a versão de depuração, use os presets `mingw-debug` / `build-debug` (executável em `bin/Debug/`). O jogo ajusta o diretório de trabalho para a pasta do executável e carrega os shaders de `../../src/shaders` e os recursos de `../../data`, então pode ser iniciado de qualquer lugar. Mais opções de compilação em [COMPILACAO.md](COMPILACAO.md).
 
 ## Edição Manual de Terreno (`terreno_editavel.psd`)
 

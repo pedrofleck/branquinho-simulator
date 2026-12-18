@@ -625,3 +625,5 @@ PROMPT: No editor F5, o círculo/pincel que pinta as ruas não está posicionado
 PROMPT: Redimensionar a janela funciona mas causa bastante stutter por uns segundos, depois volta ao normal. Sabe o que pode ser a causa?
 
 PROMPT: A troca de resolução não está funcionando corretamente, e eu acho que ela já não funcionava em OpenGL. No modo tela cheia, quando seleciono outra resolução nas configurações, a tela pisca preto e depois volta mas com a resolução nativa do monitor. Para usar de fato a resolução que foi selecionada, eu preciso sair do modo tela cheia e voltar, e só então o jogo fica com a resolução selecionada em tela cheia.
+
+PROMPT: Ok, verifiquei tudo manualmente: Retrovisores funcionam, efeitos do sol como god rays e oclusão funcionam, os faróis iluminam corretamente na noite, os editores F4 e F5 estão funcionando, a splash screen com fade está funcionando e agora o redimensionamento e troca de resolução estão funcionando.

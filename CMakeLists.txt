@@ -77,15 +77,16 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS        OFF)
 
 # Backend gráfico (ROADMAP_VULKAN.md, Fase 3). Os dois implementam a mesma API
-# gfx:: (include/gfx/); o OpenGL será removido quando o Vulkan tiver paridade.
-set(BRANQUINHO_GFX_BACKEND "OpenGL" CACHE STRING "Backend gráfico: OpenGL ou Vulkan")
-set_property(CACHE BRANQUINHO_GFX_BACKEND PROPERTY STRINGS OpenGL Vulkan)
+# gfx:: (include/gfx/). O Vulkan é o padrão; o OpenGL 3.3 continua disponível
+# (presets opengl-*) até ser removido.
+set(BRANQUINHO_GFX_BACKEND "Vulkan" CACHE STRING "Backend gráfico: Vulkan (padrão) ou OpenGL")
+set_property(CACHE BRANQUINHO_GFX_BACKEND PROPERTY STRINGS Vulkan OpenGL)
 if(BRANQUINHO_GFX_BACKEND STREQUAL "Vulkan")
   list(APPEND SOURCES ${GFX_VULKAN_SOURCES})
-  set(BIN_PREFIX "Vulkan-") # bin/Vulkan-<Config>/ (mesma profundidade de bin/<Config>/)
+  set(BIN_PREFIX "")
 elseif(BRANQUINHO_GFX_BACKEND STREQUAL "OpenGL")
   list(APPEND SOURCES ${GFX_OPENGL_SOURCES})
-  set(BIN_PREFIX "")
+  set(BIN_PREFIX "OpenGL-") # bin/OpenGL-<Config>/ (mesma profundidade de bin/<Config>/)
 else()
   message(FATAL_ERROR "BRANQUINHO_GFX_BACKEND deve ser OpenGL ou Vulkan (recebido: ${BRANQUINHO_GFX_BACKEND})")
 endif()
@@ -98,7 +99,7 @@ if(WIN32)
   set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${PROJECT_SOURCE_DIR}/bin/${BIN_PREFIX}RelWithDebInfo")
 elseif(UNIX)
   if(BIN_PREFIX)
-    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/bin/Linux-Vulkan")
+    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/bin/Linux-OpenGL")
   else()
     set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/bin/Linux")
   endif()
@@ -342,6 +343,13 @@ endif()
 # =============================================================================
 add_executable(${EXECUTABLE_NAME} ${SOURCES})
 target_compile_definitions(${EXECUTABLE_NAME} PRIVATE GLFW_INCLUDE_NONE)
+
+# O gerador "MinGW/Unix Makefiles" só cria bin/<Config>/ ao configurar; se a pasta for apagada
+# depois (limpeza manual), o link falharia com "cannot open output file". Recria antes de linkar.
+add_custom_command(TARGET ${EXECUTABLE_NAME} PRE_LINK
+  COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${EXECUTABLE_NAME}>"
+  VERBATIM
+)
 target_include_directories(${EXECUTABLE_NAME} BEFORE PRIVATE ${PROJECT_SOURCE_DIR}/include)
 
 target_link_libraries(${EXECUTABLE_NAME} PRIVATE
