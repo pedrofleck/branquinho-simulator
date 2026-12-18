@@ -19,6 +19,7 @@
 #include "scene.h"
 #include "gfx/uniform_blocks.h"
 #include "gfx/render_state.h"
+#include "gfx/texture.h"
 
 Skybox g_Skybox;
 
@@ -64,7 +65,6 @@ Skybox::Skybox()
 {
     for (int i = 0; i < LAYER_COUNT; ++i)
     {
-        m_Layers[i].tex            = 0;
         m_Layers[i].exposure_scale = 1.0f;
         m_Layers[i].sun_yaw        = 0.0f;
         m_Layers[i].loaded         = false;
@@ -154,19 +154,17 @@ bool Skybox::LoadHdrLayer(int index, const char* filepath, float target_median_l
         ? static_cast<float>(std::atan2(sum_z, sum_x))
         : 0.0f;
 
-    GLuint tex = 0;
-    glGenTextures(1, &tex);
-    glActiveTexture(GL_TEXTURE0 + kSkyTexUnitBase + static_cast<GLuint>(index));
-    glBindSampler(kSkyTexUnitBase + static_cast<GLuint>(index), 0);
-    glBindTexture(GL_TEXTURE_2D, tex);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB16F, w, h, 0, GL_RGB, GL_FLOAT, data);
-    glGenerateMipmap(GL_TEXTURE_2D);
-    glBindTexture(GL_TEXTURE_2D, 0);
-    glActiveTexture(GL_TEXTURE0);
+    // HDR equiretangular: repete no azimute (U) e prende nos polos (V)
+    gfx::TextureDesc desc;
+    desc.format  = gfx::TextureFormat::RGB16F;
+    desc.width   = w;
+    desc.height  = h;
+    desc.mipmaps = true;
+    desc.sampling.min_filter = gfx::Filter::LinearMipmapLinear;
+    desc.sampling.mag_filter = gfx::Filter::Linear;
+    desc.sampling.wrap_u     = gfx::Wrap::Repeat;
+    desc.sampling.wrap_v     = gfx::Wrap::ClampToEdge;
+    const gfx::TextureHandle tex = gfx::CreateTexture(desc, gfx::PixelData::RGB_F32, data);
 
     stbi_image_free(data);
 
@@ -210,11 +208,7 @@ void Skybox::Destroy()
 {
     for (int i = 0; i < LAYER_COUNT; ++i)
     {
-        if (m_Layers[i].tex != 0)
-        {
-            glDeleteTextures(1, &m_Layers[i].tex);
-            m_Layers[i].tex = 0;
-        }
+        gfx::DestroyTexture(m_Layers[i].tex);
         m_Layers[i].loaded = false;
     }
     gfx::DestroyMesh(m_Mesh);
@@ -316,16 +310,13 @@ void Skybox::Draw(
         if (m_Layers[i].loaded && m_LocTex[i] >= 0)
         {
             const GLuint unit = kSkyTexUnitBase + static_cast<GLuint>(i);
-            glActiveTexture(GL_TEXTURE0 + unit);
-            glBindSampler(unit, 0);
-            glBindTexture(GL_TEXTURE_2D, m_Layers[i].tex);
+            gfx::BindTexture(unit, m_Layers[i].tex);
             glUniform1i(m_LocTex[i], static_cast<GLint>(unit));
         }
     }
 
     gfx::Draw(m_Mesh, 36);
     glUseProgram(0);
-    glActiveTexture(GL_TEXTURE0);
 
     gfx::SetDepthWrite(true);
     gfx::SetDepthCompare(gfx::CompareOp::Less);

@@ -23,6 +23,7 @@
 #include <glad/glad.h>
 
 #include "gfx/mesh.h"
+#include "gfx/texture.h"
 
 struct GLFWwindow;
 
@@ -113,7 +114,7 @@ private:
     GLuint m_TexProgram;
     GLuint m_BlurProgram;
     gfx::DynamicQuad m_Quad; // Quad (x, y, u, v) dos painéis, fundo e blur
-    GLuint m_BgTexture;
+    gfx::TextureHandle m_BgTexture;
 
     GLuint m_BlurFbo[2];
     GLuint m_BlurTex[2];

@@ -46,6 +46,7 @@
 #include "collisions.h"
 #include "gfx/uniform_blocks.h"
 #include "gfx/object_uniforms.h"
+#include "gfx/texture.h"
 #include "gfx/uniform_buffer.h"
 #include "lighting.h"
 #include "matrices.h"
@@ -80,8 +81,6 @@ static gfx::BufferHandle          g_TerrainEBO;
 static gfx::MeshHandle            g_RoadCurbsMesh;
 static gfx::BufferHandle          g_RoadCurbsVBO;
 static gfx::BufferHandle          g_RoadCurbsEBO;
-static GLuint                     g_Splat0TexID        = 0;
-static GLuint                     g_Splat1TexID        = 0;
 
 static const float kCurbHeight  = 0.10f;
 static const float kCurbWidth   = 0.16f;
@@ -137,7 +136,7 @@ static size_t                        g_LastVisibleTreeCount = 0;
 
 // Atlas de impostors 2D por espécie para árvores distantes
 static const GLuint                  kTreeImpostorTextureUnit = 19;
-static GLuint                        g_TreeImpostorTexArray = 0;
+static gfx::TextureHandle            g_TreeImpostorTexArray;
 static GLuint                        g_TreeImpostorProgram  = 0;
 static gfx::MeshHandle               g_TreeImpostorMesh;
 static gfx::BufferHandle             g_TreeImpostorQuadVBO;
@@ -153,15 +152,17 @@ static gfx::MeshHandle               g_TreelineMesh;
 static gfx::BufferHandle             g_TreelineVBO;
 static gfx::BufferHandle             g_TreelineEBO;
 static GLsizei                       g_TreelineIndexCount  = 0;
-static GLuint                        g_TreelineTexID       = 0;
+static gfx::TextureHandle            g_TreelineTex;
 
 GLuint g_GpuProgramID = 0;
-static GLuint g_TerrainMaterialsSamplerID  = 0;
+static gfx::SamplerHandle g_TerrainMaterialsSampler; // Anisotropia ligada/desligada com o PBR do terreno
 static int g_SidewalkStyle           = 0;
 std::vector<SceneMaterial> g_SceneMaterials;
 glm::vec3 g_BusOriginShift = glm::vec3(0.0f);
 float  g_TreeDrawRadius         = kTreeRadiusMed;
 GLuint g_NumLoadedTextures   = 0;
+// Textura ligada a cada unidade fixa do terreno (0..8), para atualizações parciais (editor F5)
+static gfx::TextureHandle g_FixedUnitTextures[16];
 bool   g_HasSatelliteTexture = false;
 bool   g_SatelliteTerrainMode = false;
 bool   g_HasTerrainSplatmaps = false;
@@ -378,16 +379,16 @@ struct PreparedTexture2D
 {
     int                        width     = 0;
     int                        height    = 0;
-    GLint                      wrap_mode = GL_REPEAT;
+    gfx::Wrap                  wrap_mode = gfx::Wrap::Repeat;
     bool                       is_rgba   = false;
     bool                       valid     = false;
     std::vector<unsigned char> pixels;
 };
 
 // Definidas mais abaixo, junto das demais funções de textura
-static PreparedTexture2D PrepareTexture2DCPU(const char* filename, bool flip_vertically, GLint wrap_mode,
+static PreparedTexture2D PrepareTexture2DCPU(const char* filename, bool flip_vertically, gfx::Wrap wrap_mode,
                                              bool optional, bool is_rgba, int max_tex_size, std::string* error_out);
-static GLuint UploadMaterialTextureGPU(const PreparedTexture2D& tex);
+static gfx::TextureHandle UploadMaterialTextureGPU(const PreparedTexture2D& tex);
 
 struct PreparedObjMesh
 {
@@ -477,7 +478,7 @@ static PreparedObjMesh PrepareObjMeshCPU(
             }
             else
             {
-                PreparedTexture2D tex = PrepareTexture2DCPU(path.c_str(), true, GL_REPEAT, true, true, 0, nullptr);
+                PreparedTexture2D tex = PrepareTexture2DCPU(path.c_str(), true, gfx::Wrap::Repeat, true, true, 0, nullptr);
                 if (tex.valid)
                 {
                     tex_index = (int)mesh.textures.size();
@@ -600,7 +601,7 @@ static void UploadObjMeshGPU(const PreparedObjMesh& mesh)
 
     // Registra os materiais deste .obj na lista global; os índices locais do
     // tinyobj passam a ser deslocados por material_base.
-    std::vector<GLuint> texture_ids;
+    std::vector<gfx::TextureHandle> texture_ids;
     for (const PreparedTexture2D& tex : mesh.textures)
         texture_ids.push_back(UploadMaterialTextureGPU(tex));
 
@@ -736,14 +737,12 @@ const SceneMaterial* GetSceneMaterial(int material_index)
 
 void BindSceneMaterialTexture(const SceneMaterial* mat)
 {
-    const bool has_texture = (mat != nullptr && mat->diffuse_texture != 0);
+    const bool has_texture = (mat != nullptr && mat->diffuse_texture);
     gfx::SetMaterialTexture(has_texture);
     if (!has_texture)
         return;
 
-    glActiveTexture(GL_TEXTURE0 + kMaterialTextureUnit);
-    glBindTexture(GL_TEXTURE_2D, mat->diffuse_texture);
-    glBindSampler(kMaterialTextureUnit, 0); // usa os parâmetros de filtragem da própria textura
+    gfx::BindTexture(kMaterialTextureUnit, mat->diffuse_texture); // amostragem da própria textura
 }
 
 void DrawVirtualObjectInstanced(const char* object_name, GLsizei instance_count)
@@ -795,7 +794,7 @@ static void DrawVirtualObjectInstancedWithMaterials(const char* object_name, GLs
             {
                 const SceneMaterial& mat = g_SceneMaterials[sm.material_index];
                 kd = mat.Kd;
-                if (mat.diffuse_texture != 0)
+                if (mat.diffuse_texture)
                 {
                     BindSceneMaterialTexture(&mat);
                     has_tex = true;
@@ -1963,7 +1962,7 @@ void DrawRoadCurbs()
 
 static void EnsureTreelineTextureLoaded()
 {
-    if (g_TreelineTexID != 0)
+    if (g_TreelineTex)
         return;
 
     stbi_set_flip_vertically_on_load(true);
@@ -1975,18 +1974,17 @@ static void EnsureTreelineTextureLoaded()
         return;
     }
 
-    glGenTextures(1, &g_TreelineTexID);
-    glActiveTexture(GL_TEXTURE0 + kTreelineTextureUnit);
-    glBindSampler(kTreelineTextureUnit, 0);
-    glBindTexture(GL_TEXTURE_2D, g_TreelineTexID);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_SRGB8_ALPHA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
-    glGenerateMipmap(GL_TEXTURE_2D);
-    glActiveTexture(GL_TEXTURE0);
+    gfx::TextureDesc desc;
+    desc.format  = gfx::TextureFormat::SRGB8_Alpha8;
+    desc.width   = w;
+    desc.height  = h;
+    desc.mipmaps = true;
+    desc.sampling.min_filter = gfx::Filter::LinearMipmapLinear;
+    desc.sampling.mag_filter = gfx::Filter::Linear;
+    desc.sampling.wrap_u     = gfx::Wrap::Repeat;      // repete ao longo da faixa
+    desc.sampling.wrap_v     = gfx::Wrap::ClampToEdge;
+    g_TreelineTex = gfx::CreateTexture(desc, gfx::PixelData::RGBA_U8, data);
+    gfx::BindTexture(kTreelineTextureUnit, g_TreelineTex);
     stbi_image_free(data);
     printf("Treeline texture loaded (%dx%d RGBA) on unit %u.\n", w, h, kTreelineTextureUnit);
 }
@@ -2165,13 +2163,10 @@ bool SaveTreelines(const char* filepath)
 
 void DrawTreelines()
 {
-    if (!g_TreelineMesh || g_TreelineIndexCount <= 0 || g_TreelineTexID == 0)
+    if (!g_TreelineMesh || g_TreelineIndexCount <= 0 || !g_TreelineTex)
         return;
 
-    glActiveTexture(GL_TEXTURE0 + kTreelineTextureUnit);
-    glBindSampler(kTreelineTextureUnit, 0);
-    glBindTexture(GL_TEXTURE_2D, g_TreelineTexID);
-    glActiveTexture(GL_TEXTURE0);
+    gfx::BindTexture(kTreelineTextureUnit, g_TreelineTex);
 
     glm::mat4 model = Matrix_Identity();
     gfx::SetModelMatrix(model);
@@ -3445,18 +3440,9 @@ void UpdateTerrainSplatmapRegionGPU(
     if (w <= 0 || h <= 0)
         return;
 
-    const GLuint unit = (splat_index == 0) ? 3u : 4u;
-    GLint prev_active = GL_TEXTURE0;
-    glGetIntegerv(GL_ACTIVE_TEXTURE, &prev_active);
-    glActiveTexture(GL_TEXTURE0 + unit);
-
-    GLint tex_id = 0;
-    glGetIntegerv(GL_TEXTURE_BINDING_2D, &tex_id);
-    if (tex_id == 0)
-    {
-        glActiveTexture(prev_active);
+    const gfx::TextureHandle splat_tex = g_FixedUnitTextures[(splat_index == 0) ? 3 : 4];
+    if (!splat_tex)
         return;
-    }
 
     std::vector<unsigned char> patch(static_cast<size_t>(w) * static_cast<size_t>(h) * 4u);
     for (int row = 0; row < h; ++row)
@@ -3466,11 +3452,8 @@ void UpdateTerrainSplatmapRegionGPU(
         std::copy(src, src + static_cast<size_t>(w) * 4u, dst);
     }
 
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, x0, y0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, patch.data());
-    glGenerateMipmap(GL_TEXTURE_2D);
-
-    glActiveTexture(prev_active);
+    gfx::UpdateTexture(splat_tex, x0, y0, 0, w, h, gfx::PixelData::RGBA_U8, patch.data());
+    gfx::GenerateMipmaps(splat_tex);
 
     // Sincroniza a máscara de calçada na CPU para consulta de caminhabilidade de pedestres
     if (splat_index == 0 && g_TerrainGridW >= 2 && g_TerrainGridH >= 2 &&
@@ -4429,7 +4412,7 @@ void ReloadTreeImpostorShader()
 
 void DestroyTreeImpostors()
 {
-    if (g_TreeImpostorTexArray != 0) { glDeleteTextures(1, &g_TreeImpostorTexArray); g_TreeImpostorTexArray = 0; }
+    gfx::DestroyTexture(g_TreeImpostorTexArray);
     if (g_TreeImpostorProgram != 0)  { glDeleteProgram(g_TreeImpostorProgram);   g_TreeImpostorProgram  = 0; }
     gfx::DestroyMesh(g_TreeImpostorMesh);
     gfx::DestroyBuffer(g_TreeImpostorQuadVBO);
@@ -4485,15 +4468,20 @@ static void BakeTreeImpostorAtlas()
     GLint prev_prog = 0;
     glGetIntegerv(GL_CURRENT_PROGRAM, &prev_prog);
 
-    glGenTextures(1, &g_TreeImpostorTexArray);
-    glActiveTexture(GL_TEXTURE0 + kTreeImpostorTextureUnit);
-    glBindSampler(kTreeImpostorTextureUnit, 0);
-    glBindTexture(GL_TEXTURE_2D_ARRAY, g_TreeImpostorTexArray);
-    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_SRGB8_ALPHA8, kSize, kSize, total_layers, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    {
+        // Uma camada por (espécie, vista); preenchida por render-to-texture abaixo
+        gfx::TextureDesc desc;
+        desc.type    = gfx::TextureType::Texture2DArray;
+        desc.format  = gfx::TextureFormat::SRGB8_Alpha8;
+        desc.width   = kSize;
+        desc.height  = kSize;
+        desc.layers  = total_layers;
+        desc.sampling.min_filter = gfx::Filter::LinearMipmapLinear;
+        desc.sampling.mag_filter = gfx::Filter::Linear;
+        desc.sampling.wrap_u     = gfx::Wrap::ClampToEdge;
+        desc.sampling.wrap_v     = gfx::Wrap::ClampToEdge;
+        g_TreeImpostorTexArray = gfx::CreateTexture(desc, gfx::PixelData::RGBA_U8, nullptr);
+    }
 
     const char* vs_bake_src = R"glsl(
         #version 330 core
@@ -4598,7 +4586,7 @@ static void BakeTreeImpostorAtlas()
         for (int v_idx = 0; v_idx < kViews; ++v_idx)
         {
             const int layer = static_cast<int>(s) * kViews + v_idx;
-            glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, g_TreeImpostorTexArray, 0, layer);
+            glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, gfx::GetNativeTexture(g_TreeImpostorTexArray), 0, layer);
 
             // Limpa com cor escura de folhagem e alfa 0 para evitar halo preto nos mipmaps
             glClearColor(0.14f, 0.21f, 0.09f, 0.0f);
@@ -4632,7 +4620,7 @@ static void BakeTreeImpostorAtlas()
                         {
                             const SceneMaterial& mat = g_SceneMaterials[sm.material_index];
                             kd = mat.Kd;
-                            if (mat.diffuse_texture != 0)
+                            if (mat.diffuse_texture)
                             {
                                 BindSceneMaterialTexture(&mat);
                                 has_tex = true;
@@ -4647,10 +4635,7 @@ static void BakeTreeImpostorAtlas()
         }
     }
 
-    glActiveTexture(GL_TEXTURE0 + kTreeImpostorTextureUnit);
-    glBindTexture(GL_TEXTURE_2D_ARRAY, g_TreeImpostorTexArray);
-    glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
-    glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+    gfx::GenerateMipmaps(g_TreeImpostorTexArray);
 
     glDeleteFramebuffers(1, &bake_fbo);
     glDeleteRenderbuffers(1, &bake_depth);
@@ -4660,7 +4645,6 @@ static void BakeTreeImpostorAtlas()
     glViewport(prev_viewport[0], prev_viewport[1], prev_viewport[2], prev_viewport[3]);
     gfx::SetCullMode(gfx::CullMode::Back);
     glUseProgram(static_cast<GLuint>(prev_prog));
-    glActiveTexture(GL_TEXTURE0);
 
     // Prepara shader e VAO instanciado dos impostors
     ReloadTreeImpostorShader();
@@ -4833,7 +4817,7 @@ void DrawTreeForest(
     for (size_t s = 0; s < g_ForestSpecies.size(); ++s)
         g_ForestSpecies[s].visible_matrices.clear();
 
-    const bool  use_impostors = multi_species && (g_TreeImpostorTexArray != 0) && (g_TreeImpostorProgram != 0);
+    const bool  use_impostors = multi_species && static_cast<bool>(g_TreeImpostorTexArray) && (g_TreeImpostorProgram != 0);
     const float lod_fade_start = (reduced_detail || water_reflection) ? 28.0f : 115.0f;
     const float lod_fade_end   = (reduced_detail || water_reflection) ? 44.0f : 155.0f;
     const float emit_3d_max    = lod_fade_end + 10.0f;
@@ -4969,7 +4953,7 @@ void DrawTreeForest(
         gfx::SetInstancing(false);
 
         // Renderiza todas as árvores distantes em 1 único draw instanciado com impostor 2D por espécie
-        if (!g_VisibleImpostors.empty() && g_TreeImpostorProgram != 0 && g_TreeImpostorTexArray != 0)
+        if (!g_VisibleImpostors.empty() && g_TreeImpostorProgram != 0 && g_TreeImpostorTexArray)
         {
             if (g_VisibleImpostors.size() > g_TreeImpostorInstCap)
             {
@@ -4981,16 +4965,13 @@ void DrawTreeForest(
             // Sol, luz ambiente e névoa vêm do LightingBlock já enviado no início da passada
             glUseProgram(g_TreeImpostorProgram);
 
-            glActiveTexture(GL_TEXTURE0 + kTreeImpostorTextureUnit);
-            glBindSampler(kTreeImpostorTextureUnit, 0);
-            glBindTexture(GL_TEXTURE_2D_ARRAY, g_TreeImpostorTexArray);
+            gfx::BindTexture(kTreeImpostorTextureUnit, g_TreeImpostorTexArray);
             if (g_ImpLocAtlas >= 0)
                 glUniform1i(g_ImpLocAtlas, static_cast<GLint>(kTreeImpostorTextureUnit));
             if (g_ImpLocMacroAlbedo >= 0)
                 glUniform1i(g_ImpLocMacroAlbedo, 5); // TerrainMacroAlbedo já ligado na unidade 5
 
             gfx::Draw(g_TreeImpostorMesh, 6, 0, static_cast<std::uint32_t>(g_VisibleImpostors.size()));
-            glActiveTexture(GL_TEXTURE0);
             glUseProgram(g_GpuProgramID);
         }
 
@@ -5363,7 +5344,7 @@ static std::vector<unsigned char> ResampleRGBNearest(const unsigned char* src, i
 static PreparedTexture2D PrepareTexture2DCPU(
     const char*  filename,
     bool         flip_vertically,
-    GLint        wrap_mode,
+    gfx::Wrap    wrap_mode,
     bool         optional,
     bool         is_rgba,
     int          max_tex_size,
@@ -5436,58 +5417,31 @@ static bool UploadTexture2DGPU(const PreparedTexture2D& tex)
     if (!tex.valid)
         return false;
 
-    GLuint texture_id;
-    GLuint sampler_id;
-    glGenTextures(1, &texture_id);
-    glGenSamplers(1, &sampler_id);
+    // Texturas de unidade fixa (0..8): ligadas uma vez, na ordem de carregamento, com
+    // sampler próprio (trilinear, wrap do arquivo). RGBA = mapas lineares (splatmaps).
+    gfx::SamplingDesc sampling;
+    sampling.min_filter = gfx::Filter::LinearMipmapLinear;
+    sampling.mag_filter = gfx::Filter::Linear;
+    sampling.wrap_u     = tex.wrap_mode;
+    sampling.wrap_v     = tex.wrap_mode;
 
-    glSamplerParameteri(sampler_id, GL_TEXTURE_WRAP_S, tex.wrap_mode);
-    glSamplerParameteri(sampler_id, GL_TEXTURE_WRAP_T, tex.wrap_mode);
-    glSamplerParameteri(sampler_id, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glSamplerParameteri(sampler_id, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    gfx::TextureDesc desc;
+    desc.format   = tex.is_rgba ? gfx::TextureFormat::RGBA8 : gfx::TextureFormat::SRGB8;
+    desc.width    = tex.width;
+    desc.height   = tex.height;
+    desc.mipmaps  = true;
+    desc.sampling = sampling;
+    const gfx::TextureHandle texture = gfx::CreateTexture(
+        desc, tex.is_rgba ? gfx::PixelData::RGBA_U8 : gfx::PixelData::RGB_U8, tex.pixels.data());
+    const gfx::SamplerHandle sampler = gfx::CreateSampler(sampling);
 
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-    glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
-    glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
-
-    GLuint textureunit = g_NumLoadedTextures;
-    glActiveTexture(GL_TEXTURE0 + textureunit);
-    glBindTexture(GL_TEXTURE_2D, texture_id);
-    if (tex.is_rgba)
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, tex.width, tex.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, tex.pixels.data());
-    else
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_SRGB8, tex.width, tex.height, 0, GL_RGB, GL_UNSIGNED_BYTE, tex.pixels.data());
-    glGenerateMipmap(GL_TEXTURE_2D);
-    glBindSampler(textureunit, sampler_id);
+    const GLuint textureunit = g_NumLoadedTextures;
+    gfx::BindTexture(textureunit, texture, sampler);
+    if (textureunit < 16)
+        g_FixedUnitTextures[textureunit] = texture;
 
     g_NumLoadedTextures += 1;
     return true;
-}
-
-// Maior anisotropia suportada (0 = sem suporte), via GL_EXT/ARB_texture_filter_anisotropic.
-// As constantes não estão no glad gerado, por isso aparecem com o valor numérico.
-static float GetMaxTextureAnisotropy()
-{
-    static float cached = -1.0f;
-    if (cached >= 0.0f)
-        return cached;
-
-    cached = 0.0f;
-    GLint num_ext = 0;
-    glGetIntegerv(GL_NUM_EXTENSIONS, &num_ext);
-    for (GLint i = 0; i < num_ext; ++i)
-    {
-        const char* ext = (const char*)glGetStringi(GL_EXTENSIONS, (GLuint)i);
-        if (ext && (std::strcmp(ext, "GL_EXT_texture_filter_anisotropic") == 0 ||
-                    std::strcmp(ext, "GL_ARB_texture_filter_anisotropic") == 0))
-        {
-            const GLenum GL_MAX_TEXTURE_MAX_ANISOTROPY_ = 0x84FF;
-            glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_, &cached);
-            break;
-        }
-    }
-    return cached;
 }
 
 // ----------------------------------------------------------------------------
@@ -5497,44 +5451,27 @@ static float GetMaxTextureAnisotropy()
 // Não ocupa unidade fixa: BindSceneMaterialTexture() liga na kMaterialTextureUnit
 // no momento do desenho. Retorna 0 se a textura não foi carregada.
 // ----------------------------------------------------------------------------
-static GLuint UploadMaterialTextureGPU(const PreparedTexture2D& tex)
+static gfx::TextureHandle UploadMaterialTextureGPU(const PreparedTexture2D& tex)
 {
     if (!tex.valid || !tex.is_rgba)
-        return 0;
+        return gfx::TextureHandle();
 
-    GLuint texture_id = 0;
-    glGenTextures(1, &texture_id);
-
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-    glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
-    glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
-
-    glActiveTexture(GL_TEXTURE0 + kMaterialTextureUnit);
-    glBindTexture(GL_TEXTURE_2D, texture_id);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_SRGB8_ALPHA8, tex.width, tex.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, tex.pixels.data());
-    glGenerateMipmap(GL_TEXTURE_2D);
-
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, tex.wrap_mode);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, tex.wrap_mode);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-
-    const float max_aniso = GetMaxTextureAnisotropy();
-    if (max_aniso > 1.0f)
-    {
-        const GLenum GL_TEXTURE_MAX_ANISOTROPY_ = 0x84FE;
-        glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_, std::min(8.0f, max_aniso));
-    }
-
-    glBindTexture(GL_TEXTURE_2D, 0);
-    return texture_id;
+    gfx::TextureDesc desc;
+    desc.format  = gfx::TextureFormat::SRGB8_Alpha8;
+    desc.width   = tex.width;
+    desc.height  = tex.height;
+    desc.mipmaps = true;
+    desc.sampling.min_filter     = gfx::Filter::LinearMipmapLinear;
+    desc.sampling.mag_filter     = gfx::Filter::Linear;
+    desc.sampling.wrap_u         = tex.wrap_mode;
+    desc.sampling.wrap_v         = tex.wrap_mode;
+    desc.sampling.max_anisotropy = 8.0f;
+    return gfx::CreateTexture(desc, gfx::PixelData::RGBA_U8, tex.pixels.data());
 }
 
-bool LoadTextureImage(const char* filename, bool flip_vertically, GLint wrap_mode, bool optional)
+bool LoadTextureImage(const char* filename, bool flip_vertically, gfx::Wrap wrap_mode, bool optional)
 {
-    GLint max_tex_size = 8192;
-    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_tex_size);
+    const int max_tex_size = gfx::GetMaxTextureSize();
     PreparedTexture2D tex = PrepareTexture2DCPU(filename, flip_vertically, wrap_mode, optional, false, max_tex_size);
     return UploadTexture2DGPU(tex);
 }
@@ -5544,7 +5481,7 @@ bool LoadTextureImage(const char* filename, bool flip_vertically, GLint wrap_mod
 // Carrega mapas de pesos RGBA lineares (como splatmap_0.png e splatmap_1.png)
 // preservando os 4 canais (R, G, B, A) em formato GL_RGBA8 sem distorção sRGB.
 // ----------------------------------------------------------------------------
-bool LoadTextureImageRGBA(const char* filename, bool flip_vertically, GLint wrap_mode, bool optional)
+bool LoadTextureImageRGBA(const char* filename, bool flip_vertically, gfx::Wrap wrap_mode, bool optional)
 {
     PreparedTexture2D tex = PrepareTexture2DCPU(filename, flip_vertically, wrap_mode, optional, true, 0);
     return UploadTexture2DGPU(tex);
@@ -5552,42 +5489,18 @@ bool LoadTextureImageRGBA(const char* filename, bool flip_vertically, GLint wrap
 
 static float GetTerrainAnisotropyLevel()
 {
-    static bool  checked    = false;
-    static float aniso_val  = 1.0f;
-    if (checked)
-        return aniso_val;
-    checked = true;
-
-    GLint num_ext = 0;
-    glGetIntegerv(GL_NUM_EXTENSIONS, &num_ext);
-    bool has_aniso = false;
-    for (GLint i = 0; i < num_ext; ++i)
-    {
-        const char* ext = reinterpret_cast<const char*>(glGetStringi(GL_EXTENSIONS, static_cast<GLuint>(i)));
-        if (ext && (std::strcmp(ext, "GL_EXT_texture_filter_anisotropic") == 0 ||
-                    std::strcmp(ext, "GL_ARB_texture_filter_anisotropic") == 0))
-        {
-            has_aniso = true;
-            break;
-        }
-    }
-    if (has_aniso)
-    {
-        GLfloat max_aniso = 1.0f;
-        glGetFloatv(0x84FF, &max_aniso); // GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT
-        aniso_val = std::max(1.0f, std::min(static_cast<float>(max_aniso), 2.0f));
-    }
-    return aniso_val;
+    const float max_aniso = gfx::GetMaxAnisotropy();
+    return (max_aniso > 0.0f) ? std::max(1.0f, std::min(max_aniso, 2.0f)) : 1.0f;
 }
 
 void SetTerrainPbrEnabled(bool enabled)
 {
     g_TerrainPbrEnabled = enabled;
-    if (g_TerrainMaterialsSamplerID != 0)
+    if (g_TerrainMaterialsSampler)
     {
         const float max_aniso = GetTerrainAnisotropyLevel();
         if (max_aniso > 1.0f)
-            glSamplerParameterf(g_TerrainMaterialsSamplerID, 0x84FE, enabled ? max_aniso : 1.0f);
+            gfx::SetSamplerAnisotropy(g_TerrainMaterialsSampler, enabled ? max_aniso : 1.0f);
     }
     gfx::SetTerrainPbrMaps(g_HasTerrainPbrMaps && g_TerrainPbrEnabled);
 }
@@ -5611,7 +5524,7 @@ struct PreparedTexture2DArray
 {
     int                                     layer_w    = 0;
     int                                     layer_h    = 0;
-    GLint                                   wrap_mode  = GL_REPEAT;
+    gfx::Wrap                               wrap_mode  = gfx::Wrap::Repeat;
     bool                                    is_srgb    = true;
     GLint                                   fixed_unit = -1;
     bool                                    valid      = false;
@@ -5621,7 +5534,7 @@ struct PreparedTexture2DArray
 static PreparedTexture2DArray PrepareTextureArrayCPU(
     const std::vector<std::string>& filenames,
     bool                            flip_vertically,
-    GLint                           wrap_mode,
+    gfx::Wrap                       wrap_mode,
     bool                            optional,
     int                             max_tex_size,
     std::string*                    error_out = nullptr,
@@ -5717,40 +5630,34 @@ static bool UploadTextureArrayGPU(const PreparedTexture2DArray& arr)
     if (!arr.valid || arr.layers.empty())
         return false;
 
-    GLuint texture_id = 0;
-    GLuint sampler_id = 0;
-    glGenTextures(1, &texture_id);
-    glGenSamplers(1, &sampler_id);
-
-    glSamplerParameteri(sampler_id, GL_TEXTURE_WRAP_S, arr.wrap_mode);
-    glSamplerParameteri(sampler_id, GL_TEXTURE_WRAP_T, arr.wrap_mode);
-    glSamplerParameteri(sampler_id, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glSamplerParameteri(sampler_id, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    // Materiais do terreno (cor sRGB) ou mapas lineares (normal/ARM) em camadas; sampler
+    // próprio com anisotropia moderada nas cores quando o PBR do terreno está ligado.
+    gfx::SamplingDesc sampling;
+    sampling.min_filter = gfx::Filter::LinearMipmapLinear;
+    sampling.mag_filter = gfx::Filter::Linear;
+    sampling.wrap_u     = arr.wrap_mode;
+    sampling.wrap_v     = arr.wrap_mode;
+    const gfx::SamplerHandle sampler = gfx::CreateSampler(sampling);
     const float aniso = (arr.is_srgb && arr.fixed_unit < 0 && g_TerrainPbrEnabled) ? GetTerrainAnisotropyLevel() : 1.0f;
     if (aniso > 1.0f)
-        glSamplerParameterf(sampler_id, 0x84FE, aniso); // GL_TEXTURE_MAX_ANISOTROPY_EXT
+        gfx::SetSamplerAnisotropy(sampler, aniso);
     if (arr.is_srgb && arr.fixed_unit < 0)
-        g_TerrainMaterialsSamplerID = sampler_id;
+        g_TerrainMaterialsSampler = sampler;
 
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-    glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
-    glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
+    gfx::TextureDesc desc;
+    desc.type     = gfx::TextureType::Texture2DArray;
+    desc.format   = arr.is_srgb ? gfx::TextureFormat::SRGB8 : gfx::TextureFormat::RGB8;
+    desc.width    = arr.layer_w;
+    desc.height   = arr.layer_h;
+    desc.layers   = static_cast<int>(arr.layers.size());
+    desc.sampling = sampling;
+    const gfx::TextureHandle texture = gfx::CreateTexture(desc, gfx::PixelData::RGB_U8, nullptr);
+    for (size_t i = 0; i < arr.layers.size(); ++i)
+        gfx::UpdateTexture(texture, 0, 0, static_cast<int>(i), arr.layer_w, arr.layer_h, gfx::PixelData::RGB_U8, arr.layers[i].data());
+    gfx::GenerateMipmaps(texture);
 
     const GLuint textureunit = (arr.fixed_unit >= 0) ? static_cast<GLuint>(arr.fixed_unit) : g_NumLoadedTextures;
-    const GLint internal_format = arr.is_srgb ? GL_SRGB8 : GL_RGB8;
-    glActiveTexture(GL_TEXTURE0 + textureunit);
-    glBindTexture(GL_TEXTURE_2D_ARRAY, texture_id);
-    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, internal_format, arr.layer_w, arr.layer_h, (GLsizei)arr.layers.size(), 0, GL_RGB, GL_UNSIGNED_BYTE, nullptr);
-
-    for (size_t i = 0; i < arr.layers.size(); ++i)
-    {
-        glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, (GLint)i, arr.layer_w, arr.layer_h, 1, GL_RGB, GL_UNSIGNED_BYTE, arr.layers[i].data());
-    }
-
-    glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
-    glBindSampler(textureunit, sampler_id);
-    glActiveTexture(GL_TEXTURE0);
+    gfx::BindTexture(textureunit, texture, sampler);
 
     if (arr.fixed_unit < 0)
         g_NumLoadedTextures += 1;
@@ -5765,14 +5672,13 @@ static bool UploadTextureArrayGPU(const PreparedTexture2DArray& arr)
 static bool LoadTextureArray(
     const std::vector<std::string>& filenames,
     bool                            flip_vertically,
-    GLint                           wrap_mode,
+    gfx::Wrap                       wrap_mode,
     bool                            optional,
     bool                            is_srgb = true,
     GLint                           fixed_unit = -1
 )
 {
-    GLint max_tex_size = 8192;
-    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_tex_size);
+    const int max_tex_size = gfx::GetMaxTextureSize();
     PreparedTexture2DArray arr = PrepareTextureArrayCPU(filenames, flip_vertically, wrap_mode, optional, max_tex_size, nullptr, is_srgb, fixed_unit);
     return UploadTextureArrayGPU(arr);
 }
@@ -5784,18 +5690,18 @@ static bool LoadTextureArray(
 // ----------------------------------------------------------------------------
 void LoadTerrainTextures()
 {
-    bool ok0 = LoadTextureImageRGBA("../../data/terrain/splatmap_0.png", false, GL_CLAMP_TO_EDGE, true); // Unit 3
-    bool ok1 = LoadTextureImageRGBA("../../data/terrain/splatmap_1.png", false, GL_CLAMP_TO_EDGE, true); // Unit 4
-    bool ok2 = LoadTextureImage("../../data/terrain/macro_albedo.png",   false, GL_CLAMP_TO_EDGE, true); // Unit 5
+    bool ok0 = LoadTextureImageRGBA("../../data/terrain/splatmap_0.png", false, gfx::Wrap::ClampToEdge, true); // Unit 3
+    bool ok1 = LoadTextureImageRGBA("../../data/terrain/splatmap_1.png", false, gfx::Wrap::ClampToEdge, true); // Unit 4
+    bool ok2 = LoadTextureImage("../../data/terrain/macro_albedo.png",   false, gfx::Wrap::ClampToEdge, true); // Unit 5
 
     std::vector<std::string> material_layers = GetTerrainMaterialLayerPaths("");
-    bool ok3 = LoadTextureArray(material_layers, true, GL_REPEAT, true); // Unit 6
+    bool ok3 = LoadTextureArray(material_layers, true, gfx::Wrap::Repeat, true); // Unit 6
 
-    bool ok4 = LoadTextureImage("../../data/terrain/tree_bark.png",    true, GL_REPEAT, true); // Unit 7
-    bool ok5 = LoadTextureImage("../../data/terrain/tree_foliage.png", true, GL_REPEAT, true); // Unit 8
+    bool ok4 = LoadTextureImage("../../data/terrain/tree_bark.png",    true, gfx::Wrap::Repeat, true); // Unit 7
+    bool ok5 = LoadTextureImage("../../data/terrain/tree_foliage.png", true, gfx::Wrap::Repeat, true); // Unit 8
 
-    bool ok_nor = LoadTextureArray(GetTerrainMaterialLayerPaths("_nor"), true, GL_REPEAT, true, false, static_cast<GLint>(kTerrainNormalsTextureUnit));
-    bool ok_arm = LoadTextureArray(GetTerrainMaterialLayerPaths("_arm"), true, GL_REPEAT, true, false, static_cast<GLint>(kTerrainArmTextureUnit));
+    bool ok_nor = LoadTextureArray(GetTerrainMaterialLayerPaths("_nor"), true, gfx::Wrap::Repeat, true, false, static_cast<GLint>(kTerrainNormalsTextureUnit));
+    bool ok_arm = LoadTextureArray(GetTerrainMaterialLayerPaths("_arm"), true, gfx::Wrap::Repeat, true, false, static_cast<GLint>(kTerrainArmTextureUnit));
 
     g_HasTerrainSplatmaps = (ok0 && ok1 && ok2 && ok3 && ok4 && ok5);
     g_HasTerrainPbrMaps   = (ok_nor && ok_arm);
@@ -6094,50 +6000,50 @@ struct SceneAsyncLoader::Impl
             std::string err;
 
             // 1. Texturas base
-            tex_brick = PrepareTexture2DCPU("../../data/textures/red_brick_diff_1k.jpg", true, GL_REPEAT, false, false, max_tex_size, &err);
+            tex_brick = PrepareTexture2DCPU("../../data/textures/red_brick_diff_1k.jpg", true, gfx::Wrap::Repeat, false, false, max_tex_size, &err);
             if (!err.empty()) { error_message = err; has_error.store(true); cpu_done.store(true); return; }
             progress.store(0.04f);
             if (cancelled()) { cpu_done.store(true); return; }
 
-            tex_rocky = PrepareTexture2DCPU("../../data/textures/rocky_terrain_02_diff_1k.jpg", true, GL_REPEAT, false, false, max_tex_size, &err);
+            tex_rocky = PrepareTexture2DCPU("../../data/textures/rocky_terrain_02_diff_1k.jpg", true, gfx::Wrap::Repeat, false, false, max_tex_size, &err);
             if (!err.empty()) { error_message = err; has_error.store(true); cpu_done.store(true); return; }
             progress.store(0.08f);
             if (cancelled()) { cpu_done.store(true); return; }
 
-            tex_satellite = PrepareTexture2DCPU("../../data/satelite_2012_low.png", false, GL_CLAMP_TO_EDGE, true, false, max_tex_size, &err);
+            tex_satellite = PrepareTexture2DCPU("../../data/satelite_2012_low.png", false, gfx::Wrap::ClampToEdge, true, false, max_tex_size, &err);
             if (!err.empty()) { error_message = err; has_error.store(true); cpu_done.store(true); return; }
             progress.store(0.14f);
             if (cancelled()) { cpu_done.store(true); return; }
 
             // 2. Texturas do terreno multi-material
-            tex_splat0 = PrepareTexture2DCPU("../../data/terrain/splatmap_0.png", false, GL_CLAMP_TO_EDGE, true, true, 0, &err);
+            tex_splat0 = PrepareTexture2DCPU("../../data/terrain/splatmap_0.png", false, gfx::Wrap::ClampToEdge, true, true, 0, &err);
             if (!err.empty()) { error_message = err; has_error.store(true); cpu_done.store(true); return; }
             progress.store(0.18f);
             if (cancelled()) { cpu_done.store(true); return; }
 
-            tex_splat1 = PrepareTexture2DCPU("../../data/terrain/splatmap_1.png", false, GL_CLAMP_TO_EDGE, true, true, 0, &err);
+            tex_splat1 = PrepareTexture2DCPU("../../data/terrain/splatmap_1.png", false, gfx::Wrap::ClampToEdge, true, true, 0, &err);
             if (!err.empty()) { error_message = err; has_error.store(true); cpu_done.store(true); return; }
             progress.store(0.22f);
             if (cancelled()) { cpu_done.store(true); return; }
 
-            tex_macro = PrepareTexture2DCPU("../../data/terrain/macro_albedo.png", false, GL_CLAMP_TO_EDGE, true, false, max_tex_size, &err);
+            tex_macro = PrepareTexture2DCPU("../../data/terrain/macro_albedo.png", false, gfx::Wrap::ClampToEdge, true, false, max_tex_size, &err);
             if (!err.empty()) { error_message = err; has_error.store(true); cpu_done.store(true); return; }
             progress.store(0.28f);
             if (cancelled()) { cpu_done.store(true); return; }
 
             std::vector<std::string> material_layers = GetTerrainMaterialLayerPaths("");
-            tex_materials = PrepareTextureArrayCPU(material_layers, true, GL_REPEAT, true, max_tex_size, &err);
+            tex_materials = PrepareTextureArrayCPU(material_layers, true, gfx::Wrap::Repeat, true, max_tex_size, &err);
             if (!err.empty()) { error_message = err; has_error.store(true); cpu_done.store(true); return; }
-            tex_materials_nor = PrepareTextureArrayCPU(GetTerrainMaterialLayerPaths("_nor"), true, GL_REPEAT, true, max_tex_size, &err, false, static_cast<GLint>(kTerrainNormalsTextureUnit));
+            tex_materials_nor = PrepareTextureArrayCPU(GetTerrainMaterialLayerPaths("_nor"), true, gfx::Wrap::Repeat, true, max_tex_size, &err, false, static_cast<GLint>(kTerrainNormalsTextureUnit));
             if (!err.empty()) { error_message = err; has_error.store(true); cpu_done.store(true); return; }
-            tex_materials_arm = PrepareTextureArrayCPU(GetTerrainMaterialLayerPaths("_arm"), true, GL_REPEAT, true, max_tex_size, &err, false, static_cast<GLint>(kTerrainArmTextureUnit));
+            tex_materials_arm = PrepareTextureArrayCPU(GetTerrainMaterialLayerPaths("_arm"), true, gfx::Wrap::Repeat, true, max_tex_size, &err, false, static_cast<GLint>(kTerrainArmTextureUnit));
             if (!err.empty()) { error_message = err; has_error.store(true); cpu_done.store(true); return; }
             progress.store(0.34f);
             if (cancelled()) { cpu_done.store(true); return; }
 
-            tex_bark = PrepareTexture2DCPU("../../data/terrain/tree_bark.png", true, GL_REPEAT, true, false, max_tex_size, &err);
+            tex_bark = PrepareTexture2DCPU("../../data/terrain/tree_bark.png", true, gfx::Wrap::Repeat, true, false, max_tex_size, &err);
             if (!err.empty()) { error_message = err; has_error.store(true); cpu_done.store(true); return; }
-            tex_foliage = PrepareTexture2DCPU("../../data/terrain/tree_foliage.png", true, GL_REPEAT, true, false, max_tex_size, &err);
+            tex_foliage = PrepareTexture2DCPU("../../data/terrain/tree_foliage.png", true, gfx::Wrap::Repeat, true, false, max_tex_size, &err);
             if (!err.empty()) { error_message = err; has_error.store(true); cpu_done.store(true); return; }
             progress.store(0.37f);
             if (cancelled()) { cpu_done.store(true); return; }

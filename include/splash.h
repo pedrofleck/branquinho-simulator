@@ -5,6 +5,7 @@
 #include <GLFW/glfw3.h>
 
 #include "gfx/mesh.h"
+#include "gfx/texture.h"
 
 // Tela de abertura (Splash Screen) escalável com a resolução:
 // Fundo branco, logo do INF (centro-esquerda), logo da UFRGS (centro-direita)
@@ -26,9 +27,9 @@ public:
 private:
     struct SplashTexture
     {
-        GLuint id     = 0;
-        int    width  = 0;
-        int    height = 0;
+        gfx::TextureHandle id;
+        int                width  = 0;
+        int                height = 0;
     };
 
     SplashTexture m_InfLogo;

@@ -30,6 +30,7 @@
 #include "matrices.h"
 #include "scene.h"
 #include "gfx/render_state.h"
+#include "gfx/texture.h"
 
 Water g_Water;
 
@@ -273,8 +274,6 @@ Water::Water()
     , m_RefractionColorUniform(-1)
     , m_RefractionDepthUniform(-1)
     , m_IndexCount(0)
-    , m_NormalMapTex(0)
-    , m_DetailMapTex(0)
     , m_ReflectionFbo(0)
     , m_ReflectionColorTex(0)
     , m_ReflectionDepthRbo(0)
@@ -706,14 +705,10 @@ void Water::Draw(
     m_WaterUbo.Upload(&wb, sizeof(wb), gfx::kWaterBlockBinding);
 
     // Liga texturas nas unidades dedicadas 9..13
-    glActiveTexture(GL_TEXTURE0 + kUnitNormalMap);
-    glBindSampler(kUnitNormalMap, 0);
-    glBindTexture(GL_TEXTURE_2D, m_NormalMapTex);
+    gfx::BindTexture(kUnitNormalMap, m_NormalMapTex);
     glUniform1i(m_NormalMapUniform, static_cast<GLint>(kUnitNormalMap));
 
-    glActiveTexture(GL_TEXTURE0 + kUnitDetailMap);
-    glBindSampler(kUnitDetailMap, 0);
-    glBindTexture(GL_TEXTURE_2D, m_DetailMapTex);
+    gfx::BindTexture(kUnitDetailMap, m_DetailMapTex);
     glUniform1i(m_DetailMapUniform, static_cast<GLint>(kUnitDetailMap));
 
     glActiveTexture(GL_TEXTURE0 + kUnitReflectionTex);
@@ -742,6 +737,21 @@ void Water::Draw(
     gfx::SetDepthWrite(true);
     gfx::SetBlendMode(gfx::BlendMode::Opaque);
     glUseProgram(0);
+}
+
+// Textura procedural tileável (RGBA8, trilinear, repetição nos dois eixos)
+static gfx::TextureDesc TileableTextureDesc(int size)
+{
+    gfx::TextureDesc desc;
+    desc.format  = gfx::TextureFormat::RGBA8;
+    desc.width   = size;
+    desc.height  = size;
+    desc.mipmaps = true;
+    desc.sampling.min_filter = gfx::Filter::LinearMipmapLinear;
+    desc.sampling.mag_filter = gfx::Filter::Linear;
+    desc.sampling.wrap_u     = gfx::Wrap::Repeat;
+    desc.sampling.wrap_v     = gfx::Wrap::Repeat;
+    return desc;
 }
 
 void Water::GenerateProceduralTextures()
@@ -794,18 +804,9 @@ void Water::GenerateProceduralTextures()
         }
     }
 
-    if (m_NormalMapTex != 0)
-        glDeleteTextures(1, &m_NormalMapTex);
-    glGenTextures(1, &m_NormalMapTex);
-    glActiveTexture(GL_TEXTURE0 + kUnitNormalMap);
-    glBindSampler(kUnitNormalMap, 0);
-    glBindTexture(GL_TEXTURE_2D, m_NormalMapTex);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, kSize, kSize, 0, GL_RGBA, GL_UNSIGNED_BYTE, normal_rgba.data());
-    glGenerateMipmap(GL_TEXTURE_2D);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    gfx::DestroyTexture(m_NormalMapTex);
+    m_NormalMapTex = gfx::CreateTexture(TileableTextureDesc(kSize), gfx::PixelData::RGBA_U8, normal_rgba.data());
+    gfx::BindTexture(kUnitNormalMap, m_NormalMapTex);
 
     // 2. Textura de detalhe combinada: RG = DuDv, B = Cáusticas Worley, A = Ruído fBm orgânico
     std::vector<unsigned char> detail_rgba(kPixels * 4);
@@ -839,18 +840,9 @@ void Water::GenerateProceduralTextures()
         }
     }
 
-    if (m_DetailMapTex != 0)
-        glDeleteTextures(1, &m_DetailMapTex);
-    glGenTextures(1, &m_DetailMapTex);
-    glActiveTexture(GL_TEXTURE0 + kUnitDetailMap);
-    glBindSampler(kUnitDetailMap, 0);
-    glBindTexture(GL_TEXTURE_2D, m_DetailMapTex);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, kSize, kSize, 0, GL_RGBA, GL_UNSIGNED_BYTE, detail_rgba.data());
-    glGenerateMipmap(GL_TEXTURE_2D);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    gfx::DestroyTexture(m_DetailMapTex);
+    m_DetailMapTex = gfx::CreateTexture(TileableTextureDesc(kSize), gfx::PixelData::RGBA_U8, detail_rgba.data());
+    gfx::BindTexture(kUnitDetailMap, m_DetailMapTex);
 }
 
 bool Water::BuildWaterMesh(const char* splat1_filename)
@@ -1152,8 +1144,8 @@ void Water::Destroy()
 {
     DestroyFramebuffers();
 
-    if (m_NormalMapTex != 0) { glDeleteTextures(1, &m_NormalMapTex); m_NormalMapTex = 0; }
-    if (m_DetailMapTex != 0) { glDeleteTextures(1, &m_DetailMapTex); m_DetailMapTex = 0; }
+    gfx::DestroyTexture(m_NormalMapTex);
+    gfx::DestroyTexture(m_DetailMapTex);
 
     gfx::DestroyMesh(m_Mesh);
     gfx::DestroyBuffer(m_Vbo);

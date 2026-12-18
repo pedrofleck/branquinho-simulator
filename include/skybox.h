@@ -15,6 +15,7 @@
 
 #include "gfx/mesh.h"
 #include "gfx/uniform_buffer.h"
+#include "gfx/texture.h"
 
 class Lighting;
 
@@ -32,7 +33,7 @@ public:
 
     struct SkyLayer
     {
-        GLuint tex;
+        gfx::TextureHandle tex;
         float  exposure_scale;
         float  sun_yaw;
         bool   loaded;

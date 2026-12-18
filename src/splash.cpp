@@ -17,6 +17,7 @@
 #include "scene.h"
 #include "gfx/render_state.h"
 #include "gfx/mesh.h"
+#include "gfx/texture.h"
 
 namespace
 {
@@ -83,7 +84,7 @@ GLuint CompileSplashShader(GLenum shaderType, const GLchar* source)
 }
 
 bool LoadPremultipliedRGBA(const char* primaryPath, const char* fallbackPath,
-                           GLuint& outId, int& outWidth, int& outHeight)
+                           gfx::TextureHandle& outId, int& outWidth, int& outHeight)
 {
     stbi_set_flip_vertically_on_load(true);
 
@@ -116,37 +117,27 @@ bool LoadPremultipliedRGBA(const char* primaryPath, const char* fallbackPath,
         px[2] = static_cast<unsigned char>((px[2] * a + 127u) / 255u);
     }
 
-    GLuint texId = 0;
-    glGenTextures(1, &texId);
-    glActiveTexture(GL_TEXTURE0 + kSplashTextureUnit);
-    glBindSampler(kSplashTextureUnit, 0);
-    glBindTexture(GL_TEXTURE_2D, texId);
-
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-
-    GLint prevUnpackAlignment = 4;
-    glGetIntegerv(GL_UNPACK_ALIGNMENT, &prevUnpackAlignment);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
-    glGenerateMipmap(GL_TEXTURE_2D);
-
-    glPixelStorei(GL_UNPACK_ALIGNMENT, prevUnpackAlignment);
+    gfx::TextureDesc desc;
+    desc.format  = gfx::TextureFormat::RGBA8;
+    desc.width   = w;
+    desc.height  = h;
+    desc.mipmaps = true;
+    desc.sampling.min_filter = gfx::Filter::LinearMipmapLinear;
+    desc.sampling.mag_filter = gfx::Filter::Linear;
+    desc.sampling.wrap_u     = gfx::Wrap::ClampToEdge;
+    desc.sampling.wrap_v     = gfx::Wrap::ClampToEdge;
+    outId = gfx::CreateTexture(desc, gfx::PixelData::RGBA_U8, data);
     stbi_image_free(data);
 
-    outId = texId;
     outWidth = w;
     outHeight = h;
     return true;
 }
 
-void DrawQuadLogical(GLuint texId, const gfx::DynamicQuad& quad, float cx, float cy, float lw, float lh,
+void DrawQuadLogical(gfx::TextureHandle texId, const gfx::DynamicQuad& quad, float cx, float cy, float lw, float lh,
                      int fbW, int fbH, float scale)
 {
-    if (texId == 0 || fbW <= 0 || fbH <= 0)
+    if (!texId || fbW <= 0 || fbH <= 0)
         return;
 
     const float x0 = (2.0f * (cx - lw * 0.5f) * scale) / static_cast<float>(fbW);
@@ -165,9 +156,7 @@ void DrawQuadLogical(GLuint texId, const gfx::DynamicQuad& quad, float cx, float
         x0, y1, 0.0f, 1.0f
     };
 
-    glActiveTexture(GL_TEXTURE0 + kSplashTextureUnit);
-    glBindSampler(kSplashTextureUnit, 0);
-    glBindTexture(GL_TEXTURE_2D, texId);
+    gfx::BindTexture(kSplashTextureUnit, texId);
 
     gfx::UpdateDynamicQuad(quad, verts);
     gfx::DrawDynamicQuad(quad);
@@ -413,26 +402,14 @@ void SplashScreen::PresentLoading(GLFWwindow* window, float progress, float alph
 
 void SplashScreen::Destroy()
 {
-    if (m_InfLogo.id != 0)
-    {
-        glDeleteTextures(1, &m_InfLogo.id);
-        m_InfLogo = SplashTexture{};
-    }
-    if (m_UfrgsLogo.id != 0)
-    {
-        glDeleteTextures(1, &m_UfrgsLogo.id);
-        m_UfrgsLogo = SplashTexture{};
-    }
-    if (m_TitleText.id != 0)
-    {
-        glDeleteTextures(1, &m_TitleText.id);
-        m_TitleText = SplashTexture{};
-    }
-    if (m_LoadingBg.id != 0)
-    {
-        glDeleteTextures(1, &m_LoadingBg.id);
-        m_LoadingBg = SplashTexture{};
-    }
+    gfx::DestroyTexture(m_InfLogo.id);
+    m_InfLogo = SplashTexture{};
+    gfx::DestroyTexture(m_UfrgsLogo.id);
+    m_UfrgsLogo = SplashTexture{};
+    gfx::DestroyTexture(m_TitleText.id);
+    m_TitleText = SplashTexture{};
+    gfx::DestroyTexture(m_LoadingBg.id);
+    m_LoadingBg = SplashTexture{};
     gfx::DestroyDynamicQuad(m_Quad);
     if (m_Program != 0)
     {

@@ -17,6 +17,7 @@
 #include <tiny_obj_loader.h>
 
 #include "gfx/mesh.h"
+#include "gfx/texture.h"
 
 // Identificadores de objetos passados ao Fragment Shader
 #define SPHERE          0
@@ -58,7 +59,7 @@ struct ObjModel
 struct SceneMaterial
 {
     std::string name;
-    GLuint      diffuse_texture = 0; // 0 = material sem textura
+    gfx::TextureHandle diffuse_texture; // nulo = material sem textura
     glm::vec3   Kd              = glm::vec3(0.85f);
     glm::vec3   Ks              = glm::vec3(0.10f);
     float       Ns              = 32.0f;
@@ -355,8 +356,8 @@ void LoadShader(const char* filename, GLuint shader_id);
 GLuint CreateGpuProgram(GLuint vertex_shader_id, GLuint fragment_shader_id);
 
 // Funções de texturas (RGB sRGB e RGBA Linear para Splatmaps)
-bool LoadTextureImage(const char* filename, bool flip_vertically = true, GLint wrap_mode = GL_REPEAT, bool optional = false);
-bool LoadTextureImageRGBA(const char* filename, bool flip_vertically = false, GLint wrap_mode = GL_CLAMP_TO_EDGE, bool optional = false);
+bool LoadTextureImage(const char* filename, bool flip_vertically = true, gfx::Wrap wrap_mode = gfx::Wrap::Repeat, bool optional = false);
+bool LoadTextureImageRGBA(const char* filename, bool flip_vertically = false, gfx::Wrap wrap_mode = gfx::Wrap::ClampToEdge, bool optional = false);
 void LoadTerrainTextures();
 
 // Variáveis globais dos uniforms do shader

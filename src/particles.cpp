@@ -27,6 +27,7 @@
 #include "matrices.h"
 #include "scene.h"
 #include "gfx/render_state.h"
+#include "gfx/texture.h"
 
 SmokeSystem g_Smoke;
 
@@ -179,7 +180,6 @@ SmokeSystem::SmokeSystem()
     , m_RngState(0x9E3779B9u)
     , m_Initialized(false)
     , m_ProgramID(0)
-    , m_SmokeTex(0)
 {
     std::memset(m_Particles, 0, sizeof(m_Particles));
     std::memset(m_InstanceBuffer, 0, sizeof(m_InstanceBuffer));
@@ -222,11 +222,7 @@ void SmokeSystem::Destroy()
     gfx::DestroyMesh(m_Mesh);
     gfx::DestroyBuffer(m_QuadVbo);
     gfx::DestroyBuffer(m_InstanceVbo);
-    if (m_SmokeTex != 0)
-    {
-        glDeleteTextures(1, &m_SmokeTex);
-        m_SmokeTex = 0;
-    }
+    gfx::DestroyTexture(m_SmokeTex);
     m_Initialized = false;
 }
 
@@ -301,18 +297,18 @@ void SmokeSystem::CreateProceduralTexture()
         }
     }
 
-    if (m_SmokeTex != 0)
-        glDeleteTextures(1, &m_SmokeTex);
+    gfx::DestroyTexture(m_SmokeTex);
 
-    glGenTextures(1, &m_SmokeTex);
-    glBindTexture(GL_TEXTURE_2D, m_SmokeTex);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, kSize, kSize, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
-    glGenerateMipmap(GL_TEXTURE_2D);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glBindTexture(GL_TEXTURE_2D, 0);
+    gfx::TextureDesc desc;
+    desc.format  = gfx::TextureFormat::RGBA8;
+    desc.width   = kSize;
+    desc.height  = kSize;
+    desc.mipmaps = true;
+    desc.sampling.min_filter = gfx::Filter::LinearMipmapLinear;
+    desc.sampling.mag_filter = gfx::Filter::Linear;
+    desc.sampling.wrap_u     = gfx::Wrap::ClampToEdge;
+    desc.sampling.wrap_v     = gfx::Wrap::ClampToEdge;
+    m_SmokeTex = gfx::CreateTexture(desc, gfx::PixelData::RGBA_U8, pixels.data());
 }
 
 void SmokeSystem::CreateBuffers()
@@ -711,8 +707,7 @@ void SmokeSystem::Draw(
     gfx::UploadCameraBlock(view, projection, camera_pos);
     lighting.UploadUniformBlock(fog_enabled, focus_pos);
 
-    glActiveTexture(GL_TEXTURE15);
-    glBindTexture(GL_TEXTURE_2D, m_SmokeTex);
+    gfx::BindTexture(15, m_SmokeTex);
     glUniform1i(glGetUniformLocation(m_ProgramID, "SmokeTex"), 15);
 
     gfx::SetBlendMode(gfx::BlendMode::AlphaKeepDstAlpha);
@@ -721,7 +716,7 @@ void SmokeSystem::Draw(
 
     gfx::Draw(m_Mesh, 4, 0, static_cast<std::uint32_t>(active_count));
 
-    glBindTexture(GL_TEXTURE_2D, 0);
+    gfx::BindTexture(15, gfx::TextureHandle());
     gfx::SetCullMode(gfx::CullMode::Back);
     gfx::SetDepthWrite(true);
     gfx::SetBlendMode(gfx::BlendMode::Opaque);

@@ -33,6 +33,7 @@ set(SOURCES
   src/gfx/object_uniforms.cpp # Estado por objeto (model, material, tint) do programa principal
   src/gfx/render_state.cpp   # Estado de rasterização (blend, depth, cull) usado por todo o jogo
   src/gfx/mesh.cpp           # Buffers de GPU, malhas (layout de vértices) e chamadas de draw
+  src/gfx/texture.cpp        # Texturas, samplers e unidades de textura
 
   # Utilitários
   src/textrendering.cpp # Renderização de texto e métricas de desempenho (FPS) no HUD

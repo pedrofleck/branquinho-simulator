@@ -21,6 +21,7 @@
 #include "water.h"
 #include "gfx/render_state.h"
 #include "gfx/mesh.h"
+#include "gfx/texture.h"
 
 MenuSystem g_Menu;
 
@@ -196,7 +197,7 @@ GLuint CompileMenuShader(GLenum type, const GLchar* src)
     return id;
 }
 
-GLuint LoadMenuBackgroundTexture(const char* primaryPath, const char* fallbackPath)
+gfx::TextureHandle LoadMenuBackgroundTexture(const char* primaryPath, const char* fallbackPath)
 {
     stbi_set_flip_vertically_on_load(true);
     int w = 0, h = 0, ch = 0;
@@ -210,25 +211,19 @@ GLuint LoadMenuBackgroundTexture(const char* primaryPath, const char* fallbackPa
     {
         if (data) stbi_image_free(data);
         fprintf(stderr, "WARNING: Menu background texture not found (%s).\n", primaryPath);
-        return 0;
+        return gfx::TextureHandle();
     }
 
-    GLuint tex = 0;
-    glGenTextures(1, &tex);
-    glActiveTexture(GL_TEXTURE0 + kMenuTextureUnit);
-    glBindSampler(kMenuTextureUnit, 0);
-    glBindTexture(GL_TEXTURE_2D, tex);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-
-    GLint prevAlign = 4;
-    glGetIntegerv(GL_UNPACK_ALIGNMENT, &prevAlign);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
-    glGenerateMipmap(GL_TEXTURE_2D);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, prevAlign);
+    gfx::TextureDesc desc;
+    desc.format  = gfx::TextureFormat::RGBA8;
+    desc.width   = w;
+    desc.height  = h;
+    desc.mipmaps = true;
+    desc.sampling.min_filter = gfx::Filter::LinearMipmapLinear;
+    desc.sampling.mag_filter = gfx::Filter::Linear;
+    desc.sampling.wrap_u     = gfx::Wrap::ClampToEdge;
+    desc.sampling.wrap_v     = gfx::Wrap::ClampToEdge;
+    const gfx::TextureHandle tex = gfx::CreateTexture(desc, gfx::PixelData::RGBA_U8, data);
 
     stbi_image_free(data);
     return tex;
@@ -338,7 +333,6 @@ MenuSystem::MenuSystem()
     , m_PanelProgram(0)
     , m_TexProgram(0)
     , m_BlurProgram(0)
-    , m_BgTexture(0)
     , m_PanelRectSizeLoc(-1)
     , m_PanelRadiusLoc(-1)
     , m_PanelFillLoc(-1)
@@ -515,11 +509,7 @@ void MenuSystem::Destroy()
 {
     DestroyBlurFramebuffers();
 
-    if (m_BgTexture != 0)
-    {
-        glDeleteTextures(1, &m_BgTexture);
-        m_BgTexture = 0;
-    }
+    gfx::DestroyTexture(m_BgTexture);
     gfx::DestroyDynamicQuad(m_Quad);
     if (m_PanelProgram != 0)
     {
@@ -758,7 +748,7 @@ void MenuSystem::Render(GLFWwindow* window)
         glClearColor(0.04f, 0.06f, 0.11f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT);
 
-        if (m_BgTexture != 0 && m_TexProgram != 0)
+        if (m_BgTexture && m_TexProgram != 0)
         {
             // Cover mantendo proporção (assume imagem 16:9 como splash_loading.png)
             const float imgAspect = 16.0f / 9.0f;
@@ -773,9 +763,7 @@ void MenuSystem::Render(GLFWwindow* window)
             UploadQuad(m_Quad, -quadW * 0.5f, -quadH * 0.5f, quadW * 0.5f, quadH * 0.5f);
 
             glUseProgram(m_TexProgram);
-            glActiveTexture(GL_TEXTURE0 + kMenuTextureUnit);
-            glBindSampler(kMenuTextureUnit, 0);
-            glBindTexture(GL_TEXTURE_2D, m_BgTexture);
+            gfx::BindTexture(kMenuTextureUnit, m_BgTexture);
             glUniform1i(m_TexSamplerLoc, static_cast<GLint>(kMenuTextureUnit));
             glUniform4f(m_TexTintLoc, 0.88f, 0.90f, 0.94f, 1.0f);
             glUniform1f(m_TexVignetteLoc, 0.35f);

@@ -25,6 +25,7 @@
 #include "palatinofont.h"
 #include "gfx/render_state.h"
 #include "gfx/mesh.h"
+#include "gfx/texture.h"
 
 GLuint CreateGpuProgram(GLuint vertex_shader_id, GLuint fragment_shader_id); // Função definida em main.cpp
 
@@ -130,8 +131,10 @@ void TextRendering_LoadShader(const GLchar* const shader_string, GLuint shader_i
 
 gfx::DynamicQuad textQuad;   // Quad (x, y, s, t) de cada string
 GLuint textprogram_id;
-GLuint texttexture_id;
-GLuint palatino_texture_id = 0;
+gfx::TextureHandle texttexture_id;      // Atlas DejaVu (padrão)
+gfx::TextureHandle palatino_texture_id; // Atlas Palatino
+gfx::SamplerHandle text_sampler;        // Bilinear sem mipmaps, preso nas bordas
+const GLuint       kTextTextureUnit = 31;
 GLint  textcolor_uniform = -1;
 
 gfx::DynamicQuad badgeQuad;  // Quad dos ícones circulares (badges)
@@ -141,14 +144,12 @@ GLint  badge_border_uniform = -1;
 
 void TextRendering_Init()
 {
-    GLuint sampler;
-
-    glGenTextures(1, &texttexture_id);
-    glGenSamplers(1, &sampler);
-    glSamplerParameteri(sampler, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glSamplerParameteri(sampler, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glSamplerParameteri(sampler, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glSamplerParameteri(sampler, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    gfx::SamplingDesc sampling;
+    sampling.min_filter = gfx::Filter::Linear;
+    sampling.mag_filter = gfx::Filter::Linear;
+    sampling.wrap_u     = gfx::Wrap::ClampToEdge;
+    sampling.wrap_v     = gfx::Wrap::ClampToEdge;
+    text_sampler = gfx::CreateSampler(sampling);
     glCheckError();
 
     GLuint textvertexshader_id = glCreateShader(GL_VERTEX_SHADER);
@@ -168,15 +169,17 @@ void TextRendering_Init()
     textcolor_uniform = glGetUniformLocation(textprogram_id, "text_color");
     glCheckError();
 
-    GLuint textureunit = 31;
-    glActiveTexture(GL_TEXTURE0 + textureunit);
-    glGenTextures(1, &palatino_texture_id);
-    glBindTexture(GL_TEXTURE_2D, palatino_texture_id);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, palatinofont.tex_width, palatinofont.tex_height, 0, GL_RED, GL_UNSIGNED_BYTE, palatinofont.tex_data);
-
-    glBindTexture(GL_TEXTURE_2D, texttexture_id);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, dejavufont.tex_width, dejavufont.tex_height, 0, GL_RED, GL_UNSIGNED_BYTE, dejavufont.tex_data);
-    glBindSampler(textureunit, sampler);
+    const GLuint textureunit = kTextTextureUnit;
+    gfx::TextureDesc font_desc;
+    font_desc.format   = gfx::TextureFormat::R8;
+    font_desc.sampling = sampling;
+    font_desc.width    = palatinofont.tex_width;
+    font_desc.height   = palatinofont.tex_height;
+    palatino_texture_id = gfx::CreateTexture(font_desc, gfx::PixelData::R_U8, palatinofont.tex_data);
+    font_desc.width    = dejavufont.tex_width;
+    font_desc.height   = dejavufont.tex_height;
+    texttexture_id      = gfx::CreateTexture(font_desc, gfx::PixelData::R_U8, dejavufont.tex_data);
+    gfx::BindTexture(textureunit, texttexture_id, text_sampler);
     glCheckError();
 
     textQuad = gfx::CreateDynamicQuad(gfx::QuadLayout::Vec4);
@@ -281,8 +284,7 @@ static void PrintPalatinoRaw(GLFWwindow* window, const std::string &str, float x
     float sx = (2.0f * scale) / static_cast<float>(width);
     float sy = (2.0f * scale) / static_cast<float>(height);
 
-    glActiveTexture(GL_TEXTURE0 + 31);
-    glBindTexture(GL_TEXTURE_2D, palatino_texture_id);
+    gfx::BindTexture(kTextTextureUnit, palatino_texture_id, text_sampler);
 
     for (size_t i = 0; i < str.size(); i++)
     {
@@ -310,8 +312,7 @@ static void PrintPalatinoRaw(GLFWwindow* window, const std::string &str, float x
         x += (glyph->advance_x * sx);
     }
 
-    glActiveTexture(GL_TEXTURE0 + 31);
-    glBindTexture(GL_TEXTURE_2D, texttexture_id);
+    gfx::BindTexture(kTextTextureUnit, texttexture_id, text_sampler);
 }
 
 void TextRendering_PrintString(GLFWwindow* window, const std::string &str, float x, float y, float scale = 1.0f)

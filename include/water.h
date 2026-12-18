@@ -22,6 +22,7 @@
 
 #include "gfx/mesh.h"
 #include "gfx/uniform_buffer.h"
+#include "gfx/texture.h"
 
 class Camera;
 class Bus;
@@ -194,8 +195,8 @@ private:
     GLsizei           m_IndexCount;
 
     // Texturas procedurais tileáveis
-    GLuint m_NormalMapTex;
-    GLuint m_DetailMapTex;
+    gfx::TextureHandle m_NormalMapTex;
+    gfx::TextureHandle m_DetailMapTex;
 
     // FBO de reflexo planar (50% res)
     GLuint m_ReflectionFbo;

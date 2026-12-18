@@ -17,6 +17,7 @@
 
 #include "gfx/mesh.h"
 #include "gfx/uniform_buffer.h"
+#include "gfx/texture.h"
 
 class Bus;
 class Lighting;
@@ -101,7 +102,7 @@ private:
     gfx::MeshHandle   m_Mesh;
     gfx::BufferHandle m_QuadVbo;
     gfx::BufferHandle m_InstanceVbo;
-    GLuint m_SmokeTex;
+    gfx::TextureHandle m_SmokeTex; // Densidade (R), gradiente (G/B) e detalhe (A) procedurais
     gfx::UniformBuffer m_SmokeUbo; // gfx::SmokeBlock
 };
 
