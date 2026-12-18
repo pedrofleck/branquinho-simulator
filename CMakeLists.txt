@@ -28,16 +28,10 @@ set(SOURCES
   src/menu.cpp          # Menu inicial, menu em jogo (pause) com blur e tela de configurações
   src/config.cpp        # Persistência de configurações em Documentos/Branquinho/settings.cfg
 
-  # Camada gráfica (gfx::), base do futuro backend Vulkan
-  src/gfx/uniform_buffer.cpp # Uniform buffers (UBOs) e blocos de câmera/cena compartilhados entre shaders
-  src/gfx/object_uniforms.cpp # Estado por objeto (model, material, tint) do programa principal
-  src/gfx/render_state.cpp   # Estado de rasterização (blend, depth, cull) usado por todo o jogo
-  src/gfx/mesh.cpp           # Buffers de GPU, malhas (layout de vértices) e chamadas de draw
-  src/gfx/texture.cpp        # Texturas, samplers e unidades de textura
-  src/gfx/render_target.cpp  # Alvos de renderização (framebuffers), clears e cópias entre alvos
-  src/gfx/program.cpp        # Programas de shader (arquivo com #include ou embutidos) e uniforms avulsos
-  src/gfx/device.cpp         # Informações do dispositivo gráfico e sincronização
+  # Camada gráfica (gfx::), parte comum aos backends
   src/gfx/shader_source.cpp  # Leitura dos shaders de arquivo (#include e #version por backend)
+  src/gfx/scene_uniforms.cpp # Blocos de câmera e de cena (CameraBlock, SceneBlock) montados na CPU
+  src/gfx/mesh_common.cpp    # Matrizes por instância (Mat4Attributes) e quad dinâmico de UI
 
   # Utilitários
   src/textrendering.cpp # Renderização de texto e métricas de desempenho (FPS) no HUD
@@ -45,8 +39,30 @@ set(SOURCES
   # Bibliotecas auxiliares de terceiros (Third-party)
   src/tiny_obj_loader.cpp # Parser de arquivos de geometria 3D (.obj) e materiais (.mtl)
   src/stb_image.cpp       # Carregamento e descompressão de arquivos de imagem de textura
-  src/glad.c              # Loader de ponteiros de funções da API OpenGL 3.3 Core Profile
   src/miniaudio.c         # Saída de áudio multiplataforma e decodificação de .wav (miniaudio)
+)
+
+# Implementação de cada backend da camada gfx:: (mesma API em include/gfx/).
+set(GFX_OPENGL_SOURCES
+  src/gfx/opengl/device.cpp          # Contexto da GLFW, GLAD, apresentação e informações da GPU
+  src/gfx/opengl/uniform_buffer.cpp  # Uniform buffers (UBOs) ligados aos binding points
+  src/gfx/opengl/object_uniforms.cpp # Estado por objeto (model, material, tint) do programa principal
+  src/gfx/opengl/render_state.cpp    # Estado de rasterização (blend, depth, cull) usado por todo o jogo
+  src/gfx/opengl/mesh.cpp            # Buffers de GPU, malhas (layout de vértices) e chamadas de draw
+  src/gfx/opengl/texture.cpp         # Texturas, samplers e unidades de textura
+  src/gfx/opengl/render_target.cpp   # Alvos de renderização (framebuffers), clears e cópias entre alvos
+  src/gfx/opengl/program.cpp         # Programas de shader e uniforms avulsos
+  src/glad.c                         # Loader de ponteiros de funções da API OpenGL 3.3 Core Profile
+)
+set(GFX_VULKAN_SOURCES
+  src/gfx/vulkan/device.cpp          # Instância, device, swapchain, quadros em voo e validation layers
+  src/gfx/vulkan/uniform_buffer.cpp  # Uniform buffers (UBOs)
+  src/gfx/vulkan/object_uniforms.cpp # Estado por objeto (push constants ObjectConstants)
+  src/gfx/vulkan/render_state.cpp    # Estado de rasterização (parte da chave do VkPipeline)
+  src/gfx/vulkan/mesh.cpp            # Buffers, malhas e draws
+  src/gfx/vulkan/texture.cpp         # Texturas e samplers
+  src/gfx/vulkan/render_target.cpp   # Alvos de renderização, clears e cópias
+  src/gfx/vulkan/program.cpp         # Programas de shader e push constants
 )
 
 cmake_minimum_required(VERSION 3.20)
@@ -57,12 +73,32 @@ set(CMAKE_CXX_STANDARD          20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS        OFF)
 
+# Backend gráfico (ROADMAP_VULKAN.md, Fase 3). Os dois implementam a mesma API
+# gfx:: (include/gfx/); o OpenGL será removido quando o Vulkan tiver paridade.
+set(BRANQUINHO_GFX_BACKEND "OpenGL" CACHE STRING "Backend gráfico: OpenGL ou Vulkan")
+set_property(CACHE BRANQUINHO_GFX_BACKEND PROPERTY STRINGS OpenGL Vulkan)
+if(BRANQUINHO_GFX_BACKEND STREQUAL "Vulkan")
+  list(APPEND SOURCES ${GFX_VULKAN_SOURCES})
+  set(BIN_PREFIX "Vulkan-") # bin/Vulkan-<Config>/ (mesma profundidade de bin/<Config>/)
+elseif(BRANQUINHO_GFX_BACKEND STREQUAL "OpenGL")
+  list(APPEND SOURCES ${GFX_OPENGL_SOURCES})
+  set(BIN_PREFIX "")
+else()
+  message(FATAL_ERROR "BRANQUINHO_GFX_BACKEND deve ser OpenGL ou Vulkan (recebido: ${BRANQUINHO_GFX_BACKEND})")
+endif()
+message(STATUS "Backend gráfico: ${BRANQUINHO_GFX_BACKEND}")
+
+# O executável precisa ficar dois níveis abaixo da raiz (carrega ../../data e ../../src/shaders).
 if(WIN32)
-  set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_DEBUG          "${PROJECT_SOURCE_DIR}/bin/Debug")
-  set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE        "${PROJECT_SOURCE_DIR}/bin/Release")
-  set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${PROJECT_SOURCE_DIR}/bin/RelWithDebInfo")
+  set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_DEBUG          "${PROJECT_SOURCE_DIR}/bin/${BIN_PREFIX}Debug")
+  set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE        "${PROJECT_SOURCE_DIR}/bin/${BIN_PREFIX}Release")
+  set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${PROJECT_SOURCE_DIR}/bin/${BIN_PREFIX}RelWithDebInfo")
 elseif(UNIX)
-  set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/bin/Linux")
+  if(BIN_PREFIX)
+    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/bin/Linux-Vulkan")
+  else()
+    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/bin/Linux")
+  endif()
 endif()
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
@@ -237,18 +273,52 @@ if(BRANQUINHO_BUILD_SPIRV)
   add_custom_target(shaders ALL DEPENDS ${SPIRV_OUTPUTS})
 endif()
 
-# Vulkan ainda não é usado pelo jogo (backend planejado no ROADMAP_VULKAN.md);
-# por enquanto só informamos se o SDK/loader está disponível.
-find_package(Vulkan QUIET)
-if(Vulkan_FOUND)
-  message(STATUS "Vulkan encontrado: ${Vulkan_LIBRARY} (ainda não utilizado)")
-else()
-  message(STATUS "Vulkan SDK não encontrado (ainda não é necessário para compilar)")
+# =============================================================================
+# Dependências do backend Vulkan
+#
+# Não é preciso o Vulkan SDK para compilar: Vulkan-Headers, volk (carrega a
+# vulkan-1.dll / libvulkan.so do driver em tempo de execução, sem biblioteca de
+# importação) e vk-bootstrap (instância, seleção da GPU e swapchain) são baixados
+# com versões fixas. O SDK (LunarG no Windows; vulkan-validationlayers no Linux)
+# só é necessário para as validation layers, ligadas automaticamente no Debug.
+# =============================================================================
+if(BRANQUINHO_GFX_BACKEND STREQUAL "Vulkan")
+  if(BRANQUINHO_USE_SYSTEM_DEPS)
+    find_package(VulkanHeaders CONFIG REQUIRED)
+    find_package(volk CONFIG REQUIRED)
+    find_package(vk-bootstrap CONFIG REQUIRED)
+  else()
+    # Vulkan-Headers 1.4.370 (Apache-2.0 / MIT)
+    FetchContent_Declare(VulkanHeaders
+      URL      https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/vulkan-sdk-1.4.370.0.zip
+      URL_HASH SHA256=fb72bd3129c0c6618b69e997c9bbd2fb5482fe056933beee256575c2ebde72c8
+    )
+    FetchContent_MakeAvailable(VulkanHeaders)
+
+    # volk 1.4.370 (MIT)
+    set(VOLK_PULL_IN_VULKAN ON  CACHE BOOL "" FORCE)
+    set(VOLK_INSTALL        OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(volk
+      URL      https://github.com/zeux/volk/archive/refs/tags/vulkan-sdk-1.4.370.0.zip
+      URL_HASH SHA256=0b30e9282d39ec23d70947cf7a138c5304057c6dabd876972ef2a4d093a66815
+    )
+
+    # vk-bootstrap 1.4.370 (MIT), sobre os mesmos Vulkan-Headers
+    set(VK_BOOTSTRAP_TEST    OFF CACHE BOOL "" FORCE)
+    set(VK_BOOTSTRAP_INSTALL OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(vk-bootstrap
+      URL      https://github.com/charles-lunarg/vk-bootstrap/archive/refs/tags/v1.4.370.zip
+      URL_HASH SHA256=aa76ee389189aa9b8fd203e2daf9106b4c9057b55387e2a7a8ce2a02056ed7da
+    )
+    FetchContent_MakeAvailable(volk vk-bootstrap)
+  endif()
 endif()
 
 set(THREADS_PREFER_PTHREAD_FLAG ON)
 find_package(Threads REQUIRED)
-find_package(OpenGL REQUIRED)
+if(BRANQUINHO_GFX_BACKEND STREQUAL "OpenGL")
+  find_package(OpenGL REQUIRED)
+endif()
 
 # =============================================================================
 # Executável
@@ -260,10 +330,16 @@ target_include_directories(${EXECUTABLE_NAME} BEFORE PRIVATE ${PROJECT_SOURCE_DI
 target_link_libraries(${EXECUTABLE_NAME} PRIVATE
   glfw
   glm::glm
-  OpenGL::GL
   Threads::Threads
   ${CMAKE_DL_LIBS}
 )
+if(BRANQUINHO_GFX_BACKEND STREQUAL "Vulkan")
+  # VK_NO_PROTOTYPES: as funções vêm do volk (volkLoadInstance/volkLoadDevice).
+  target_compile_definitions(${EXECUTABLE_NAME} PRIVATE VK_NO_PROTOTYPES)
+  target_link_libraries(${EXECUTABLE_NAME} PRIVATE Vulkan::Headers volk::volk vk-bootstrap::vk-bootstrap)
+else()
+  target_link_libraries(${EXECUTABLE_NAME} PRIVATE OpenGL::GL)
+endif()
 
 # Embute a biblioteca padrão C++ e o runtime do GCC no executável. No Windows
 # isso evita carregar um libstdc++-6.dll incompatível de outro MinGW no PATH

@@ -101,6 +101,35 @@ O VSCode funciona como no Windows: instale `ms-vscode.cpptools` e `ms-vscode.cma
 
 ---
 
+# Backend Vulkan (em desenvolvimento)
+
+O jogo tem dois backends gráficos com a mesma camada `gfx::`. O backend é escolhido na compilação pela opção `BRANQUINHO_GFX_BACKEND` (`OpenGL` ou `Vulkan`), que os presets já definem. O OpenGL 3.3 continua sendo o padrão até o Vulkan alcançar paridade (Fase 3 do [ROADMAP_VULKAN.md](ROADMAP_VULKAN.md)).
+
+> [!WARNING]
+> **Estado atual:** o backend Vulkan cria o device e a swapchain e roda o jogo inteiro (carregamento, menu, simulação e áudio), mas **ainda não desenha nada**: a janela fica com a cor de fundo.
+
+Windows (MinGW):
+
+```powershell
+cmake --preset vulkan-mingw-debug
+cmake --build --preset build-vulkan-debug
+.\bin\Vulkan-Debug\main.exe
+```
+
+Linux: presets `vulkan-linux` / `vulkan-linux-debug`; o executável fica em `bin/Linux-Vulkan/main`.
+
+- **Pasta de saída:** os executáveis Vulkan ficam em `bin/Vulkan-<Config>/`, separados dos do OpenGL (`bin/<Config>/`), e os diretórios de build em `build/vulkan*`.
+- **Requisitos:**
+  - GPU e driver com **Vulkan 1.3**, push constants de 256 bytes e os recursos `shaderClipDistance` e `samplerAnisotropy`. As GPUs desktop atuais de NVIDIA, AMD e Intel atendem a isso.
+  - Para compilar não é preciso o Vulkan SDK: Vulkan-Headers, volk e vk-bootstrap são baixados pelo CMake (versões fixas), e o loader (`vulkan-1.dll` / `libvulkan.so.1`) vem com o driver.
+- **Validation layers:**
+  - Ficam ligadas automaticamente nos builds **Debug** quando estão instaladas: [Vulkan SDK](https://vulkan.lunarg.com/) no Windows; `vulkan-validationlayers` (e `vulkan-tools` para o `vulkaninfo`) no Linux.
+  - A variável de ambiente `BRANQUINHO_VK_VALIDATION=1` (ou `0`) força ligá-las (ou desligá-las) em qualquer build.
+  - As mensagens aparecem no terminal com o prefixo `Vulkan validation:`.
+- **Layers implícitas de terceiros:** programas como ReShade, OBS e overlays de GPU instalam layers implícitas. Se uma delas falhar ao carregar, o loader avisa no terminal; isso não vem do jogo.
+
+---
+
 # macOS
 
 Não suportado oficialmente: o jogo usa OpenGL 3.3 e, futuramente, Vulkan, e nenhum dos dois foi testado no macOS.

@@ -1,5 +1,5 @@
 // ============================================================================
-// gfx/texture.cpp - Texturas, samplers e unidades de textura (backend OpenGL)
+// gfx/opengl/texture.cpp - Texturas, samplers e unidades de textura (backend OpenGL)
 // ============================================================================
 
 #include "gfx/texture.h"

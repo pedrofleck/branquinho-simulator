@@ -126,15 +126,8 @@ int main(int argc, char* argv[])
 
     glfwSetErrorCallback(ErrorCallback);
 
-    // Solicitamos um contexto OpenGL versão 3.3 Core Profile
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
-
-    #ifdef __APPLE__
-    glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
-    #endif
-
-    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+    // Hints da API gráfica (contexto OpenGL 3.3 Core ou janela sem contexto no Vulkan)
+    gfx::ConfigureWindowHints();
 
     // Obtém o monitor primário e seu modo de vídeo atual (desktop)
     GLFWmonitor* monitor = glfwGetPrimaryMonitor();
@@ -202,9 +195,12 @@ int main(int argc, char* argv[])
     glfwWindowHint(GLFW_BLUE_BITS, mode->blueBits);
     glfwWindowHint(GLFW_AUTO_ICONIFY, GLFW_FALSE);
 
+    const std::string window_title = (gfx::GetBackend() == gfx::Backend::OpenGL)
+        ? std::string("INF01047 - Branquinho Simulator")
+        : std::string("INF01047 - Branquinho Simulator (") + gfx::GetBackendName() + ")";
     GLFWwindow* window = glfwCreateWindow(
         g_WindowedWidth, g_WindowedHeight,
-        "INF01047 - Branquinho Simulator", NULL, NULL);
+        window_title.c_str(), NULL, NULL);
     if (!window)
     {
         glfwTerminate();
@@ -219,13 +215,11 @@ int main(int argc, char* argv[])
     glfwSetScrollCallback(window, ScrollCallback);
     glfwSetFramebufferSizeCallback(window, FramebufferSizeCallback);
 
-    // Definimos o contexto OpenGL da janela criada como o ativo na thread atual
-    glfwMakeContextCurrent(window);
-
-    // Carrega as funções da API gráfica (OpenGL 3.3 via GLAD) a partir do contexto da janela
-    if (!gfx::InitializeDevice(glfwGetProcAddress))
+    // Cria o contexto/dispositivo da API gráfica para a janela
+    if (!gfx::InitializeDevice(window))
     {
-        fprintf(stderr, "ERROR: falha ao carregar as funções do OpenGL.\n");
+        fprintf(stderr, "ERROR: falha ao inicializar o backend gráfico %s.\n", gfx::GetBackendName());
+        glfwTerminate();
         std::exit(EXIT_FAILURE);
     }
 
@@ -239,7 +233,7 @@ int main(int argc, char* argv[])
     if (g_IsFullscreen)
         ApplyVideoMode(window, g_Config.resolution_width, g_Config.resolution_height, true);
     else
-        glfwSwapInterval(g_VsyncEnabled ? 1 : 0);
+        gfx::SetVsync(g_VsyncEnabled);
 
     glfwPollEvents();
 
@@ -333,6 +327,7 @@ int main(int argc, char* argv[])
     {
         loader.CancelAndJoin();
         splash.Destroy();
+        gfx::ShutdownDevice();
         glfwTerminate();
         return 0;
     }
@@ -616,7 +611,7 @@ int main(int argc, char* argv[])
             if (g_Menu.IsMainMenuFlow())
             {
                 g_Menu.Render(window);
-                glfwSwapBuffers(window);
+                gfx::Present(window);
                 glfwPollEvents();
                 continue;
             }
@@ -848,7 +843,7 @@ int main(int argc, char* argv[])
             glfwGetFramebufferSize(window, &pauseFbW, &pauseFbH);
             g_Menu.CaptureAndBlurBackground(pauseFbW, pauseFbH);
             g_Menu.Render(window);
-            glfwSwapBuffers(window);
+            gfx::Present(window);
             glfwPollEvents();
             continue;
         }
@@ -876,7 +871,7 @@ int main(int argc, char* argv[])
         TextRendering_ShowEngineInfo(window);
 
         // Troca os buffers de tela (Double Buffering) para exibir o quadro renderizado
-        glfwSwapBuffers(window);
+        gfx::Present(window);
 
         // Processa eventos da fila do sistema operacional (teclado, mouse, fechar janela)
         glfwPollEvents();
@@ -910,6 +905,7 @@ int main(int argc, char* argv[])
     g_Smoke.Destroy();
     g_Water.Destroy();
     g_AntiAliasing.Destroy();
+    gfx::ShutdownDevice();
     glfwTerminate();
     return 0;
 }
@@ -1104,7 +1100,7 @@ void ApplyVideoMode(GLFWwindow* window, int width, int height, bool fullscreen)
     }
 
     // Reaplica V-Sync, pois alguns drivers resetam ao trocar de modo
-    glfwSwapInterval(g_VsyncEnabled ? 1 : 0);
+    gfx::SetVsync(g_VsyncEnabled);
 
     int fbW = 0, fbH = 0;
     glfwGetFramebufferSize(window, &fbW, &fbH);
@@ -1289,7 +1285,7 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
     if (key == GLFW_KEY_V && action == GLFW_PRESS)
     {
         g_VsyncEnabled = !g_VsyncEnabled;
-        glfwSwapInterval(g_VsyncEnabled ? 1 : 0);
+        gfx::SetVsync(g_VsyncEnabled);
         printf("V-Sync: %s\n", g_VsyncEnabled ? "ATIVADO" : "DESATIVADO");
     }
 

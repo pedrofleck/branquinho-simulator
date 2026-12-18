@@ -613,3 +613,9 @@ PROMPT: Pode continuar com a implementação da fase 1
 # Roadmap Vulkan: Fase 2 (shaders para SPIR-V)
 
 PROMPT: Continue com a fase 2
+
+---
+
+# Roadmap Vulkan: Fase 3 (backend Vulkan 1.3)
+
+PROMPT: Ok, o SDK está instalado, continue para a fase 3

@@ -1,5 +1,5 @@
 // ============================================================================
-// gfx/program.cpp - Programas de shader e uniforms avulsos (backend OpenGL)
+// gfx/opengl/program.cpp - Programas de shader e uniforms avulsos (backend OpenGL)
 // ============================================================================
 
 #include "gfx/program.h"

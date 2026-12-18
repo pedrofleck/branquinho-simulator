@@ -178,6 +178,26 @@ Ficou para a Fase 3: no backend Vulkan, `SetUniform` escreve no offset do membro
 
 ### Fase 3 — Implementar o Backend Vulkan 1.3 com Paridade 1:1 (3 a 5 semanas)
 
+**Andamento (por passos, cada um compilando e rodando nos dois backends):**
+1. ✅ **Estrutura e device.**
+   - O backend é escolhido na compilação (`BRANQUINHO_GFX_BACKEND=OpenGL|Vulkan`, presets `vulkan-*`, executável em `bin/Vulkan-<Config>/`). Os dois implementam a mesma API `gfx::`, em `src/gfx/opengl/` e `src/gfx/vulkan/`; as partes comuns ficam em `src/gfx/` (`shader_source`, `scene_uniforms`, `mesh_common`).
+   - Janela e apresentação passaram para a camada: `gfx::ConfigureWindowHints`, `InitializeDevice(window)`, `Present`, `SetVsync` e `ShutdownDevice` substituem os hints de contexto, `glfwSwapBuffers` e `glfwSwapInterval` em `main.cpp`, `splash.cpp` e `menu.cpp`.
+   - O Vulkan carrega o loader pelo volk e cria instância, GPU e device pelo vk-bootstrap (Vulkan 1.3, dynamic rendering, synchronization2, `shaderClipDistance`, anisotropia e 256 bytes de push constants). Ele também cria a swapchain (UNORM, como o framebuffer do OpenGL; FIFO com V-Sync, IMMEDIATE/MAILBOX sem) e mantém 2 quadros em voo. As validation layers ficam ligadas no Debug.
+   - O jogo inteiro roda em Vulkan, mas por enquanto só limpa a janela: os demais módulos de `src/gfx/vulkan/` apenas registram os recursos.
+2. ⬜ **Recursos e UI.**
+   - Buffers e texturas reais (VMA + staging), UBOs por quadro em voo.
+   - Programas compilados em tempo de execução pelo glslang (mesmo `LoadShaderSource`, hot-reload na tecla `R`), com reflexão dos push constants para `SetUniform`.
+   - Cache de `VkPipeline` pela chave render state + layout de vértices + topologia + formatos do alvo, e descriptors por unidade de textura.
+   - Captura de quadros para comparar com o OpenGL.
+   - Primeiro alvo: splash, menu, texto e HUD.
+3. ⬜ **Cena 3D principal:** céu, terreno, árvores e impostores, props, ônibus e patos, com profundidade `[0, 1]` (projeções `_ZO`), MSAA e FXAA.
+4. ⬜ **Alvos offscreen:** reflexo e refração da água, retrovisores, oclusão e god rays do Sol, blur do menu e bake dos impostores.
+5. ⬜ **Paridade:**
+   - editor de terreno (`UpdateTexture` em ring buffer de staging);
+   - redimensionamento e tela cheia;
+   - zero erros de validação;
+   - comparação de capturas OpenGL × Vulkan em todos os cenários.
+
 Com a camada `gfx::` isolada e os shaders em SPIR-V, o backend Vulkan entra em um grafo explícito de passadas por frame:
 
 ```mermaid

@@ -16,6 +16,7 @@
 #include <stb_image.h>
 
 #include "scene.h"
+#include "gfx/device.h"
 #include "gfx/render_state.h"
 #include "gfx/mesh.h"
 #include "gfx/texture.h"
@@ -257,7 +258,7 @@ void SplashScreen::Render(GLFWwindow* window, float alpha)
 void SplashScreen::Present(GLFWwindow* window, float alpha)
 {
     Render(window, alpha);
-    glfwSwapBuffers(window);
+    gfx::Present(window);
     glfwPollEvents();
 }
 
@@ -329,7 +330,7 @@ void SplashScreen::RenderLoading(GLFWwindow* window, float progress, float alpha
 void SplashScreen::PresentLoading(GLFWwindow* window, float progress, float alpha)
 {
     RenderLoading(window, progress, alpha);
-    glfwSwapBuffers(window);
+    gfx::Present(window);
     glfwPollEvents();
 }
 

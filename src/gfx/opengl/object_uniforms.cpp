@@ -1,5 +1,5 @@
 // ============================================================================
-// gfx/object_uniforms.cpp - Estado por objeto do programa principal (OpenGL)
+// gfx/opengl/object_uniforms.cpp - Estado por objeto do programa principal (OpenGL)
 // ============================================================================
 
 #include "gfx/object_uniforms.h"

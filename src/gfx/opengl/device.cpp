@@ -1,11 +1,12 @@
 // ============================================================================
-// gfx/device.cpp - Informações do dispositivo gráfico (backend OpenGL)
+// gfx/opengl/device.cpp - Contexto, apresentação e informações do dispositivo (backend OpenGL)
 // ============================================================================
 
 #include "gfx/device.h"
 
 #include <cstdio>
 #include <glad/glad.h>
+#include <GLFW/glfw3.h>
 
 namespace gfx
 {
@@ -19,9 +20,52 @@ std::string GlString(GLenum name)
 }
 } // namespace
 
-bool InitializeDevice(ProcAddressLoader get_proc)
+Backend GetBackend()
 {
-    return gladLoadGLLoader(reinterpret_cast<GLADloadproc>(get_proc)) != 0;
+    return Backend::OpenGL;
+}
+
+const char* GetBackendName()
+{
+    return "OpenGL";
+}
+
+void ConfigureWindowHints()
+{
+    // Contexto OpenGL 3.3 Core Profile
+    glfwWindowHint(GLFW_CLIENT_API, GLFW_OPENGL_API);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+#ifdef __APPLE__
+    glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
+#endif
+    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+}
+
+bool InitializeDevice(GLFWwindow* window)
+{
+    // O contexto da janela passa a ser o ativo nesta thread; as funções vêm via GLAD
+    glfwMakeContextCurrent(window);
+    if (gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glfwGetProcAddress)) == 0)
+    {
+        fprintf(stderr, "ERROR: falha ao carregar as funções do OpenGL 3.3.\n");
+        return false;
+    }
+    return true;
+}
+
+void ShutdownDevice()
+{
+}
+
+void Present(GLFWwindow* window)
+{
+    glfwSwapBuffers(window);
+}
+
+void SetVsync(bool enabled)
+{
+    glfwSwapInterval(enabled ? 1 : 0);
 }
 
 DeviceInfo GetDeviceInfo()

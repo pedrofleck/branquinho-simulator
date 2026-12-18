@@ -1,5 +1,5 @@
 // ============================================================================
-// gfx/render_state.cpp - Estado fixo de rasterização (backend OpenGL)
+// gfx/opengl/render_state.cpp - Estado fixo de rasterização (backend OpenGL)
 // ============================================================================
 
 #include "gfx/render_state.h"

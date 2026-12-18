@@ -20,6 +20,7 @@
 #include "mirrors.h"
 #include "scene.h"
 #include "water.h"
+#include "gfx/device.h"
 #include "gfx/render_state.h"
 #include "gfx/mesh.h"
 #include "gfx/texture.h"
@@ -1048,7 +1049,7 @@ void MenuSystem::ActivateItem(GLFWwindow* window, int index, int dir)
             case SET_VSYNC:
                 g_VsyncEnabled = !g_VsyncEnabled;
                 g_Config.vsync = g_VsyncEnabled;
-                glfwSwapInterval(g_VsyncEnabled ? 1 : 0);
+                gfx::SetVsync(g_VsyncEnabled);
                 changed = true;
                 break;
 

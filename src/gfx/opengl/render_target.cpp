@@ -1,5 +1,5 @@
 // ============================================================================
-// gfx/render_target.cpp - Alvos de renderização (backend OpenGL)
+// gfx/opengl/render_target.cpp - Alvos de renderização (backend OpenGL)
 // ============================================================================
 
 #include "gfx/render_target.h"
