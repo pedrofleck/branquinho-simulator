@@ -122,6 +122,7 @@ flowchart LR
 1. **Quebrar o monólito [src/scene.cpp](src/scene.cpp) (6.623 linhas) e isolar chamadas `gl*`:**
    - Criar uma camada `gfx::` (`src/gfx/`) com handles opacos (`BufferHandle`, `TextureHandle`, `MeshHandle`, `PipelineHandle`, `FramebufferHandle`).
    - Nenhum arquivo de gameplay ([src/bus.cpp](src/bus.cpp), [src/passengers.cpp](src/passengers.cpp), [src/ducks.cpp](src/ducks.cpp), [src/props.cpp](src/props.cpp), [src/menu.cpp](src/menu.cpp)) deve incluir `<glad/glad.h>`: eles apenas preenchem structs de `DrawItem` / `UIQuad` e submetem ao `Renderer`.
+   - Já feito: estado de rasterização (blend, depth, cull, máscara de cor) via `gfx::SetBlendMode` / `SetDepthTest` / `SetDepthWrite` / `SetDepthCompare` / `SetCullMode` / `SetColorWrite` (`src/gfx/render_state.cpp`) em todo o jogo; estado por objeto do programa principal via `gfx::Set*` (`src/gfx/object_uniforms.cpp`). No Vulkan, o estado atual compõe a chave do `VkPipeline` (com cache) do próximo draw.
 2. **Converter *uniforms* avulsos em Uniform Buffer Objects (`std140`):**
    - Hoje [src/lighting.cpp](src/lighting.cpp), [src/water.cpp](src/water.cpp) e [src/scene.cpp](src/scene.cpp) fazem centenas de chamadas `glUniform*` por frame. Em Vulkan isso não existe.
    - Agrupar tudo em 3 blocos padronizados em C++ e GLSL:
@@ -146,6 +147,11 @@ Os 6 programas de shader em `src/shaders/`:
 - Adicionar `layout(set = S, binding = B)` em todos os UBOs e `sampler2D`.
 - Trocar `gl_InstanceID` (OpenGL) por `gl_InstanceIndex` (Vulkan).
 - Integrar `glslc` (offline via CMake) e/ou `libshaderc` (em runtime para manter o **hot-reload na tecla `R`** recriando os `VkPipeline`).
+
+**Decisão: um único fonte GLSL para os dois backends, com o OpenGL mantido em 3.3.** Não vamos subir o backend OpenGL para 4.5 só para ele aceitar o GLSL 450, já que ele será removido quando o Vulkan atingir a paridade. Cada shader continua sendo um único arquivo:
+- Os qualificadores exclusivos do Vulkan (`layout(set = S, binding = B)` em blocos e samplers, `layout(push_constant)`, `gl_InstanceIndex` etc.) ficam dentro de `#ifdef VULKAN`, macro que o `glslc` define automaticamente ao compilar para Vulkan.
+- O pré-processador de `#include` de `LoadShader` (`src/scene.cpp`) passa a reescrever a linha `#version` conforme o backend (`330 core` no OpenGL, `450` no Vulkan, com `GL_GOOGLE_include_directive` habilitado para o `glslc`).
+- No OpenGL os samplers continuam recebendo a unidade de textura por `glUniform1i` e os blocos são ligados pelo nome em `CreateGpuProgram`.
 
 ---
 

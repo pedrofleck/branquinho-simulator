@@ -8,6 +8,7 @@
 #include <cstdio>
 
 #include "scene.h"
+#include "gfx/render_state.h"
 
 AntiAliasing g_AntiAliasing;
 
@@ -267,9 +268,9 @@ void AntiAliasing::EndScenePass() const
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glViewport(0, 0, m_Width, m_Height);
 
-        glDisable(GL_DEPTH_TEST);
-        glDisable(GL_CULL_FACE);
-        glDisable(GL_BLEND);
+        gfx::SetDepthTest(false);
+        gfx::SetCullMode(gfx::CullMode::None);
+        gfx::SetBlendMode(gfx::BlendMode::Opaque);
 
         glUseProgram(m_FxaaProgram);
         glActiveTexture(GL_TEXTURE0 + kFxaaTextureUnit);
@@ -283,8 +284,8 @@ void AntiAliasing::EndScenePass() const
         glBindVertexArray(0);
         glUseProgram(0);
 
-        glEnable(GL_DEPTH_TEST);
-        glEnable(GL_CULL_FACE);
+        gfx::SetDepthTest(true);
+        gfx::SetCullMode(gfx::CullMode::Back);
     }
     else if ((m_Mode == AAMode::MSAA2x || m_Mode == AAMode::MSAA4x || m_Mode == AAMode::MSAA8x) && m_MsaaFbo != 0)
     {

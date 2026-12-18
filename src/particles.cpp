@@ -26,6 +26,7 @@
 #include "lighting.h"
 #include "matrices.h"
 #include "scene.h"
+#include "gfx/render_state.h"
 
 SmokeSystem g_Smoke;
 
@@ -753,17 +754,16 @@ void SmokeSystem::Draw(
     glBindTexture(GL_TEXTURE_2D, m_SmokeTex);
     glUniform1i(glGetUniformLocation(m_ProgramID, "SmokeTex"), 15);
 
-    glEnable(GL_BLEND);
-    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
-    glDepthMask(GL_FALSE);
-    glDisable(GL_CULL_FACE);
+    gfx::SetBlendMode(gfx::BlendMode::AlphaKeepDstAlpha);
+    gfx::SetDepthWrite(false);
+    gfx::SetCullMode(gfx::CullMode::None);
 
     glBindVertexArray(m_Vao);
     glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, active_count);
     glBindVertexArray(0);
 
     glBindTexture(GL_TEXTURE_2D, 0);
-    glEnable(GL_CULL_FACE);
-    glDepthMask(GL_TRUE);
-    glDisable(GL_BLEND);
+    gfx::SetCullMode(gfx::CullMode::Back);
+    gfx::SetDepthWrite(true);
+    gfx::SetBlendMode(gfx::BlendMode::Opaque);
 }

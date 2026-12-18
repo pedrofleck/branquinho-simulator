@@ -28,6 +28,7 @@
 #include "matrices.h"
 #include "scene.h"
 #include "gfx/object_uniforms.h"
+#include "gfx/render_state.h"
 
 void TextRendering_PrintString(GLFWwindow* window, const std::string &str, float x, float y, float scale = 1.0f);
 float TextRendering_CharWidth(GLFWwindow* window);
@@ -1229,11 +1230,10 @@ void Lighting::DrawCameraLightGlare(
         return t * t * (3.0f - 2.0f * t);
     };
 
-    glDisable(GL_CULL_FACE);
-    glDisable(GL_DEPTH_TEST);
-    glDepthMask(GL_FALSE);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_ONE, GL_ONE);
+    gfx::SetCullMode(gfx::CullMode::None);
+    gfx::SetDepthTest(false);
+    gfx::SetDepthWrite(false);
+    gfx::SetBlendMode(gfx::BlendMode::Additive);
 
     glUseProgram(glare_program_id);
     GLint loc_col   = glare_loc_col;
@@ -1346,11 +1346,10 @@ void Lighting::DrawCameraLightGlare(
     }
 
     glUseProgram(0);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glDisable(GL_BLEND);
-    glDepthMask(GL_TRUE);
-    glEnable(GL_DEPTH_TEST);
-    glEnable(GL_CULL_FACE);
+    gfx::SetBlendMode(gfx::BlendMode::Opaque);
+    gfx::SetDepthWrite(true);
+    gfx::SetDepthTest(true);
+    gfx::SetCullMode(gfx::CullMode::Back);
 }
 
 // ============================================================================
@@ -1723,12 +1722,11 @@ void Lighting::DrawSunSkyDisc(const glm::mat4& view, const glm::mat4& projection
         x1, y1,  1.0f,  1.0f
     };
 
-    glDisable(GL_CULL_FACE);
-    glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LEQUAL);
-    glDepthMask(GL_FALSE);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_ONE, GL_ONE);
+    gfx::SetCullMode(gfx::CullMode::None);
+    gfx::SetDepthTest(true);
+    gfx::SetDepthCompare(gfx::CompareOp::LessEqual);
+    gfx::SetDepthWrite(false);
+    gfx::SetBlendMode(gfx::BlendMode::Additive);
 
     glUseProgram(sun_disc_program_id);
     glUniform3fv(glGetUniformLocation(sun_disc_program_id, "u_sun_color"), 1, glm::value_ptr(sun_col));
@@ -1742,11 +1740,10 @@ void Lighting::DrawSunSkyDisc(const glm::mat4& view, const glm::mat4& projection
     glBindVertexArray(0);
     glUseProgram(0);
 
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glDisable(GL_BLEND);
-    glDepthMask(GL_TRUE);
-    glDepthFunc(GL_LESS);
-    glEnable(GL_CULL_FACE);
+    gfx::SetBlendMode(gfx::BlendMode::Opaque);
+    gfx::SetDepthWrite(true);
+    gfx::SetDepthCompare(gfx::CompareOp::Less);
+    gfx::SetCullMode(gfx::CullMode::Back);
 }
 
 void Lighting::CaptureSunDepth(
@@ -1823,10 +1820,10 @@ void Lighting::DrawSunPostEffects(GLFWwindow* window, const glm::mat4& view, con
          1.0f,  1.0f, 1.0f, 1.0f
     };
 
-    glDisable(GL_CULL_FACE);
-    glDisable(GL_DEPTH_TEST);
-    glDepthMask(GL_FALSE);
-    glDisable(GL_BLEND);
+    gfx::SetCullMode(gfx::CullMode::None);
+    gfx::SetDepthTest(false);
+    gfx::SetDepthWrite(false);
+    gfx::SetBlendMode(gfx::BlendMode::Opaque);
 
     glBindBuffer(GL_ARRAY_BUFFER, sun_vbo);
     glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(full_quad), full_quad);
@@ -1853,8 +1850,7 @@ void Lighting::DrawSunPostEffects(GLFWwindow* window, const glm::mat4& view, con
     // 2. Passada aditiva final (God Rays + Lens Flare solar) sobre o framebuffer 0
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(0, 0, fb_w, fb_h);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_ONE, GL_ONE);
+    gfx::SetBlendMode(gfx::BlendMode::Additive);
 
     glUseProgram(sun_post_program_id);
     glActiveTexture(GL_TEXTURE0 + kSunOccTexUnit);
@@ -1870,9 +1866,8 @@ void Lighting::DrawSunPostEffects(GLFWwindow* window, const glm::mat4& view, con
     glBindVertexArray(0);
     glUseProgram(0);
 
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glDisable(GL_BLEND);
-    glDepthMask(GL_TRUE);
-    glEnable(GL_DEPTH_TEST);
-    glEnable(GL_CULL_FACE);
+    gfx::SetBlendMode(gfx::BlendMode::Opaque);
+    gfx::SetDepthWrite(true);
+    gfx::SetDepthTest(true);
+    gfx::SetCullMode(gfx::CullMode::Back);
 }

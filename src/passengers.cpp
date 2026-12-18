@@ -12,6 +12,7 @@
 #include "matrices.h"
 #include "props.h"
 #include "scene.h"
+#include "gfx/render_state.h"
 
 void TextRendering_PrintStringOutlinedCentered(
     GLFWwindow*        window,
@@ -1176,10 +1177,9 @@ void PassengerSystem::DrawStopGroundMarker(const glm::mat4& view, const glm::mat
     glm::mat4 mvp_cyl   = projection * view * model_cyl;
     glm::mat4 mvp_inner = projection * view * model_inner;
 
-    glDisable(GL_CULL_FACE);
-    glEnable(GL_DEPTH_TEST);
-    glDepthMask(GL_FALSE);
-    glEnable(GL_BLEND);
+    gfx::SetCullMode(gfx::CullMode::None);
+    gfx::SetDepthTest(true);
+    gfx::SetDepthWrite(false);
 
     glUseProgram(cylinder_program_id);
     GLint loc_mvp   = glGetUniformLocation(cylinder_program_id, "u_mvp");
@@ -1191,7 +1191,7 @@ void PassengerSystem::DrawStopGroundMarker(const glm::mat4& view, const glm::mat
         glUniform1f(loc_time, static_cast<float>(anim_time));
 
     // Passada 1: anel luminoso no chão
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    gfx::SetBlendMode(gfx::BlendMode::Alpha);
     if (loc_mvp >= 0)   glUniformMatrix4fv(loc_mvp, 1, GL_FALSE, glm::value_ptr(mvp_ring));
     if (loc_alpha >= 0) glUniform1f(loc_alpha, base_alpha);
     if (loc_mode >= 0)  glUniform1i(loc_mode, 1);
@@ -1205,17 +1205,16 @@ void PassengerSystem::DrawStopGroundMarker(const glm::mat4& view, const glm::mat
     glDrawArrays(GL_TRIANGLES, 0, cylinder_vert_count);
 
     // Passada 3: brilho aditivo interno com raios subindo
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+    gfx::SetBlendMode(gfx::BlendMode::AlphaAdditive);
     if (loc_mvp >= 0)   glUniformMatrix4fv(loc_mvp, 1, GL_FALSE, glm::value_ptr(mvp_inner));
     if (loc_alpha >= 0) glUniform1f(loc_alpha, base_alpha * 0.20f);
     glDrawArrays(GL_TRIANGLES, 0, cylinder_vert_count);
 
     glBindVertexArray(0);
     glUseProgram(0);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glDisable(GL_BLEND);
-    glDepthMask(GL_TRUE);
-    glEnable(GL_CULL_FACE);
+    gfx::SetBlendMode(gfx::BlendMode::Opaque);
+    gfx::SetDepthWrite(true);
+    gfx::SetCullMode(gfx::CullMode::Back);
 }
 
 void PassengerSystem::DrawNavArrowOverlay(GLFWwindow* window, const glm::mat4& view, const Bus& bus, bool is_bumper_cam)
@@ -1254,18 +1253,17 @@ void PassengerSystem::DrawNavArrowOverlay(GLFWwindow* window, const glm::mat4& v
         glBindVertexArray(arrow_vao);
 
         // Passada 1 (Depth pre-pass): evita sobreposição interna na transparência
-        glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-        glDepthMask(GL_TRUE);
-        glDepthFunc(GL_LESS);
-        glDisable(GL_BLEND);
+        gfx::SetColorWrite(false);
+        gfx::SetDepthWrite(true);
+        gfx::SetDepthCompare(gfx::CompareOp::Less);
+        gfx::SetBlendMode(gfx::BlendMode::Opaque);
         glDrawArrays(GL_TRIANGLES, 0, arrow_vert_count);
 
         // Passada 2 (Cor semitransparente)
-        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-        glDepthMask(GL_FALSE);
-        glDepthFunc(GL_LEQUAL);
-        glEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        gfx::SetColorWrite(true);
+        gfx::SetDepthWrite(false);
+        gfx::SetDepthCompare(gfx::CompareOp::LessEqual);
+        gfx::SetBlendMode(gfx::BlendMode::Alpha);
         glDrawArrays(GL_TRIANGLES, 0, arrow_vert_count);
 
         glBindVertexArray(0);
@@ -1275,8 +1273,8 @@ void PassengerSystem::DrawNavArrowOverlay(GLFWwindow* window, const glm::mat4& v
     if (show_status_icons)
     {
         glClear(GL_DEPTH_BUFFER_BIT);
-        glEnable(GL_DEPTH_TEST);
-        glEnable(GL_CULL_FACE);
+        gfx::SetDepthTest(true);
+        gfx::SetCullMode(gfx::CullMode::Back);
 
         const float spin = static_cast<float>(anim_time * 1.8);
         if (currently_boarding && currently_alighting)
@@ -1310,9 +1308,9 @@ void PassengerSystem::DrawNavArrowOverlay(GLFWwindow* window, const glm::mat4& v
             draw_3d_arrow(m_dn, 0.96f, 0.16f, 0.14f);
         }
 
-        glDisable(GL_BLEND);
-        glDepthMask(GL_TRUE);
-        glDepthFunc(GL_LESS);
+        gfx::SetBlendMode(gfx::BlendMode::Opaque);
+        gfx::SetDepthWrite(true);
+        gfx::SetDepthCompare(gfx::CompareOp::Less);
         return;
     }
 
@@ -1367,14 +1365,14 @@ void PassengerSystem::DrawNavArrowOverlay(GLFWwindow* window, const glm::mat4& v
                     * Matrix_Scale(0.26f, 0.26f, 0.26f);
 
     glClear(GL_DEPTH_BUFFER_BIT);
-    glEnable(GL_DEPTH_TEST);
-    glEnable(GL_CULL_FACE);
+    gfx::SetDepthTest(true);
+    gfx::SetCullMode(gfx::CullMode::Back);
 
     draw_3d_arrow(model, 0.08f, 0.92f, 0.26f);
 
-    glDisable(GL_BLEND);
-    glDepthMask(GL_TRUE);
-    glDepthFunc(GL_LESS);
+    gfx::SetBlendMode(gfx::BlendMode::Opaque);
+    gfx::SetDepthWrite(true);
+    gfx::SetDepthCompare(gfx::CompareOp::Less);
 }
 
 void PassengerSystem::DrawMissedStopWarning(GLFWwindow* window, const Bus& bus) const

@@ -21,6 +21,7 @@
 #include "props.h"
 #include "scene.h"
 #include "stb_image.h"
+#include "gfx/render_state.h"
 
 void  TextRendering_PrintString(GLFWwindow* window, const std::string& str, float x, float y, float scale = 1.0f);
 float TextRendering_LineHeight(GLFWwindow* window);
@@ -2518,11 +2519,10 @@ void TerrainEditor::DrawHUD(GLFWwindow* window)
         push_rect(b.x0, b.y0, b.x1, b.y1, r, g, bl, a);
     }
 
-    GLboolean depth_was = glIsEnabled(GL_DEPTH_TEST);
-    GLboolean blend_was = glIsEnabled(GL_BLEND);
-    glDisable(GL_DEPTH_TEST);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    const bool depth_was = gfx::IsDepthTestEnabled();
+    const bool blend_was = gfx::IsBlendEnabled();
+    gfx::SetDepthTest(false);
+    gfx::SetBlendMode(gfx::BlendMode::Alpha);
 
     glm::mat4 id = Matrix_Identity();
     glUseProgram(overlay_prog);
@@ -2535,8 +2535,8 @@ void TerrainEditor::DrawHUD(GLFWwindow* window)
     glBindVertexArray(0);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 
-    if (depth_was) glEnable(GL_DEPTH_TEST);
-    if (!blend_was) glDisable(GL_BLEND);
+    if (depth_was) gfx::SetDepthTest(true);
+    if (!blend_was) gfx::SetBlendMode(gfx::BlendMode::Opaque);
     glUseProgram(g_GpuProgramID);
 
     // Textos do título e dos botões

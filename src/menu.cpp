@@ -19,6 +19,7 @@
 #include "mirrors.h"
 #include "scene.h"
 #include "water.h"
+#include "gfx/render_state.h"
 
 MenuSystem g_Menu;
 
@@ -628,9 +629,9 @@ void MenuSystem::CaptureAndBlurBackground(int fbW, int fbH)
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_BlurFbo[0]);
     glBlitFramebuffer(0, 0, fbW, fbH, 0, 0, m_BlurW, m_BlurH, GL_COLOR_BUFFER_BIT, GL_LINEAR);
 
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_CULL_FACE);
-    glDisable(GL_BLEND);
+    gfx::SetDepthTest(false);
+    gfx::SetCullMode(gfx::CullMode::None);
+    gfx::SetBlendMode(gfx::BlendMode::Opaque);
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
 
     UploadQuad(m_VBO, -1.0f, -1.0f, 1.0f, 1.0f);
@@ -770,11 +771,10 @@ void MenuSystem::Render(GLFWwindow* window)
                                    static_cast<float>(fbH) / 720.0f);
 
     glViewport(0, 0, fbW, fbH);
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_CULL_FACE);
+    gfx::SetDepthTest(false);
+    gfx::SetCullMode(gfx::CullMode::None);
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    gfx::SetBlendMode(gfx::BlendMode::Alpha);
 
     // 1. Fundo: imagem placeholder (fluxo MainMenu) ou cena borrada (fluxo Pause)
     if (IsMainMenuFlow())
@@ -883,8 +883,7 @@ void MenuSystem::Render(GLFWwindow* window)
             const float pxH = 46.0f * uiScale;
             const float cyLogical = -10.0f - i * (46.0f + 10.0f);
 
-            glEnable(GL_BLEND);
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            gfx::SetBlendMode(gfx::BlendMode::Alpha);
 
             if (h > 0.01f)
             {
@@ -1009,8 +1008,7 @@ void MenuSystem::Render(GLFWwindow* window)
             const float pxW = 620.0f * uiScale;
             const float pxH = 32.0f * uiScale;
 
-            glEnable(GL_BLEND);
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            gfx::SetBlendMode(gfx::BlendMode::Alpha);
 
             if (h > 0.01f)
             {
@@ -1120,8 +1118,7 @@ void MenuSystem::Render(GLFWwindow* window)
             const float pxW = 220.0f * uiScale;
             const float pxH = 42.0f * uiScale;
 
-            glEnable(GL_BLEND);
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            gfx::SetBlendMode(gfx::BlendMode::Alpha);
 
             DrawRoundedRect(
                 m_PanelProgram, m_VAO, m_VBO,
@@ -1143,8 +1140,7 @@ void MenuSystem::Render(GLFWwindow* window)
             const float dropW = 236.0f * uiScale;
             const float dropH = (m_DropdownVisibleCount * 32.0f + 12.0f) * uiScale;
 
-            glEnable(GL_BLEND);
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            gfx::SetBlendMode(gfx::BlendMode::Alpha);
 
             DrawRoundedRect(
                 m_PanelProgram, m_VAO, m_VBO,
@@ -1169,8 +1165,7 @@ void MenuSystem::Render(GLFWwindow* window)
 
                 if (isHover)
                 {
-                    glEnable(GL_BLEND);
-                    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                    gfx::SetBlendMode(gfx::BlendMode::Alpha);
                     DrawRoundedRect(
                         m_PanelProgram, m_VAO, m_VBO,
                         m_PanelRectSizeLoc, m_PanelRadiusLoc, m_PanelFillLoc, m_PanelBorderLoc, m_PanelBorderWidthLoc, m_PanelAlphaLoc,
@@ -1193,9 +1188,9 @@ void MenuSystem::Render(GLFWwindow* window)
         }
     }
 
-    glDisable(GL_BLEND);
-    glEnable(GL_CULL_FACE);
-    glEnable(GL_DEPTH_TEST);
+    gfx::SetBlendMode(gfx::BlendMode::Opaque);
+    gfx::SetCullMode(gfx::CullMode::Back);
+    gfx::SetDepthTest(true);
 }
 
 void MenuSystem::ActivateItem(GLFWwindow* window, int index, int dir)

@@ -50,6 +50,7 @@
 #include "config.h"
 #include "gfx/uniform_buffer.h"
 #include "gfx/object_uniforms.h"
+#include "gfx/render_state.h"
 
 extern float g_HudScale;
 
@@ -466,11 +467,10 @@ int main(int argc, char* argv[])
     g_Lighting.WarmupGpu(curFbW, curFbH);
     splash.PresentLoading(window, 0.96f, 1.0f);
     {
-        glDisable(GL_BLEND);
-        glEnable(GL_DEPTH_TEST);
-        glEnable(GL_CULL_FACE);
-        glCullFace(GL_BACK);
-        glFrontFace(GL_CCW);
+        gfx::SetBlendMode(gfx::BlendMode::Opaque);
+        gfx::SetDepthTest(true);
+        gfx::SetCullMode(gfx::CullMode::Back);
+        gfx::InitRenderState();
 
         g_Bus.UpdatePos(0.0);
         g_Camera.UpdateOrbitCamera(0.0, g_Bus);
@@ -578,15 +578,14 @@ int main(int argc, char* argv[])
     // 3. Configuração de Estado Global do OpenGL
     // ------------------------------------------------------------------------
 
-    glDisable(GL_BLEND);
+    gfx::SetBlendMode(gfx::BlendMode::Opaque);
 
     // Habilitamos o teste de profundidade (Z-buffer) para visibilidade correta
-    glEnable(GL_DEPTH_TEST);
+    gfx::SetDepthTest(true);
 
     // Habilitamos o descarte de faces traseiras (Backface Culling) para ganho de desempenho
-    glEnable(GL_CULL_FACE);
-    glCullFace(GL_BACK);
-    glFrontFace(GL_CCW);
+    gfx::SetCullMode(gfx::CullMode::Back);
+    gfx::InitRenderState();
 
     // ------------------------------------------------------------------------
     // 4. Loop Principal de Renderização (Game Loop)

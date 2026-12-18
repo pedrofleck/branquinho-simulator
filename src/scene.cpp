@@ -50,6 +50,7 @@
 #include "lighting.h"
 #include "matrices.h"
 #include "utils.h"
+#include "gfx/render_state.h"
 
 // Definições de variáveis globais de cena e GPU
 std::map<std::string, SceneObject> g_VirtualScene;
@@ -2257,11 +2258,11 @@ void DrawTreelines()
     gfx::SetModelMatrix(model);
     gfx::SetObjectId(21); // TREELINE
 
-    glDisable(GL_CULL_FACE);
+    gfx::SetCullMode(gfx::CullMode::None);
     glBindVertexArray(g_TreelineVAO);
     glDrawElements(GL_TRIANGLES, g_TreelineIndexCount, GL_UNSIGNED_INT, nullptr);
     glBindVertexArray(0);
-    glEnable(GL_CULL_FACE);
+    gfx::SetCullMode(gfx::CullMode::Back);
 }
 
 // ----------------------------------------------------------------------------
@@ -4710,10 +4711,10 @@ static void BakeTreeImpostorAtlas()
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, bake_depth);
 
     glViewport(0, 0, kSize, kSize);
-    glDisable(GL_CULL_FACE);
-    glEnable(GL_DEPTH_TEST);
-    glDepthMask(GL_TRUE);
-    glDisable(GL_BLEND);
+    gfx::SetCullMode(gfx::CullMode::None);
+    gfx::SetDepthTest(true);
+    gfx::SetDepthWrite(true);
+    gfx::SetBlendMode(gfx::BlendMode::Opaque);
 
     glUseProgram(bake_prog);
     glUniform1i(loc_tex, static_cast<GLint>(kMaterialTextureUnit));
@@ -4814,7 +4815,7 @@ static void BakeTreeImpostorAtlas()
 
     glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(prev_fbo));
     glViewport(prev_viewport[0], prev_viewport[1], prev_viewport[2], prev_viewport[3]);
-    glEnable(GL_CULL_FACE);
+    gfx::SetCullMode(gfx::CullMode::Back);
     glUseProgram(static_cast<GLuint>(prev_prog));
     glActiveTexture(GL_TEXTURE0);
 
@@ -5141,7 +5142,7 @@ void DrawTreeForest(
         gfx::SetTreeFade(glm::vec2(use_impostors ? lod_fade_start : 1e6f, use_impostors ? lod_fade_end : 1e6f),
                          glm::vec2(outer_fade_start, outer_fade_end),
                          center);
-        glDisable(GL_CULL_FACE);
+        gfx::SetCullMode(gfx::CullMode::None);
 
         for (size_t s = 0; s < g_ForestSpecies.size(); ++s)
         {
@@ -5185,7 +5186,7 @@ void DrawTreeForest(
             glUseProgram(g_GpuProgramID);
         }
 
-        glEnable(GL_CULL_FACE);
+        gfx::SetCullMode(gfx::CullMode::Back);
 
         if (g_SelectedTreeIndex >= 0 && g_SelectedTreeIndex < static_cast<int>(g_TreeInstances.size()))
         {
@@ -5195,11 +5196,11 @@ void DrawTreeForest(
                 glm::mat4 sel_model = sel.model * Matrix_Scale(1.04f, 1.04f, 1.04f);
                 gfx::SetModelMatrix(sel_model);
                 gfx::SetTint(glm::vec3(1.35f, 0.92f, 0.28f));
-                glDisable(GL_CULL_FACE);
+                gfx::SetCullMode(gfx::CullMode::None);
                 const auto& sp = g_ForestSpecies[sel.species_index];
                 for (size_t k = 0; k < sp.shape_names.size(); ++k)
                     DrawVirtualObject(sp.shape_names[k].c_str());
-                glEnable(GL_CULL_FACE);
+                gfx::SetCullMode(gfx::CullMode::Back);
                 gfx::SetTint(glm::vec3(1.0f, 1.0f, 1.0f));
             }
         }

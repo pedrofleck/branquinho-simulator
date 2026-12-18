@@ -31,6 +31,7 @@ set(SOURCES
   # Camada gráfica (gfx::), base do futuro backend Vulkan
   src/gfx/uniform_buffer.cpp # Uniform buffers (UBOs) e blocos de câmera/cena compartilhados entre shaders
   src/gfx/object_uniforms.cpp # Estado por objeto (model, material, tint) do programa principal
+  src/gfx/render_state.cpp   # Estado de rasterização (blend, depth, cull) usado por todo o jogo
 
   # Utilitários
   src/textrendering.cpp # Renderização de texto e métricas de desempenho (FPS) no HUD

@@ -23,6 +23,7 @@
 #include "utils.h"
 #include "dejavufont.h"
 #include "palatinofont.h"
+#include "gfx/render_state.h"
 
 GLuint CreateGpuProgram(GLuint vertex_shader_id, GLuint fragment_shader_id); // Função definida em main.cpp
 
@@ -235,11 +236,10 @@ static void DrawGlyphQuad(float x0, float y0, float x1, float y1, float s0, floa
         { x1, y0, s1, t0 }
     };
 
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    gfx::SetBlendMode(gfx::BlendMode::Alpha);
 
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-    glDepthFunc(GL_ALWAYS);
+    gfx::SetDepthCompare(gfx::CompareOp::Always);
     glBindBuffer(GL_ARRAY_BUFFER, textVBO);
     glBufferSubData(GL_ARRAY_BUFFER, 0, 24 * sizeof(float), data);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -251,9 +251,9 @@ static void DrawGlyphQuad(float x0, float y0, float x1, float y1, float s0, floa
 
     glBindVertexArray(0);
     glUseProgram(0);
-    glDepthFunc(GL_LESS);
+    gfx::SetDepthCompare(gfx::CompareOp::Less);
 
-    glDisable(GL_BLEND);
+    gfx::SetBlendMode(gfx::BlendMode::Opaque);
 }
 
 static void PrintStringRaw(GLFWwindow* window, const std::string &str, float x, float y, float eff_scale)
@@ -471,12 +471,11 @@ void TextRendering_DrawCircleIndicator(
         { x1, y1,  1.0f,  1.0f }
     };
 
-    glDisable(GL_CULL_FACE);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    gfx::SetCullMode(gfx::CullMode::None);
+    gfx::SetBlendMode(gfx::BlendMode::Alpha);
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-    glDepthFunc(GL_ALWAYS);
-    glDepthMask(GL_FALSE);
+    gfx::SetDepthCompare(gfx::CompareOp::Always);
+    gfx::SetDepthWrite(false);
 
     glBindBuffer(GL_ARRAY_BUFFER, badgeVBO);
     glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(quad), quad);
@@ -492,10 +491,10 @@ void TextRendering_DrawCircleIndicator(
     glBindVertexArray(0);
     glUseProgram(0);
 
-    glDepthMask(GL_TRUE);
-    glDepthFunc(GL_LESS);
-    glDisable(GL_BLEND);
-    glEnable(GL_CULL_FACE);
+    gfx::SetDepthWrite(true);
+    gfx::SetDepthCompare(gfx::CompareOp::Less);
+    gfx::SetBlendMode(gfx::BlendMode::Opaque);
+    gfx::SetCullMode(gfx::CullMode::Back);
 }
 
 void TextRendering_DrawPassengerBadge(
@@ -532,12 +531,11 @@ void TextRendering_DrawPassengerBadge(
         { x1, y1,  1.0f,  1.0f }
     };
 
-    glDisable(GL_CULL_FACE);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    gfx::SetCullMode(gfx::CullMode::None);
+    gfx::SetBlendMode(gfx::BlendMode::Alpha);
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-    glDepthFunc(GL_ALWAYS);
-    glDepthMask(GL_FALSE);
+    gfx::SetDepthCompare(gfx::CompareOp::Always);
+    gfx::SetDepthWrite(false);
 
     glBindBuffer(GL_ARRAY_BUFFER, badgeVBO);
     glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(quad), quad);
@@ -626,10 +624,10 @@ void TextRendering_DrawPassengerBadge(
         }
     }
 
-    glDepthMask(GL_TRUE);
-    glDepthFunc(GL_LESS);
-    glDisable(GL_BLEND);
-    glEnable(GL_CULL_FACE);
+    gfx::SetDepthWrite(true);
+    gfx::SetDepthCompare(gfx::CompareOp::Less);
+    gfx::SetBlendMode(gfx::BlendMode::Opaque);
+    gfx::SetCullMode(gfx::CullMode::Back);
 }
 
 void TextRendering_PrintStringOutlinedCentered(

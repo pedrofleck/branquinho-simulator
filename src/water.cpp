@@ -29,6 +29,7 @@
 #include "lighting.h"
 #include "matrices.h"
 #include "scene.h"
+#include "gfx/render_state.h"
 
 Water g_Water;
 
@@ -733,9 +734,8 @@ void Water::Draw(
     glBindTexture(GL_TEXTURE_2D, m_RefractionDepthTex);
     glUniform1i(m_RefractionDepthUniform, static_cast<GLint>(kUnitRefractDepth));
 
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glDepthMask(GL_FALSE);
+    gfx::SetBlendMode(gfx::BlendMode::Alpha);
+    gfx::SetDepthWrite(false);
     glEnable(GL_POLYGON_OFFSET_FILL);
     glPolygonOffset(-2.0f, -4.0f);
 
@@ -744,8 +744,8 @@ void Water::Draw(
     glBindVertexArray(0);
 
     glDisable(GL_POLYGON_OFFSET_FILL);
-    glDepthMask(GL_TRUE);
-    glDisable(GL_BLEND);
+    gfx::SetDepthWrite(true);
+    gfx::SetBlendMode(gfx::BlendMode::Opaque);
     glUseProgram(0);
 }
 

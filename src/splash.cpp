@@ -15,6 +15,7 @@
 #include <stb_image.h>
 
 #include "scene.h"
+#include "gfx/render_state.h"
 
 namespace
 {
@@ -296,11 +297,10 @@ void SplashScreen::Render(GLFWwindow* window, float alpha)
 
     alpha = std::max(0.0f, std::min(1.0f, alpha));
 
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_CULL_FACE);
+    gfx::SetDepthTest(false);
+    gfx::SetCullMode(gfx::CullMode::None);
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    gfx::SetBlendMode(gfx::BlendMode::Premultiplied);
 
     glUseProgram(m_Program);
     glUniform1i(m_TexUniform, static_cast<GLint>(kSplashTextureUnit));
@@ -343,7 +343,7 @@ void SplashScreen::Render(GLFWwindow* window, float alpha)
 
     glBindVertexArray(0);
     glUseProgram(0);
-    glDisable(GL_BLEND);
+    gfx::SetBlendMode(gfx::BlendMode::Opaque);
 }
 
 void SplashScreen::Present(GLFWwindow* window, float alpha)
@@ -371,11 +371,10 @@ void SplashScreen::RenderLoading(GLFWwindow* window, float progress, float alpha
     alpha    = std::max(0.0f, std::min(1.0f, alpha));
     progress = std::max(0.0f, std::min(1.0f, progress));
 
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_CULL_FACE);
+    gfx::SetDepthTest(false);
+    gfx::SetCullMode(gfx::CullMode::None);
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    gfx::SetBlendMode(gfx::BlendMode::Premultiplied);
 
     glUseProgram(m_Program);
     glUniform1i(m_TexUniform, static_cast<GLint>(kSplashTextureUnit));
@@ -420,7 +419,7 @@ void SplashScreen::RenderLoading(GLFWwindow* window, float progress, float alpha
 
     glBindVertexArray(0);
     glUseProgram(0);
-    glDisable(GL_BLEND);
+    gfx::SetBlendMode(gfx::BlendMode::Opaque);
 }
 
 void SplashScreen::PresentLoading(GLFWwindow* window, float progress, float alpha)

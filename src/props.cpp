@@ -22,6 +22,7 @@
 #include "matrices.h"
 #include "scene.h"
 #include "gfx/object_uniforms.h"
+#include "gfx/render_state.h"
 
 void  TextRendering_PrintString(GLFWwindow* window, const std::string& str, float x, float y, float scale = 1.0f);
 float TextRendering_LineHeight(GLFWwindow* window);
@@ -1891,9 +1892,8 @@ void PropManager::DrawPropObject(
 
         if (has_translucent)
         {
-            glEnable(GL_BLEND);
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-            glDepthMask(GL_FALSE);
+            gfx::SetBlendMode(gfx::BlendMode::Alpha);
+            gfx::SetDepthWrite(false);
 
             for (size_t s = 0; s < cat.shape_names.size(); ++s)
             {
@@ -1924,8 +1924,8 @@ void PropManager::DrawPropObject(
                 }
             }
 
-            glDepthMask(GL_TRUE);
-            glDisable(GL_BLEND);
+            gfx::SetDepthWrite(true);
+            gfx::SetBlendMode(gfx::BlendMode::Opaque);
         }
     }
 }
@@ -2221,9 +2221,8 @@ void PropManager::DrawCatalogInstanced(const PropCatalogEntry& cat, GLsizei inst
 
     if (has_translucent)
     {
-        glEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        glDepthMask(GL_FALSE);
+        gfx::SetBlendMode(gfx::BlendMode::Alpha);
+        gfx::SetDepthWrite(false);
 
         for (size_t s = 0; s < cat.shape_names.size(); ++s)
         {
@@ -2263,8 +2262,8 @@ void PropManager::DrawCatalogInstanced(const PropCatalogEntry& cat, GLsizei inst
             glBindVertexArray(0);
         }
 
-        glDepthMask(GL_TRUE);
-        glDisable(GL_BLEND);
+        gfx::SetDepthWrite(true);
+        gfx::SetBlendMode(gfx::BlendMode::Opaque);
     }
 }
 
@@ -2295,7 +2294,7 @@ void PropManager::Draw(const glm::mat4& view, const glm::mat4& projection, const
     }
 
     const float max_dist2 = (max_dist > 0.0f) ? (max_dist * max_dist) : 0.0f;
-    glDisable(GL_CULL_FACE);
+    gfx::SetCullMode(gfx::CullMode::None);
 
     for (size_t c = 0; c < catalog.size(); ++c)
         catalog[c].visible_matrices.clear();
@@ -2406,12 +2405,11 @@ void PropManager::Draw(const glm::mat4& view, const glm::mat4& projection, const
         }
         else if (cat.editor_only)
         {
-            glEnable(GL_BLEND);
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-            glDepthMask(GL_FALSE);
+            gfx::SetBlendMode(gfx::BlendMode::Alpha);
+            gfx::SetDepthWrite(false);
             DrawPropObject(cat, inst.model_matrix, tint, 0.42f);
-            glDepthMask(GL_TRUE);
-            glDisable(GL_BLEND);
+            gfx::SetDepthWrite(true);
+            gfx::SetBlendMode(gfx::BlendMode::Opaque);
         }
         else
         {
@@ -2422,7 +2420,7 @@ void PropManager::Draw(const glm::mat4& view, const glm::mat4& projection, const
     BindSceneMaterialTexture(nullptr);
     gfx::SetTint(glm::vec3(1.0f, 1.0f, 1.0f));
     gfx::SetAlpha(1.0f);
-    glEnable(GL_CULL_FACE);
+    gfx::SetCullMode(gfx::CullMode::Back);
 }
 
 void PropManager::DrawGhostPreview() const
@@ -2436,10 +2434,9 @@ void PropManager::DrawGhostPreview() const
     if (!cat.loaded || (cat.shape_names.empty() && !cat.is_speed_bump))
         return;
 
-    glDisable(GL_CULL_FACE);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glDepthMask(GL_FALSE);
+    gfx::SetCullMode(gfx::CullMode::None);
+    gfx::SetBlendMode(gfx::BlendMode::Alpha);
+    gfx::SetDepthWrite(false);
 
     if (cat.is_speed_bump)
     {
@@ -2484,12 +2481,12 @@ void PropManager::DrawGhostPreview() const
         DrawPropObject(cat, ghost_matrix, glm::vec3(0.35f, 1.15f, 0.55f), 0.55f);
     }
 
-    glDepthMask(GL_TRUE);
-    glDisable(GL_BLEND);
+    gfx::SetDepthWrite(true);
+    gfx::SetBlendMode(gfx::BlendMode::Opaque);
     BindSceneMaterialTexture(nullptr);
     gfx::SetTint(glm::vec3(1.0f, 1.0f, 1.0f));
     gfx::SetAlpha(1.0f);
-    glEnable(GL_CULL_FACE);
+    gfx::SetCullMode(gfx::CullMode::Back);
 }
 
 void PropManager::SetStopPassengers(int prop_id, int count)

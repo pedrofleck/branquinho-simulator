@@ -18,6 +18,7 @@
 #include "matrices.h"
 #include "scene.h"
 #include "gfx/uniform_blocks.h"
+#include "gfx/render_state.h"
 
 Skybox g_Skybox;
 
@@ -292,11 +293,11 @@ void Skybox::Draw(
 
     const glm::vec3 fog_color = lighting.GetSkyColor();
 
-    glDisable(GL_CULL_FACE);
-    glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LEQUAL);
-    glDepthMask(GL_FALSE);
-    glDisable(GL_BLEND);
+    gfx::SetCullMode(gfx::CullMode::None);
+    gfx::SetDepthTest(true);
+    gfx::SetDepthCompare(gfx::CompareOp::LessEqual);
+    gfx::SetDepthWrite(false);
+    gfx::SetBlendMode(gfx::BlendMode::Opaque);
 
     glUseProgram(m_Program);
     gfx::SkyBlock sb = {};
@@ -333,7 +334,7 @@ void Skybox::Draw(
     glUseProgram(0);
     glActiveTexture(GL_TEXTURE0);
 
-    glDepthMask(GL_TRUE);
-    glDepthFunc(GL_LESS);
-    glEnable(GL_CULL_FACE);
+    gfx::SetDepthWrite(true);
+    gfx::SetDepthCompare(gfx::CompareOp::Less);
+    gfx::SetCullMode(gfx::CullMode::Back);
 }

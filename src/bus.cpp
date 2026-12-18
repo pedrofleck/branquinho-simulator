@@ -31,6 +31,7 @@
 #include "collisions.h"
 #include "mirrors.h"
 #include "gfx/object_uniforms.h"
+#include "gfx/render_state.h"
 
 void TextRendering_DrawPassengerBadge(
     GLFWwindow* window,
@@ -1022,14 +1023,13 @@ void Bus::DrawGlass(ObjModel& model)
 {
     // Vidros translúcidos: misturados sobre o que já foi desenhado, sem escrever
     // no Z-buffer (um vidro não esconde o outro). O alfa do framebuffer é preservado.
-    glEnable(GL_BLEND);
-    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
-    glDepthMask(GL_FALSE);
+    gfx::SetBlendMode(gfx::BlendMode::AlphaKeepDstAlpha);
+    gfx::SetDepthWrite(false);
 
     DrawParts(model, true, false);
 
-    glDepthMask(GL_TRUE);
-    glDisable(GL_BLEND);
+    gfx::SetDepthWrite(true);
+    gfx::SetBlendMode(gfx::BlendMode::Opaque);
 }
 
 static bool IsInteriorBusShape(const std::string& shape_name)
