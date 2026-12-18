@@ -2,8 +2,8 @@
 
 layout (location = 0) in vec3 aPos;
 
-uniform mat4 u_view_rot;
-uniform mat4 u_projection;
+// Câmera do céu, pesos das camadas e estrelas (preenchido por Skybox::Draw)
+#include "include/sky_block.glsl"
 
 out vec3 v_dir;
 

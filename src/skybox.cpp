@@ -17,6 +17,7 @@
 #include "lighting.h"
 #include "matrices.h"
 #include "scene.h"
+#include "gfx/uniform_blocks.h"
 
 Skybox g_Skybox;
 
@@ -61,18 +62,6 @@ Skybox::Skybox()
     : m_Program(0)
     , m_Vao(0)
     , m_Vbo(0)
-    , m_LocViewRot(-1)
-    , m_LocProjection(-1)
-    , m_LocWeights(-1)
-    , m_LocExposures(-1)
-    , m_LocLayerYaw(-1)
-    , m_LocWorldSunYaw(-1)
-    , m_LocSunDir(-1)
-    , m_LocStarRot(-1)
-    , m_LocStarVisibility(-1)
-    , m_LocTime(-1)
-    , m_LocFogColor(-1)
-    , m_LocFogEnabled(-1)
 {
     for (int i = 0; i < LAYER_COUNT; ++i)
     {
@@ -106,22 +95,10 @@ bool Skybox::LoadShaders()
 
 void Skybox::CacheUniforms()
 {
-    m_LocViewRot        = glGetUniformLocation(m_Program, "u_view_rot");
-    m_LocProjection     = glGetUniformLocation(m_Program, "u_projection");
     m_LocTex[0]         = glGetUniformLocation(m_Program, "u_tex_day");
     m_LocTex[1]         = glGetUniformLocation(m_Program, "u_tex_sunset");
     m_LocTex[2]         = glGetUniformLocation(m_Program, "u_tex_dusk");
     m_LocTex[3]         = glGetUniformLocation(m_Program, "u_tex_stars");
-    m_LocWeights        = glGetUniformLocation(m_Program, "u_weights");
-    m_LocExposures      = glGetUniformLocation(m_Program, "u_exposures");
-    m_LocLayerYaw       = glGetUniformLocation(m_Program, "u_layer_yaw");
-    m_LocWorldSunYaw    = glGetUniformLocation(m_Program, "u_world_sun_yaw");
-    m_LocSunDir         = glGetUniformLocation(m_Program, "u_sun_dir");
-    m_LocStarRot        = glGetUniformLocation(m_Program, "u_star_rot");
-    m_LocStarVisibility = glGetUniformLocation(m_Program, "u_star_visibility");
-    m_LocTime           = glGetUniformLocation(m_Program, "u_time");
-    m_LocFogColor       = glGetUniformLocation(m_Program, "u_fog_color");
-    m_LocFogEnabled     = glGetUniformLocation(m_Program, "u_fog_enabled");
 }
 
 bool Skybox::LoadHdrLayer(int index, const char* filepath, float target_median_lum)
@@ -247,6 +224,7 @@ void Skybox::Destroy()
     if (m_Vbo != 0)     { glDeleteBuffers(1, &m_Vbo);         m_Vbo = 0; }
     if (m_Vao != 0)     { glDeleteVertexArrays(1, &m_Vao);    m_Vao = 0; }
     if (m_Program != 0) { glDeleteProgram(m_Program);         m_Program = 0; }
+    m_SkyUbo.Destroy();
 }
 
 bool Skybox::ReloadShaders()
@@ -321,24 +299,21 @@ void Skybox::Draw(
     glDisable(GL_BLEND);
 
     glUseProgram(m_Program);
-    if (m_LocViewRot >= 0)        glUniformMatrix4fv(m_LocViewRot, 1, GL_FALSE, glm::value_ptr(view_rot));
-    if (m_LocProjection >= 0)     glUniformMatrix4fv(m_LocProjection, 1, GL_FALSE, glm::value_ptr(sky_proj));
-    if (m_LocWeights >= 0)        glUniform4f(m_LocWeights, w_day, w_sunset, w_dusk, w_night);
-    if (m_LocExposures >= 0)      glUniform3f(m_LocExposures,
-                                            m_Layers[0].exposure_scale,
-                                            m_Layers[1].exposure_scale,
-                                            m_Layers[2].exposure_scale);
-    if (m_LocLayerYaw >= 0)       glUniform3f(m_LocLayerYaw,
-                                            m_Layers[0].sun_yaw,
-                                            m_Layers[1].sun_yaw,
-                                            m_Layers[2].sun_yaw);
-    if (m_LocWorldSunYaw >= 0)    glUniform1f(m_LocWorldSunYaw, world_sun_yaw);
-    if (m_LocSunDir >= 0)         glUniform3f(m_LocSunDir, sun_dir.x, sun_dir.y, sun_dir.z);
-    if (m_LocStarRot >= 0)        glUniformMatrix3fv(m_LocStarRot, 1, GL_FALSE, glm::value_ptr(star_rot3));
-    if (m_LocStarVisibility >= 0) glUniform1f(m_LocStarVisibility, star_vis);
-    if (m_LocTime >= 0)           glUniform1f(m_LocTime, time_sec);
-    if (m_LocFogColor >= 0)       glUniform3fv(m_LocFogColor, 1, glm::value_ptr(fog_color));
-    if (m_LocFogEnabled >= 0)     glUniform1i(m_LocFogEnabled, fog_enabled ? 1 : 0);
+    gfx::SkyBlock sb = {};
+    sb.u_view_rot        = view_rot;
+    sb.u_projection      = sky_proj;
+    for (int c = 0; c < 3; ++c)
+        sb.u_star_rot[c] = glm::vec4(star_rot3[c], 0.0f);
+    sb.u_weights         = glm::vec4(w_day, w_sunset, w_dusk, w_night);
+    sb.u_exposures       = glm::vec3(m_Layers[0].exposure_scale, m_Layers[1].exposure_scale, m_Layers[2].exposure_scale);
+    sb.u_layer_yaw       = glm::vec3(m_Layers[0].sun_yaw, m_Layers[1].sun_yaw, m_Layers[2].sun_yaw);
+    sb.u_world_sun_yaw   = world_sun_yaw;
+    sb.u_sun_dir         = glm::vec3(sun_dir.x, sun_dir.y, sun_dir.z);
+    sb.u_star_visibility = star_vis;
+    sb.u_time            = time_sec;
+    sb.u_fog_color       = fog_color;
+    sb.u_fog_enabled     = fog_enabled ? 1 : 0;
+    m_SkyUbo.Upload(&sb, sizeof(sb), gfx::kSkyBlockBinding);
 
     for (int i = 0; i < LAYER_COUNT; ++i)
     {

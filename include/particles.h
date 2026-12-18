@@ -15,6 +15,8 @@
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 
+#include "gfx/uniform_buffer.h"
+
 class Bus;
 class Lighting;
 
@@ -99,6 +101,7 @@ private:
     GLuint m_QuadVbo;
     GLuint m_InstanceVbo;
     GLuint m_SmokeTex;
+    gfx::UniformBuffer m_SmokeUbo; // gfx::SmokeBlock
 };
 
 extern SmokeSystem g_Smoke;

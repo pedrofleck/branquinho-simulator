@@ -7,16 +7,8 @@ uniform sampler2D u_tex_sunset;
 uniform sampler2D u_tex_dusk;
 uniform sampler2D u_tex_stars;
 
-uniform vec4  u_weights;          // (day, sunset, dusk, night)
-uniform vec3  u_exposures;        // (day, sunset, dusk)
-uniform vec3  u_layer_yaw;        // azimute da região mais brilhante em cada HDRI
-uniform float u_world_sun_yaw;    // atan(sun_dir.z, sun_dir.x)
-uniform vec3  u_sun_dir;          // direção normalizada do Sol
-uniform mat3  u_star_rot;         // rotação sideral + inclinação da latitude
-uniform float u_star_visibility;  // [0..1]
-uniform float u_time;             // tempo em segundos (cintilação e nuvens noturnas)
-uniform vec3  u_fog_color;        // sRGB (mesmo espaço de glClearColor / fog_color)
-uniform int   u_fog_enabled;
+// Pesos das camadas, Sol, estrelas, tempo e névoa (preenchido por Skybox::Draw)
+#include "include/sky_block.glsl"
 
 out vec4 FragColor;
 

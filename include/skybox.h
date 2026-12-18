@@ -13,6 +13,8 @@
 #include <glad/glad.h>
 #include <glm/mat4x4.hpp>
 
+#include "gfx/uniform_buffer.h"
+
 class Lighting;
 
 class Skybox
@@ -57,19 +59,8 @@ private:
     GLuint   m_Vbo;
     SkyLayer m_Layers[LAYER_COUNT];
 
-    GLint m_LocViewRot;
-    GLint m_LocProjection;
     GLint m_LocTex[LAYER_COUNT];
-    GLint m_LocWeights;
-    GLint m_LocExposures;
-    GLint m_LocLayerYaw;
-    GLint m_LocWorldSunYaw;
-    GLint m_LocSunDir;
-    GLint m_LocStarRot;
-    GLint m_LocStarVisibility;
-    GLint m_LocTime;
-    GLint m_LocFogColor;
-    GLint m_LocFogEnabled;
+    mutable gfx::UniformBuffer m_SkyUbo; // gfx::SkyBlock
 
     bool LoadShaders();
     void CacheUniforms();

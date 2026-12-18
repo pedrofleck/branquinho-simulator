@@ -35,12 +35,16 @@ enum UniformBlockBinding : unsigned int
     kCameraBlockBinding   = 1,
     kSceneBlockBinding    = 2,
     kWaterBlockBinding    = 3,
+    kSkyBlockBinding      = 4,
+    kSmokeBlockBinding    = 5,
 };
 
 constexpr const char* kLightingBlockName = "LightingBlock";
 constexpr const char* kCameraBlockName   = "CameraBlock";
 constexpr const char* kSceneBlockName    = "SceneBlock";
 constexpr const char* kWaterBlockName    = "WaterBlock";
+constexpr const char* kSkyBlockName      = "SkyBlock";
+constexpr const char* kSmokeBlockName    = "SmokeBlock";
 constexpr int         kMaxPointLights    = 24; // = MAX_POINT_LIGHTS em lighting_block.glsl
 
 // Espelha "struct PointLight" de src/shaders/include/lighting_block.glsl.
@@ -176,6 +180,46 @@ static_assert(offsetof(WaterBlock, u_HasPlanarReflection) == 16 &&
               offsetof(WaterBlock, u_Ripples) == 192 &&
               offsetof(WaterBlock, u_WakePoints) == 192 + 16 * kMaxWaterRipples &&
               sizeof(WaterBlock) == 192 + 16 * (kMaxWaterRipples + kMaxWaterWakes), "layout std140 de WaterBlock");
+
+// Espelha "uniform SkyBlock" de src/shaders/include/sky_block.glsl.
+// O céu tem câmera própria (view sem translação e, com a câmera ortográfica,
+// uma perspectiva de fallback), por isso não usa o CameraBlock.
+struct SkyBlock
+{
+    glm::mat4    u_view_rot;        // View da passada sem a translação
+    glm::mat4    u_projection;
+    glm::vec4    u_star_rot[3];     // mat3 em std140: 3 colunas de vec4 (w sem uso)
+    glm::vec4    u_weights;         // (dia, pôr do sol, crepúsculo, noite)
+    glm::vec3    u_exposures;       // (dia, pôr do sol, crepúsculo)
+    float        u_world_sun_yaw;   // atan(sun_dir.z, sun_dir.x)
+    glm::vec3    u_layer_yaw;       // Azimute da região mais brilhante de cada HDRI
+    float        u_star_visibility; // [0..1]
+    glm::vec3    u_sun_dir;         // Direção normalizada do Sol
+    float        u_time;            // Segundos (cintilação e nuvens noturnas)
+    glm::vec3    u_fog_color;       // sRGB
+    std::int32_t u_fog_enabled;
+};
+
+static_assert(offsetof(SkyBlock, u_star_rot) == 128 &&
+              offsetof(SkyBlock, u_weights) == 176 &&
+              offsetof(SkyBlock, u_world_sun_yaw) == 204 &&
+              offsetof(SkyBlock, u_fog_enabled) == 252 &&
+              sizeof(SkyBlock) == 256, "layout std140 de SkyBlock");
+
+// Espelha "uniform SmokeBlock" de src/shaders/include/smoke_block.glsl.
+// Caixa da carroceria do ônibus para o soft-fade da fumaça contra o interior.
+struct SmokeBlock
+{
+    glm::mat4 bus_inv_model;  // Mundo -> espaço do modelo do ônibus
+    glm::vec3 bus_cabin_min;  // AABB da carroceria no espaço do modelo
+    float     _pad0;
+    glm::vec3 bus_cabin_max;
+    float     _pad1;
+};
+
+static_assert(offsetof(SmokeBlock, bus_cabin_min) == 64 &&
+              offsetof(SmokeBlock, bus_cabin_max) == 80 &&
+              sizeof(SmokeBlock) == 96, "layout std140 de SmokeBlock");
 
 } // namespace gfx
 

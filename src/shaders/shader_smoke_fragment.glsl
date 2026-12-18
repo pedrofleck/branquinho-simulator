@@ -32,9 +32,8 @@ const float HEADLIGHT_SPILL_COS       = 0.45;
 #include "include/camera_block.glsl"
 uniform sampler2D SmokeTex;
 
-uniform mat4 bus_inv_model;
-uniform vec3 bus_cabin_min;
-uniform vec3 bus_cabin_max;
+// Caixa da carroceria do ônibus (soft-fade contra o interior)
+#include "include/smoke_block.glsl"
 
 in vec3 v_world_pos;
 in vec2 v_uv;
