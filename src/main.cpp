@@ -49,6 +49,7 @@
 #include "menu.h"
 #include "config.h"
 #include "gfx/uniform_buffer.h"
+#include "gfx/object_uniforms.h"
 
 extern float g_HudScale;
 
@@ -412,8 +413,8 @@ int main(int argc, char* argv[])
 
         // Renderiza o terreno multi-material do Campus do Vale (chunks 64x64 + frustum culling + LOD)
         glm::mat4 model = Matrix_Translate(0.0f, 0.0f, 0.0f);
-        glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(model));
-        glUniform1i(g_object_id_uniform, PLANE);
+        gfx::SetModelMatrix(model);
+        gfx::SetObjectId(PLANE);
         DrawTerrain(pass_view, pass_projection, pass_cam_pos, reduced_detail, is_water_refl);
 
         // Renderiza o meio-fio 3D geométrico apenas no modo jogável (não sobre a foto satélite F10)
@@ -499,8 +500,8 @@ int main(int argc, char* argv[])
                 glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
                 glUseProgram(g_GpuProgramID);
                 g_Lighting.UploadUniformBlock(true, w_focus_pos);
-                if (g_has_satellite_texture_uniform >= 0) glUniform1i(g_has_satellite_texture_uniform, 0);
-                if (g_has_water_system_uniform >= 0)      glUniform1i(g_has_water_system_uniform, 0);
+                gfx::SetSatelliteTerrain(false);
+                gfx::SetWaterSystemActive(false);
                 renderOpaqueScene(m_view, m_proj, m_cam_pos, g_Bus.position, w_focus_pos, false, false, true, false, glm::vec4(0.0f));
                 g_Skybox.Draw(m_view, m_proj, g_Lighting, true, 0.0f);
                 g_Lighting.DrawSunSkyDisc(m_view, m_proj);
@@ -516,8 +517,8 @@ int main(int argc, char* argv[])
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
             glUseProgram(g_GpuProgramID);
             g_Lighting.UploadUniformBlock(true, w_focus_pos);
-            if (g_has_satellite_texture_uniform >= 0) glUniform1i(g_has_satellite_texture_uniform, 0);
-            if (g_has_water_system_uniform >= 0)      glUniform1i(g_has_water_system_uniform, 1);
+            gfx::SetSatelliteTerrain(false);
+            gfx::SetWaterSystemActive(true);
             const glm::vec4 w_refl_clip(0.0f, 1.0f, 0.0f, -g_Water.GetWaterPlaneY() + 0.12f);
             glEnable(GL_CLIP_DISTANCE0);
             const glm::mat4 refl_view = g_Water.ComputeReflectionViewMatrix(g_Camera, g_Bus);
@@ -534,8 +535,8 @@ int main(int argc, char* argv[])
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         glUseProgram(g_GpuProgramID);
         g_Lighting.UploadUniformBlock(true, w_focus_pos);
-        if (g_has_satellite_texture_uniform >= 0) glUniform1i(g_has_satellite_texture_uniform, 0);
-        if (g_has_water_system_uniform >= 0)      glUniform1i(g_has_water_system_uniform, w_water_active ? 1 : 0);
+        gfx::SetSatelliteTerrain(false);
+        gfx::SetWaterSystemActive(w_water_active);
         renderOpaqueScene(w_view, w_projection, w_cam_pos, g_Bus.position, w_focus_pos, false, false, false, false, glm::vec4(0.0f));
         g_Skybox.Draw(w_view, w_projection, g_Lighting, true, 0.0f);
         g_Lighting.DrawSunSkyDisc(w_view, w_projection);
@@ -725,10 +726,8 @@ int main(int argc, char* argv[])
                 glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
                 glUseProgram(g_GpuProgramID);
                 g_Lighting.UploadUniformBlock(!is_free_cam, active_focus_pos);
-                if (g_has_satellite_texture_uniform >= 0)
-                    glUniform1i(g_has_satellite_texture_uniform, 0);
-                if (g_has_water_system_uniform >= 0)
-                    glUniform1i(g_has_water_system_uniform, 0);
+                gfx::SetSatelliteTerrain(false);
+                gfx::SetWaterSystemActive(false);
                 renderOpaqueScene(mirror_view, mirror_proj, mirror_cam_pos, tree_cull_source, active_focus_pos, is_free_cam, false, true, false, glm::vec4(0.0f));
                 g_Skybox.Draw(mirror_view, mirror_proj, g_Lighting, !is_free_cam, static_cast<float>(curTime));
                 g_Lighting.DrawSunSkyDisc(mirror_view, mirror_proj);
@@ -745,10 +744,8 @@ int main(int argc, char* argv[])
 
             glUseProgram(g_GpuProgramID);
             g_Lighting.UploadUniformBlock(!is_free_cam, active_focus_pos);
-            if (g_has_satellite_texture_uniform >= 0)
-                glUniform1i(g_has_satellite_texture_uniform, 0);
-            if (g_has_water_system_uniform >= 0)
-                glUniform1i(g_has_water_system_uniform, 1);
+            gfx::SetSatelliteTerrain(false);
+            gfx::SetWaterSystemActive(true);
             const glm::vec4 water_clip(0.0f, 1.0f, 0.0f, -g_Water.GetWaterPlaneY() + 0.12f);
 
             glEnable(GL_CLIP_DISTANCE0);
@@ -773,10 +770,8 @@ int main(int argc, char* argv[])
 
         glUseProgram(g_GpuProgramID);
         g_Lighting.UploadUniformBlock(!is_free_cam && !is_satellite_mode, active_focus_pos);
-        if (g_has_satellite_texture_uniform >= 0)
-            glUniform1i(g_has_satellite_texture_uniform, is_satellite_mode ? 1 : 0);
-        if (g_has_water_system_uniform >= 0)
-            glUniform1i(g_has_water_system_uniform, water_active ? 1 : 0);
+        gfx::SetSatelliteTerrain(is_satellite_mode);
+        gfx::SetWaterSystemActive(water_active);
 
         renderOpaqueScene(view, projection, cam_pos, tree_cull_source, active_focus_pos, is_free_cam, true, false, false, glm::vec4(0.0f));
 

@@ -30,6 +30,7 @@
 #include "matrices.h"
 #include "collisions.h"
 #include "mirrors.h"
+#include "gfx/object_uniforms.h"
 
 void TextRendering_DrawPassengerBadge(
     GLFWwindow* window,
@@ -1116,7 +1117,7 @@ void Bus::DrawParts(ObjModel& model, bool translucent, bool exterior_only)
                 new_model_mat = model_mat * door_local;
         }
 
-        glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(new_model_mat));
+        gfx::SetModelMatrix(new_model_mat);
 
         // 1. Luz menor do meio (emissive_electric em ±0.94, 1.08):
         //    acende ao apertar L 1 vez (estágio 1) e continua acesa no estágio 2
@@ -1152,7 +1153,7 @@ void Bus::DrawParts(ObjModel& model, bool translucent, bool exterior_only)
             object_id = BUS_SIGN_LIGHT;
         else if (stop_requested && shape_name == "17.230\\VW_PARADASOLICITADAPAINEL")
             object_id = STOP_REQUEST_LIGHT;
-        glUniform1i(g_object_id_uniform, object_id);
+        gfx::SetObjectId(object_id);
 
         auto it = g_VirtualScene.find(shape_name);
         if (it == g_VirtualScene.end())
@@ -1171,9 +1172,9 @@ void Bus::DrawParts(ObjModel& model, bool translucent, bool exterior_only)
             ApplyBusMaterial(bus_mat, scene_mat);
             if (!translucent && scene_mat && g_Mirrors.BindForMaterial(scene_mat->name))
             {
-                glUniform1i(g_object_id_uniform, MIRROR);
+                gfx::SetObjectId(MIRROR);
                 DrawVirtualSubMesh(obj, sub);
-                glUniform1i(g_object_id_uniform, object_id);
+                gfx::SetObjectId(object_id);
                 continue;
             }
             DrawVirtualSubMesh(obj, sub);

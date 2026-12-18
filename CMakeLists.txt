@@ -29,7 +29,8 @@ set(SOURCES
   src/config.cpp        # Persistência de configurações em Documentos/Branquinho/settings.cfg
 
   # Camada gráfica (gfx::), base do futuro backend Vulkan
-  src/gfx/uniform_buffer.cpp # Uniform buffers (UBOs) e bloco de câmera compartilhado entre shaders
+  src/gfx/uniform_buffer.cpp # Uniform buffers (UBOs) e blocos de câmera/cena compartilhados entre shaders
+  src/gfx/object_uniforms.cpp # Estado por objeto (model, material, tint) do programa principal
 
   # Utilitários
   src/textrendering.cpp # Renderização de texto e métricas de desempenho (FPS) no HUD

@@ -25,6 +25,7 @@
 #include <glad/glad.h>
 
 #include "scene.h"
+#include "gfx/object_uniforms.h"
 
 static const BusMaterial kDefaultBusMaterial =
     { "(padrão)", glm::vec3(0.85f), 0.0f, 0.58f, 0.0f, 0.50f, BUS_ALPHA_CUTOUT, false, nullptr };
@@ -124,12 +125,12 @@ std::string GetBusMaterialTexture(const std::string& material_name, const std::s
 
 void ApplyBusMaterial(const BusMaterial& m, const SceneMaterial* scene_mat)
 {
-    glUniform3f(g_material_kd_uniform, m.Kd.x, m.Kd.y, m.Kd.z);
-    if (g_material_metallic_uniform >= 0)        glUniform1f(g_material_metallic_uniform, m.metallic);
-    if (g_material_roughness_uniform >= 0)       glUniform1f(g_material_roughness_uniform, m.roughness);
-    if (g_material_clearcoat_uniform >= 0)       glUniform1f(g_material_clearcoat_uniform, m.clearcoat);
-    if (g_material_clearcoat_gloss_uniform >= 0) glUniform1f(g_material_clearcoat_gloss_uniform, m.clearcoat_gloss);
-    glUniform1i(g_material_alpha_mode_uniform, m.alpha_mode);
+    gfx::SetMaterialKd(m.Kd);
+    gfx::SetMaterialMetallic(m.metallic);
+    gfx::SetMaterialRoughness(m.roughness);
+    gfx::SetMaterialClearcoat(m.clearcoat);
+    gfx::SetMaterialClearcoatGloss(m.clearcoat_gloss);
+    gfx::SetMaterialAlphaMode(m.alpha_mode);
 
     // A textura foi carregada durante o carregamento do .obj (map_Kd ou tabela)
     BindSceneMaterialTexture(scene_mat);

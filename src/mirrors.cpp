@@ -17,6 +17,7 @@
 #include "bus_materials.h"
 #include "matrices.h"
 #include "scene.h"
+#include "gfx/object_uniforms.h"
 
 RearViewMirrors g_Mirrors;
 
@@ -361,8 +362,7 @@ bool RearViewMirrors::BindForMaterial(const std::string& material_name) const
         {
             glActiveTexture(GL_TEXTURE0 + kMaterialTextureUnit);
             glBindTexture(GL_TEXTURE_2D, m.color_tex);
-            glUniform3f(glGetUniformLocation(g_GpuProgramID, "mirror_uv_min"), m.bbox_min.x, m.bbox_min.y, m.bbox_min.z);
-            glUniform3f(glGetUniformLocation(g_GpuProgramID, "mirror_uv_max"), m.bbox_max.x, m.bbox_max.y, m.bbox_max.z);
+            gfx::SetMirrorUvBounds(m.bbox_min, m.bbox_max);
             return true;
         }
     }

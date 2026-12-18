@@ -21,6 +21,7 @@
 #include "lighting.h"
 #include "matrices.h"
 #include "scene.h"
+#include "gfx/object_uniforms.h"
 
 void  TextRendering_PrintString(GLFWwindow* window, const std::string& str, float x, float y, float scale = 1.0f);
 float TextRendering_LineHeight(GLFWwindow* window);
@@ -1826,10 +1827,10 @@ void PropManager::DrawPropObject(
 ) const
 {
     const bool is_bridge_prop = (cat.type == "ponte" || cat.type == "ponte_sem_guarda" || cat.type == "guarda_peito");
-    glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(model_mat));
-    glUniform1i(g_object_id_uniform, PROP);
-    glUniform3f(g_prop_tint_uniform, tint.x, tint.y, tint.z);
-    glUniform1f(g_prop_alpha_uniform, alpha);
+    gfx::SetModelMatrix(model_mat);
+    gfx::SetObjectId(PROP);
+    gfx::SetTint(tint);
+    gfx::SetAlpha(alpha);
 
     // Passa 1: submeshes opacos
     for (size_t s = 0; s < cat.shape_names.size(); ++s)
@@ -1854,15 +1855,15 @@ void PropManager::DrawPropObject(
             float max_ks = std::max(ks.x, std::max(ks.y, ks.z));
             float t_m    = std::max(0.0f, std::min(1.0f, (max_ks - 0.25f) / 0.45f));
             float metal  = t_m * t_m * (3.0f - 2.0f * t_m);
-            glUniform3f(g_material_kd_uniform, kd.x, kd.y, kd.z);
-            if (g_material_metallic_uniform >= 0)        glUniform1f(g_material_metallic_uniform, metal);
-            if (g_material_roughness_uniform >= 0)       glUniform1f(g_material_roughness_uniform, rough);
-            if (g_material_clearcoat_uniform >= 0)       glUniform1f(g_material_clearcoat_uniform, 0.0f);
-            if (g_material_clearcoat_gloss_uniform >= 0) glUniform1f(g_material_clearcoat_gloss_uniform, 0.5f);
+            gfx::SetMaterialKd(kd);
+            gfx::SetMaterialMetallic(metal);
+            gfx::SetMaterialRoughness(rough);
+            gfx::SetMaterialClearcoat(0.0f);
+            gfx::SetMaterialClearcoatGloss(0.5f);
             if (is_bridge_prop)
             {
                 const bool is_asph = (mat && mat->name == "asfalto");
-                glUniform1i(g_object_id_uniform, is_asph ? BRIDGE_ASPHALT : BRIDGE_CONCRETE);
+                gfx::SetObjectId(is_asph ? BRIDGE_ASPHALT : BRIDGE_CONCRETE);
             }
             BindSceneMaterialTexture(mat);
             DrawVirtualSubMesh(obj, sub);
@@ -1908,16 +1909,16 @@ void PropManager::DrawPropObject(
                     if (!mat || mat->alpha >= 0.99f)
                         continue;
 
-                    glUniform1f(g_prop_alpha_uniform, mat->alpha);
-                    glUniform3f(g_material_kd_uniform, mat->Kd.x, mat->Kd.y, mat->Kd.z);
+                    gfx::SetAlpha(mat->alpha);
+                    gfx::SetMaterialKd(mat->Kd);
                     float rough  = std::max(0.12f, std::min(0.96f, std::sqrt(2.0f / (std::max(1.0f, mat->Ns) + 2.0f))));
                     float max_ks = std::max(mat->Ks.x, std::max(mat->Ks.y, mat->Ks.z));
                     float t_m    = std::max(0.0f, std::min(1.0f, (max_ks - 0.25f) / 0.45f));
                     float metal  = t_m * t_m * (3.0f - 2.0f * t_m);
-                    if (g_material_metallic_uniform >= 0)        glUniform1f(g_material_metallic_uniform, metal);
-                    if (g_material_roughness_uniform >= 0)       glUniform1f(g_material_roughness_uniform, rough);
-                    if (g_material_clearcoat_uniform >= 0)       glUniform1f(g_material_clearcoat_uniform, 0.0f);
-                    if (g_material_clearcoat_gloss_uniform >= 0) glUniform1f(g_material_clearcoat_gloss_uniform, 0.5f);
+                    gfx::SetMaterialMetallic(metal);
+                    gfx::SetMaterialRoughness(rough);
+                    gfx::SetMaterialClearcoat(0.0f);
+                    gfx::SetMaterialClearcoatGloss(0.5f);
                     BindSceneMaterialTexture(mat);
                     DrawVirtualSubMesh(obj, sub);
                 }
@@ -2116,12 +2117,12 @@ void PropManager::DrawSpeedBumpMesh(const SpeedBumpGpuMesh& mesh, const glm::vec
     if (mesh.vao == 0 || mesh.index_count <= 0)
         return;
 
-    glUniform1i(g_use_instancing_uniform, 0);
+    gfx::SetInstancing(false);
     glm::mat4 identity = Matrix_Identity();
-    glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(identity));
-    glUniform1i(g_object_id_uniform, SPEED_BUMP);
-    glUniform3f(g_prop_tint_uniform, tint.x, tint.y, tint.z);
-    glUniform1f(g_prop_alpha_uniform, alpha);
+    gfx::SetModelMatrix(identity);
+    gfx::SetObjectId(SPEED_BUMP);
+    gfx::SetTint(tint);
+    gfx::SetAlpha(alpha);
 
     glBindVertexArray(mesh.vao);
     glDrawElements(GL_TRIANGLES, mesh.index_count, GL_UNSIGNED_INT, 0);
@@ -2150,9 +2151,9 @@ void PropManager::DrawCatalogInstanced(const PropCatalogEntry& cat, GLsizei inst
         return;
 
     const bool is_bridge_prop = (cat.type == "ponte" || cat.type == "ponte_sem_guarda" || cat.type == "guarda_peito");
-    glUniform1i(g_object_id_uniform, PROP);
-    glUniform3f(g_prop_tint_uniform, 1.0f, 1.0f, 1.0f);
-    glUniform1f(g_prop_alpha_uniform, 1.0f);
+    gfx::SetObjectId(PROP);
+    gfx::SetTint(glm::vec3(1.0f, 1.0f, 1.0f));
+    gfx::SetAlpha(1.0f);
 
     // Passa 1: submeshes opacos instanciados
     for (size_t s = 0; s < cat.shape_names.size(); ++s)
@@ -2162,8 +2163,7 @@ void PropManager::DrawCatalogInstanced(const PropCatalogEntry& cat, GLsizei inst
             continue;
         const SceneObject& obj = it->second;
         glBindVertexArray(obj.vertex_array_object_id);
-        glUniform4f(g_bbox_min_uniform, obj.bbox_min.x, obj.bbox_min.y, obj.bbox_min.z, 1.0f);
-        glUniform4f(g_bbox_max_uniform, obj.bbox_max.x, obj.bbox_max.y, obj.bbox_max.z, 1.0f);
+        gfx::SetBoundingBox(obj.bbox_min, obj.bbox_max);
 
         for (size_t k = 0; k < obj.submeshes.size(); ++k)
         {
@@ -2180,15 +2180,15 @@ void PropManager::DrawCatalogInstanced(const PropCatalogEntry& cat, GLsizei inst
             float max_ks = std::max(ks.x, std::max(ks.y, ks.z));
             float t_m    = std::max(0.0f, std::min(1.0f, (max_ks - 0.25f) / 0.45f));
             float metal  = t_m * t_m * (3.0f - 2.0f * t_m);
-            glUniform3f(g_material_kd_uniform, kd.x, kd.y, kd.z);
-            if (g_material_metallic_uniform >= 0)        glUniform1f(g_material_metallic_uniform, metal);
-            if (g_material_roughness_uniform >= 0)       glUniform1f(g_material_roughness_uniform, rough);
-            if (g_material_clearcoat_uniform >= 0)       glUniform1f(g_material_clearcoat_uniform, 0.0f);
-            if (g_material_clearcoat_gloss_uniform >= 0) glUniform1f(g_material_clearcoat_gloss_uniform, 0.5f);
+            gfx::SetMaterialKd(kd);
+            gfx::SetMaterialMetallic(metal);
+            gfx::SetMaterialRoughness(rough);
+            gfx::SetMaterialClearcoat(0.0f);
+            gfx::SetMaterialClearcoatGloss(0.5f);
             if (is_bridge_prop)
             {
                 const bool is_asph = (mat && mat->name == "asfalto");
-                glUniform1i(g_object_id_uniform, is_asph ? BRIDGE_ASPHALT : BRIDGE_CONCRETE);
+                gfx::SetObjectId(is_asph ? BRIDGE_ASPHALT : BRIDGE_CONCRETE);
             }
             BindSceneMaterialTexture(mat);
             glDrawElementsInstanced(
@@ -2232,8 +2232,7 @@ void PropManager::DrawCatalogInstanced(const PropCatalogEntry& cat, GLsizei inst
                 continue;
             const SceneObject& obj = it->second;
             glBindVertexArray(obj.vertex_array_object_id);
-            glUniform4f(g_bbox_min_uniform, obj.bbox_min.x, obj.bbox_min.y, obj.bbox_min.z, 1.0f);
-            glUniform4f(g_bbox_max_uniform, obj.bbox_max.x, obj.bbox_max.y, obj.bbox_max.z, 1.0f);
+            gfx::SetBoundingBox(obj.bbox_min, obj.bbox_max);
 
             for (size_t k = 0; k < obj.submeshes.size(); ++k)
             {
@@ -2242,16 +2241,16 @@ void PropManager::DrawCatalogInstanced(const PropCatalogEntry& cat, GLsizei inst
                 if (!mat || mat->alpha >= 0.99f)
                     continue;
 
-                glUniform1f(g_prop_alpha_uniform, mat->alpha);
-                glUniform3f(g_material_kd_uniform, mat->Kd.x, mat->Kd.y, mat->Kd.z);
+                gfx::SetAlpha(mat->alpha);
+                gfx::SetMaterialKd(mat->Kd);
                 float rough  = std::max(0.12f, std::min(0.96f, std::sqrt(2.0f / (std::max(1.0f, mat->Ns) + 2.0f))));
                 float max_ks = std::max(mat->Ks.x, std::max(mat->Ks.y, mat->Ks.z));
                 float t_m    = std::max(0.0f, std::min(1.0f, (max_ks - 0.25f) / 0.45f));
                 float metal  = t_m * t_m * (3.0f - 2.0f * t_m);
-                if (g_material_metallic_uniform >= 0)        glUniform1f(g_material_metallic_uniform, metal);
-                if (g_material_roughness_uniform >= 0)       glUniform1f(g_material_roughness_uniform, rough);
-                if (g_material_clearcoat_uniform >= 0)       glUniform1f(g_material_clearcoat_uniform, 0.0f);
-                if (g_material_clearcoat_gloss_uniform >= 0) glUniform1f(g_material_clearcoat_gloss_uniform, 0.5f);
+                gfx::SetMaterialMetallic(metal);
+                gfx::SetMaterialRoughness(rough);
+                gfx::SetMaterialClearcoat(0.0f);
+                gfx::SetMaterialClearcoatGloss(0.5f);
                 BindSceneMaterialTexture(mat);
                 glDrawElementsInstanced(
                     obj.rendering_mode,
@@ -2367,7 +2366,7 @@ void PropManager::Draw(const glm::mat4& view, const glm::mat4& projection, const
 
         if (!any_instanced)
         {
-            glUniform1i(g_use_instancing_uniform, 1);
+            gfx::SetInstancing(true);
             any_instanced = true;
         }
 
@@ -2383,7 +2382,7 @@ void PropManager::Draw(const glm::mat4& view, const glm::mat4& projection, const
         DrawCatalogInstanced(cat, static_cast<GLsizei>(cat.visible_matrices.size()));
     }
     if (any_instanced)
-        glUniform1i(g_use_instancing_uniform, 0);
+        gfx::SetInstancing(false);
 
     // Desenha props selecionados ou editor_only individualmente
     for (size_t k = 0; k < s_individual_indices.size(); ++k)
@@ -2421,8 +2420,8 @@ void PropManager::Draw(const glm::mat4& view, const glm::mat4& projection, const
     }
 
     BindSceneMaterialTexture(nullptr);
-    glUniform3f(g_prop_tint_uniform, 1.0f, 1.0f, 1.0f);
-    glUniform1f(g_prop_alpha_uniform, 1.0f);
+    gfx::SetTint(glm::vec3(1.0f, 1.0f, 1.0f));
+    gfx::SetAlpha(1.0f);
     glEnable(GL_CULL_FACE);
 }
 
@@ -2488,8 +2487,8 @@ void PropManager::DrawGhostPreview() const
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
     BindSceneMaterialTexture(nullptr);
-    glUniform3f(g_prop_tint_uniform, 1.0f, 1.0f, 1.0f);
-    glUniform1f(g_prop_alpha_uniform, 1.0f);
+    gfx::SetTint(glm::vec3(1.0f, 1.0f, 1.0f));
+    gfx::SetAlpha(1.0f);
     glEnable(GL_CULL_FACE);
 }
 

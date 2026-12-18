@@ -8,6 +8,10 @@
 // UploadCameraBlock() preenche o CameraBlock (view, projection, posição da
 // câmera e plano de recorte) lido por todos os shaders que incluem
 // src/shaders/include/camera_block.glsl. Chame no início de cada passada.
+//
+// Os setters de SceneBlock (src/shaders/include/scene_block.glsl) guardam uma
+// cópia na CPU e só reenviam o bloco quando algum valor muda. O valor vale
+// para os draws seguintes, como os antigos uniforms avulsos.
 // ============================================================================
 
 #ifndef _GFX_UNIFORM_BUFFER_H
@@ -15,6 +19,7 @@
 
 #include <cstddef>
 #include <glm/mat4x4.hpp>
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
@@ -38,6 +43,13 @@ void UploadCameraBlock(const glm::mat4& view,
                        const glm::mat4& projection,
                        const glm::vec3& camera_position,
                        const glm::vec4& clip_plane = glm::vec4(0.0f));
+
+void SetSatelliteTerrain(bool active);
+void SetTerrainSplatmapsLoaded(bool loaded);
+void SetTerrainPbrMaps(bool active);
+void SetWaterSystemActive(bool active);
+void SetSidewalkStyle(int style);
+void SetTreeFade(const glm::vec2& lod_fade, const glm::vec2& outer_fade, const glm::vec3& center);
 
 // Libera os buffers compartilhados deste módulo (chamar antes de destruir o contexto).
 void DestroySharedUniformBuffers();

@@ -609,3 +609,5 @@ PROMPT: Leia o ROADMAP_VULKAN.md. Você vai dar início à implementação, come
 PROMPT: Pode continuar com a fase 1
 
 PROMPT: Continue com a próxima fase
+
+PROMPT: Continue com o próximo passo

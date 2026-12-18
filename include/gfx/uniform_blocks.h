@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <glm/mat4x4.hpp>
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
@@ -32,10 +33,12 @@ enum UniformBlockBinding : unsigned int
 {
     kLightingBlockBinding = 0,
     kCameraBlockBinding   = 1,
+    kSceneBlockBinding    = 2,
 };
 
 constexpr const char* kLightingBlockName = "LightingBlock";
 constexpr const char* kCameraBlockName   = "CameraBlock";
+constexpr const char* kSceneBlockName    = "SceneBlock";
 constexpr int         kMaxPointLights    = 24; // = MAX_POINT_LIGHTS em lighting_block.glsl
 
 // Espelha "struct PointLight" de src/shaders/include/lighting_block.glsl.
@@ -91,6 +94,27 @@ static_assert(offsetof(CameraBlock, projection) == 64 &&
               offsetof(CameraBlock, camera_position) == 128 &&
               offsetof(CameraBlock, clip_plane) == 144 &&
               sizeof(CameraBlock) == 160, "layout std140 de CameraBlock");
+
+// Espelha "uniform SceneBlock" de src/shaders/include/scene_block.glsl.
+// Flags globais/da passada e parâmetros de fade das árvores. Os campos estão
+// ordenados para dispensar padding (vec2 alinha em 8, vec3 em 16).
+struct SceneBlock
+{
+    glm::vec2    tree_lod_fade;          // (início, fim) do crossfade árvore 3D -> impostor 2D (m)
+    glm::vec2    tree_outer_fade;        // (início, fim) da dissolução na borda do raio de desenho (m)
+    glm::vec3    tree_fade_center;       // Centro (XZ) da área de desenho das árvores
+    std::int32_t has_satellite_texture;  // 1 = modo satélite (F10) ativo
+    std::int32_t has_terrain_splatmaps;  // 1 = texturas multi-material do terreno carregadas
+    std::int32_t has_terrain_pbr_maps;   // 1 = normal/ARM do terreno ativos nesta passada
+    std::int32_t has_water_system;       // 1 = sistema dedicado de água ativo nesta passada
+    std::int32_t sidewalk_style;         // 0 = concreto, 1 = pedra de basalto
+};
+
+static_assert(offsetof(SceneBlock, tree_outer_fade) == 8 &&
+              offsetof(SceneBlock, tree_fade_center) == 16 &&
+              offsetof(SceneBlock, has_satellite_texture) == 28 &&
+              offsetof(SceneBlock, sidewalk_style) == 44 &&
+              sizeof(SceneBlock) == 48, "layout std140 de SceneBlock");
 
 } // namespace gfx
 

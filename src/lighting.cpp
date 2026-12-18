@@ -27,6 +27,7 @@
 #include "gfx/uniform_blocks.h"
 #include "matrices.h"
 #include "scene.h"
+#include "gfx/object_uniforms.h"
 
 void TextRendering_PrintString(GLFWwindow* window, const std::string &str, float x, float y, float scale = 1.0f);
 float TextRendering_CharWidth(GLFWwindow* window);
@@ -953,19 +954,19 @@ void Lighting::DrawLightPoles(const glm::mat4& view, const glm::mat4& projection
         if (!visible)
             continue;
 
-        glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(light_poles[i].model_matrix));
+        gfx::SetModelMatrix(light_poles[i].model_matrix);
 
         const bool is_sel = (static_cast<int>(i) == selected_pole_index);
-        if (is_sel && g_prop_tint_uniform >= 0)
-            glUniform3f(g_prop_tint_uniform, 1.35f, 0.92f, 0.28f);
+        if (is_sel)
+            gfx::SetTint(glm::vec3(1.35f, 0.92f, 0.28f));
 
-        glUniform1i(g_object_id_uniform, LIGHTPOLE);
+        gfx::SetObjectId(LIGHTPOLE);
         DrawVirtualObject("pole_Cube");
 
-        if (is_sel && g_prop_tint_uniform >= 0)
-            glUniform3f(g_prop_tint_uniform, 1.0f, 1.0f, 1.0f);
+        if (is_sel)
+            gfx::SetTint(glm::vec3(1.0f, 1.0f, 1.0f));
 
-        glUniform1i(g_object_id_uniform, LIGHTBULB);
+        gfx::SetObjectId(LIGHTBULB);
         DrawVirtualObject("light_Cube.001");
     }
 }

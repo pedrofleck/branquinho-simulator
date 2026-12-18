@@ -129,14 +129,8 @@ uniform float prop_alpha;          // Opacidade do prop (0.55 para preview fanta
 uniform vec3  mirror_uv_min;       // Bbox mínima do retrovisor no espaço do modelo
 uniform vec3  mirror_uv_max;       // Bbox máxima do retrovisor no espaço do modelo
 
-uniform int has_satellite_texture;    // 1 quando o modo de satélite (F10) está ativo
-uniform int has_terrain_splatmaps;    // 1 quando os ativos de terreno multi-material foram carregados
-uniform int has_terrain_pbr_maps;     // 1 quando TerrainNormals e TerrainARM foram carregados
-uniform int has_water_system;         // 1 quando o sistema dedicado de água está ativo
-uniform int sidewalk_style;           // 0 = Concreto, 1 = Pedra de Basalto
-uniform vec2 tree_lod_fade;           // (start_m, end_m) para crossfade 3D -> impostor 2D
-uniform vec2 tree_outer_fade;         // (inner_m, outer_m) para dissolução na borda do raio
-uniform vec3 tree_fade_center;        // centro (XZ) da área de desenho das árvores
+// Flags globais/da passada (satélite, splatmaps, PBR, água, calçada) e fade das árvores
+#include "include/scene_block.glsl"
 
 // ----------------------------------------------------------------------------
 // Iluminação Solar, Luzes Pontuais e Névoa (bloco std140 preenchido por lighting.cpp)

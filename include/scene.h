@@ -360,24 +360,6 @@ void LoadTerrainTextures();
 
 // Variáveis globais dos uniforms do shader
 extern GLuint g_GpuProgramID;
-extern GLint  g_model_uniform;
-extern GLint  g_object_id_uniform;
-extern GLint  g_bbox_min_uniform;
-extern GLint  g_bbox_max_uniform;
-extern GLint  g_use_instancing_uniform;
-extern GLint  g_use_material_texture_uniform;
-extern GLint  g_material_kd_uniform;
-extern GLint  g_material_ks_uniform;
-extern GLint  g_material_q_uniform;
-extern GLint  g_material_clearcoat_uniform;
-extern GLint  g_material_metallic_uniform;
-extern GLint  g_material_roughness_uniform;
-extern GLint  g_material_clearcoat_gloss_uniform;
-extern GLint  g_material_alpha_mode_uniform;
-extern GLint  g_prop_tint_uniform;
-extern GLint  g_prop_alpha_uniform;
-extern GLint  g_has_water_system_uniform;
-extern GLint  g_has_satellite_texture_uniform;
 extern float  g_TreeDrawRadius;
 const float   kTreeRadiusLow = 180.0f; // F6: círculo menor (maior performance)
 const float   kTreeRadiusMed = 350.0f; // F7: círculo padrão

@@ -17,6 +17,7 @@
 #include "matrices.h"
 #include "scene.h"
 #include "water.h"
+#include "gfx/object_uniforms.h"
 
 DuckSystem g_Ducks;
 
@@ -366,19 +367,19 @@ void DuckSystem::Draw(const glm::vec3& camera_pos, float max_dist) const
 
         if (!state_set)
         {
-            glUniform1i(g_object_id_uniform, PROP);
-            glUniform1f(g_prop_alpha_uniform, 1.0f);
-            if (g_material_metallic_uniform >= 0)        glUniform1f(g_material_metallic_uniform, 0.0f);
-            if (g_material_roughness_uniform >= 0)       glUniform1f(g_material_roughness_uniform, 0.62f);
-            if (g_material_clearcoat_uniform >= 0)       glUniform1f(g_material_clearcoat_uniform, 0.15f);
-            if (g_material_clearcoat_gloss_uniform >= 0) glUniform1f(g_material_clearcoat_gloss_uniform, 0.6f);
+            gfx::SetObjectId(PROP);
+            gfx::SetAlpha(1.0f);
+            gfx::SetMaterialMetallic(0.0f);
+            gfx::SetMaterialRoughness(0.62f);
+            gfx::SetMaterialClearcoat(0.15f);
+            gfx::SetMaterialClearcoatGloss(0.6f);
             state_set = true;
         }
 
         // Filhotes: penugem mais clara e amarelada (mesma textura da mãe com tint)
         const glm::vec3 tint = duck.duckling ? glm::vec3(1.25f, 1.10f, 0.62f) : glm::vec3(1.0f);
-        glUniform3f(g_prop_tint_uniform, tint.x, tint.y, tint.z);
-        glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(duck.model_matrix));
+        gfx::SetTint(tint);
+        gfx::SetModelMatrix(duck.model_matrix);
 
         for (size_t s = 0; s < m_ShapeNames.size(); ++s)
         {
@@ -391,7 +392,7 @@ void DuckSystem::Draw(const glm::vec3& camera_pos, float max_dist) const
                 const SceneSubMesh&  sub = obj.submeshes[k];
                 const SceneMaterial* mat = GetSceneMaterial(sub.material_index);
                 const glm::vec3 kd = mat ? mat->Kd : glm::vec3(0.85f);
-                glUniform3f(g_material_kd_uniform, kd.x, kd.y, kd.z);
+                gfx::SetMaterialKd(kd);
                 BindSceneMaterialTexture(mat);
                 DrawVirtualSubMesh(obj, sub);
             }
@@ -400,7 +401,7 @@ void DuckSystem::Draw(const glm::vec3& camera_pos, float max_dist) const
 
     if (state_set)
     {
-        glUniform3f(g_prop_tint_uniform, 1.0f, 1.0f, 1.0f);
+        gfx::SetTint(glm::vec3(1.0f, 1.0f, 1.0f));
         BindSceneMaterialTexture(nullptr);
     }
 }

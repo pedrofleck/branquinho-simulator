@@ -45,6 +45,8 @@
 #include "bus_materials.h"
 #include "collisions.h"
 #include "gfx/uniform_blocks.h"
+#include "gfx/object_uniforms.h"
+#include "gfx/uniform_buffer.h"
 #include "lighting.h"
 #include "matrices.h"
 #include "utils.h"
@@ -143,9 +145,6 @@ static size_t                        g_TreeImpostorInstCap  = 0;
 static std::vector<TreeImpostorInstance> g_VisibleImpostors;
 static GLint                         g_ImpLocAtlas          = -1;
 static GLint                         g_ImpLocMacroAlbedo    = -1;
-static GLint                         g_ImpLocLodFade        = -1;
-static GLint                         g_ImpLocOuterFade      = -1;
-static GLint                         g_ImpLocFadeCenter     = -1;
 
 // Paredes de mata fechada (Treelines)
 static std::vector<TreelineRibbon>   g_Treelines;
@@ -156,29 +155,6 @@ static GLsizei                       g_TreelineIndexCount  = 0;
 static GLuint                        g_TreelineTexID       = 0;
 
 GLuint g_GpuProgramID = 0;
-GLint  g_model_uniform;
-GLint  g_object_id_uniform;
-GLint  g_bbox_min_uniform;
-GLint  g_bbox_max_uniform;
-GLint  g_use_instancing_uniform = -1;
-GLint  g_use_material_texture_uniform = -1;
-GLint  g_material_kd_uniform        = -1;
-GLint  g_material_ks_uniform        = -1;
-GLint  g_material_q_uniform         = -1;
-GLint  g_material_clearcoat_uniform       = -1;
-GLint  g_material_metallic_uniform        = -1;
-GLint  g_material_roughness_uniform       = -1;
-GLint  g_material_clearcoat_gloss_uniform = -1;
-GLint  g_material_alpha_mode_uniform      = -1;
-GLint  g_prop_tint_uniform           = -1;
-GLint  g_prop_alpha_uniform          = -1;
-GLint  g_has_water_system_uniform    = -1;
-GLint  g_sidewalk_style_uniform      = -1;
-GLint  g_has_satellite_texture_uniform = -1;
-static GLint  g_has_terrain_pbr_maps_uniform = -1;
-static GLint  g_tree_lod_fade_uniform        = -1;
-static GLint  g_tree_outer_fade_uniform      = -1;
-static GLint  g_tree_fade_center_uniform     = -1;
 static GLuint g_TerrainMaterialsSamplerID  = 0;
 static int g_SidewalkStyle           = 0;
 std::vector<SceneMaterial> g_SceneMaterials;
@@ -758,8 +734,7 @@ static void DrawVirtualObjectRange(const SceneObject& obj, size_t first_index, s
 
     glm::vec3 bbox_min = obj.bbox_min;
     glm::vec3 bbox_max = obj.bbox_max;
-    glUniform4f(g_bbox_min_uniform, bbox_min.x, bbox_min.y, bbox_min.z, 1.0f);
-    glUniform4f(g_bbox_max_uniform, bbox_max.x, bbox_max.y, bbox_max.z, 1.0f);
+    gfx::SetBoundingBox(bbox_min, bbox_max);
 
     glDrawElements(
         obj.rendering_mode,
@@ -796,7 +771,7 @@ const SceneMaterial* GetSceneMaterial(int material_index)
 void BindSceneMaterialTexture(const SceneMaterial* mat)
 {
     const bool has_texture = (mat != nullptr && mat->diffuse_texture != 0);
-    glUniform1i(g_use_material_texture_uniform, has_texture ? 1 : 0);
+    gfx::SetMaterialTexture(has_texture);
     if (!has_texture)
         return;
 
@@ -819,8 +794,7 @@ void DrawVirtualObjectInstanced(const char* object_name, GLsizei instance_count)
 
     glm::vec3 bbox_min = obj.bbox_min;
     glm::vec3 bbox_max = obj.bbox_max;
-    glUniform4f(g_bbox_min_uniform, bbox_min.x, bbox_min.y, bbox_min.z, 1.0f);
-    glUniform4f(g_bbox_max_uniform, bbox_max.x, bbox_max.y, bbox_max.z, 1.0f);
+    gfx::SetBoundingBox(bbox_min, bbox_max);
 
     glDrawElementsInstanced(
         obj.rendering_mode,
@@ -847,21 +821,15 @@ static void DrawVirtualObjectInstancedWithMaterials(const char* object_name, GLs
 
     glm::vec3 bbox_min = obj.bbox_min;
     glm::vec3 bbox_max = obj.bbox_max;
-    glUniform4f(g_bbox_min_uniform, bbox_min.x, bbox_min.y, bbox_min.z, 1.0f);
-    glUniform4f(g_bbox_max_uniform, bbox_max.x, bbox_max.y, bbox_max.z, 1.0f);
+    gfx::SetBoundingBox(bbox_min, bbox_max);
 
     if (obj.submeshes.empty())
     {
-        if (g_use_material_texture_uniform >= 0)
-            glUniform1i(g_use_material_texture_uniform, 0);
-        if (g_material_kd_uniform >= 0)
-            glUniform3f(g_material_kd_uniform, 0.25f, 0.45f, 0.18f);
-        if (g_material_metallic_uniform >= 0)
-            glUniform1f(g_material_metallic_uniform, 0.0f);
-        if (g_material_roughness_uniform >= 0)
-            glUniform1f(g_material_roughness_uniform, 0.88f);
-        if (g_material_clearcoat_uniform >= 0)
-            glUniform1f(g_material_clearcoat_uniform, 0.0f);
+        gfx::SetMaterialTexture(false);
+        gfx::SetMaterialKd(glm::vec3(0.25f, 0.45f, 0.18f));
+        gfx::SetMaterialMetallic(0.0f);
+        gfx::SetMaterialRoughness(0.88f);
+        gfx::SetMaterialClearcoat(0.0f);
 
         glDrawElementsInstanced(
             obj.rendering_mode,
@@ -888,18 +856,12 @@ static void DrawVirtualObjectInstancedWithMaterials(const char* object_name, GLs
                     has_tex = true;
                 }
             }
-            if (g_use_material_texture_uniform >= 0)
-                glUniform1i(g_use_material_texture_uniform, has_tex ? 1 : 0);
-            if (g_material_kd_uniform >= 0)
-                glUniform3f(g_material_kd_uniform, std::pow(kd.r, 2.2f), std::pow(kd.g, 2.2f), std::pow(kd.b, 2.2f));
-            if (g_material_metallic_uniform >= 0)
-                glUniform1f(g_material_metallic_uniform, 0.0f);
-            if (g_material_roughness_uniform >= 0)
-                glUniform1f(g_material_roughness_uniform, 0.88f);
-            if (g_material_clearcoat_uniform >= 0)
-                glUniform1f(g_material_clearcoat_uniform, 0.0f);
-            if (g_material_clearcoat_gloss_uniform >= 0)
-                glUniform1f(g_material_clearcoat_gloss_uniform, 0.5f);
+            gfx::SetMaterialTexture(has_tex);
+            gfx::SetMaterialKd(glm::vec3(std::pow(kd.r, 2.2f), std::pow(kd.g, 2.2f), std::pow(kd.b, 2.2f)));
+            gfx::SetMaterialMetallic(0.0f);
+            gfx::SetMaterialRoughness(0.88f);
+            gfx::SetMaterialClearcoat(0.0f);
+            gfx::SetMaterialClearcoatGloss(0.5f);
 
             glDrawElementsInstanced(
                 obj.rendering_mode,
@@ -911,8 +873,7 @@ static void DrawVirtualObjectInstancedWithMaterials(const char* object_name, GLs
         }
     }
 
-    if (g_use_material_texture_uniform >= 0)
-        glUniform1i(g_use_material_texture_uniform, 0);
+    gfx::SetMaterialTexture(false);
     glBindVertexArray(0);
 }
 
@@ -2062,8 +2023,8 @@ void DrawRoadCurbs()
     glPolygonOffset(-0.5f, -1.0f);
 
     glm::mat4 model = Matrix_Identity();
-    glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(model));
-    glUniform1i(g_object_id_uniform, CURB);
+    gfx::SetModelMatrix(model);
+    gfx::SetObjectId(CURB);
     DrawVirtualObject("road_curb");
 
     glDisable(GL_POLYGON_OFFSET_FILL);
@@ -2293,8 +2254,8 @@ void DrawTreelines()
     glActiveTexture(GL_TEXTURE0);
 
     glm::mat4 model = Matrix_Identity();
-    glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(model));
-    glUniform1i(g_object_id_uniform, 21); // TREELINE
+    gfx::SetModelMatrix(model);
+    gfx::SetObjectId(21); // TREELINE
 
     glDisable(GL_CULL_FACE);
     glBindVertexArray(g_TreelineVAO);
@@ -3570,14 +3531,7 @@ bool IsPointOnSidewalk(float world_x, float world_z)
 void SetSidewalkStyle(int style)
 {
     g_SidewalkStyle = (style == 1) ? 1 : 0;
-    if (g_GpuProgramID != 0 && g_sidewalk_style_uniform >= 0)
-    {
-        GLint prev_prog = 0;
-        glGetIntegerv(GL_CURRENT_PROGRAM, &prev_prog);
-        glUseProgram(g_GpuProgramID);
-        glUniform1i(g_sidewalk_style_uniform, g_SidewalkStyle);
-        glUseProgram(static_cast<GLuint>(prev_prog));
-    }
+    gfx::SetSidewalkStyle(g_SidewalkStyle);
 }
 
 int GetSidewalkStyle()
@@ -4262,11 +4216,7 @@ void DrawTerrain(
     bool             water_reflection
 )
 {
-    if (g_has_terrain_pbr_maps_uniform >= 0)
-    {
-        const bool use_pbr = g_HasTerrainPbrMaps && g_TerrainPbrEnabled && !reduced_detail && !water_reflection;
-        glUniform1i(g_has_terrain_pbr_maps_uniform, use_pbr ? 1 : 0);
-    }
+    gfx::SetTerrainPbrMaps(g_HasTerrainPbrMaps && g_TerrainPbrEnabled && !reduced_detail && !water_reflection);
 
     if (g_TerrainVAO == 0 || g_TerrainChunks.empty())
     {
@@ -4619,9 +4569,6 @@ void ReloadTreeImpostorShader()
     g_TreeImpostorProgram = prog;
     g_ImpLocAtlas       = glGetUniformLocation(prog, "TreeImpostorAtlas");
     g_ImpLocMacroAlbedo = glGetUniformLocation(prog, "TerrainMacroAlbedo");
-    g_ImpLocLodFade     = glGetUniformLocation(prog, "tree_lod_fade");
-    g_ImpLocOuterFade   = glGetUniformLocation(prog, "tree_outer_fade");
-    g_ImpLocFadeCenter  = glGetUniformLocation(prog, "tree_fade_center");
 }
 
 void DestroyTreeImpostors()
@@ -5188,14 +5135,12 @@ void DrawTreeForest(
 
     if (multi_species)
     {
-        glUniform1i(g_use_instancing_uniform, 1);
-        glUniform1i(g_object_id_uniform, 22); // TREE_FOLIAGE
-        if (g_tree_lod_fade_uniform >= 0)
-            glUniform2f(g_tree_lod_fade_uniform, use_impostors ? lod_fade_start : 1e6f, use_impostors ? lod_fade_end : 1e6f);
-        if (g_tree_outer_fade_uniform >= 0)
-            glUniform2f(g_tree_outer_fade_uniform, outer_fade_start, outer_fade_end);
-        if (g_tree_fade_center_uniform >= 0)
-            glUniform3f(g_tree_fade_center_uniform, center.x, center.y, center.z);
+        gfx::SetInstancing(true);
+        gfx::SetObjectId(22); // TREE_FOLIAGE
+        // Lido também pelos impostores, que só são desenhados quando use_impostors é verdadeiro
+        gfx::SetTreeFade(glm::vec2(use_impostors ? lod_fade_start : 1e6f, use_impostors ? lod_fade_end : 1e6f),
+                         glm::vec2(outer_fade_start, outer_fade_end),
+                         center);
         glDisable(GL_CULL_FACE);
 
         for (size_t s = 0; s < g_ForestSpecies.size(); ++s)
@@ -5208,7 +5153,7 @@ void DrawTreeForest(
                 DrawVirtualObjectInstancedWithMaterials(sp.shape_names[k].c_str(), cnt);
         }
 
-        glUniform1i(g_use_instancing_uniform, 0);
+        gfx::SetInstancing(false);
 
         // Renderiza todas as árvores distantes em 1 único draw instanciado com impostor 2D por espécie
         if (!g_VisibleImpostors.empty() && g_TreeImpostorProgram != 0 && g_TreeImpostorTexArray != 0)
@@ -5224,9 +5169,6 @@ void DrawTreeForest(
 
             // Sol, luz ambiente e névoa vêm do LightingBlock já enviado no início da passada
             glUseProgram(g_TreeImpostorProgram);
-            if (g_ImpLocLodFade >= 0)    glUniform2f(g_ImpLocLodFade, lod_fade_start, lod_fade_end);
-            if (g_ImpLocOuterFade >= 0)  glUniform2f(g_ImpLocOuterFade, outer_fade_start, outer_fade_end);
-            if (g_ImpLocFadeCenter >= 0) glUniform3f(g_ImpLocFadeCenter, center.x, center.y, center.z);
 
             glActiveTexture(GL_TEXTURE0 + kTreeImpostorTextureUnit);
             glBindSampler(kTreeImpostorTextureUnit, 0);
@@ -5251,16 +5193,14 @@ void DrawTreeForest(
             if (sel.species_index >= 0 && sel.species_index < static_cast<int>(g_ForestSpecies.size()))
             {
                 glm::mat4 sel_model = sel.model * Matrix_Scale(1.04f, 1.04f, 1.04f);
-                glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(sel_model));
-                if (g_prop_tint_uniform >= 0)
-                    glUniform3f(g_prop_tint_uniform, 1.35f, 0.92f, 0.28f);
+                gfx::SetModelMatrix(sel_model);
+                gfx::SetTint(glm::vec3(1.35f, 0.92f, 0.28f));
                 glDisable(GL_CULL_FACE);
                 const auto& sp = g_ForestSpecies[sel.species_index];
                 for (size_t k = 0; k < sp.shape_names.size(); ++k)
                     DrawVirtualObject(sp.shape_names[k].c_str());
                 glEnable(GL_CULL_FACE);
-                if (g_prop_tint_uniform >= 0)
-                    glUniform3f(g_prop_tint_uniform, 1.0f, 1.0f, 1.0f);
+                gfx::SetTint(glm::vec3(1.0f, 1.0f, 1.0f));
             }
         }
         return;
@@ -5270,36 +5210,34 @@ void DrawTreeForest(
         return;
 
     const GLsizei visible_count = static_cast<GLsizei>(g_VisibleTreeMatrices.size());
-    glUniform1i(g_use_instancing_uniform, 1);
+    gfx::SetInstancing(true);
 
-    glUniform1i(g_object_id_uniform, TREE_TRUNK);
+    gfx::SetObjectId(TREE_TRUNK);
     for (size_t i = 0; i < g_TreeTrunkShapes.size(); ++i)
         DrawVirtualObjectInstanced(g_TreeTrunkShapes[i].c_str(), visible_count);
 
-    glUniform1i(g_object_id_uniform, TREE_CANOPY);
+    gfx::SetObjectId(TREE_CANOPY);
     for (size_t i = 0; i < g_TreeCanopyShapes.size(); ++i)
         DrawVirtualObjectInstanced(g_TreeCanopyShapes[i].c_str(), visible_count);
 
-    glUniform1i(g_use_instancing_uniform, 0);
+    gfx::SetInstancing(false);
 
     if (g_SelectedTreeIndex >= 0 && g_SelectedTreeIndex < static_cast<int>(g_TreeInstances.size()))
     {
         const TreeInstanceData& sel = g_TreeInstances[g_SelectedTreeIndex];
         glm::mat4 sel_model = sel.model * Matrix_Scale(1.04f, 1.04f, 1.04f);
-        glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(sel_model));
-        if (g_prop_tint_uniform >= 0)
-            glUniform3f(g_prop_tint_uniform, 1.35f, 0.92f, 0.28f);
+        gfx::SetModelMatrix(sel_model);
+        gfx::SetTint(glm::vec3(1.35f, 0.92f, 0.28f));
 
-        glUniform1i(g_object_id_uniform, TREE_TRUNK);
+        gfx::SetObjectId(TREE_TRUNK);
         for (size_t i = 0; i < g_TreeTrunkShapes.size(); ++i)
             DrawVirtualObject(g_TreeTrunkShapes[i].c_str());
 
-        glUniform1i(g_object_id_uniform, TREE_CANOPY);
+        gfx::SetObjectId(TREE_CANOPY);
         for (size_t i = 0; i < g_TreeCanopyShapes.size(); ++i)
             DrawVirtualObject(g_TreeCanopyShapes[i].c_str());
 
-        if (g_prop_tint_uniform >= 0)
-            glUniform3f(g_prop_tint_uniform, 1.0f, 1.0f, 1.0f);
+        gfx::SetTint(glm::vec3(1.0f, 1.0f, 1.0f));
     }
 }
 
@@ -5842,14 +5780,7 @@ void SetTerrainPbrEnabled(bool enabled)
         if (max_aniso > 1.0f)
             glSamplerParameterf(g_TerrainMaterialsSamplerID, 0x84FE, enabled ? max_aniso : 1.0f);
     }
-    if (g_GpuProgramID != 0 && g_has_terrain_pbr_maps_uniform >= 0)
-    {
-        GLint prev_prog = 0;
-        glGetIntegerv(GL_CURRENT_PROGRAM, &prev_prog);
-        glUseProgram(g_GpuProgramID);
-        glUniform1i(g_has_terrain_pbr_maps_uniform, (g_HasTerrainPbrMaps && g_TerrainPbrEnabled) ? 1 : 0);
-        glUseProgram(static_cast<GLuint>(prev_prog));
-    }
+    gfx::SetTerrainPbrMaps(g_HasTerrainPbrMaps && g_TerrainPbrEnabled);
 }
 
 static std::vector<std::string> GetTerrainMaterialLayerPaths(const char* suffix)
@@ -6060,11 +5991,8 @@ void LoadTerrainTextures()
     g_HasTerrainSplatmaps = (ok0 && ok1 && ok2 && ok3 && ok4 && ok5);
     g_HasTerrainPbrMaps   = (ok_nor && ok_arm);
 
-    glUseProgram(g_GpuProgramID);
-    glUniform1i(glGetUniformLocation(g_GpuProgramID, "has_terrain_splatmaps"), g_HasTerrainSplatmaps ? 1 : 0);
-    if (g_has_terrain_pbr_maps_uniform >= 0)
-        glUniform1i(g_has_terrain_pbr_maps_uniform, (g_HasTerrainPbrMaps && g_TerrainPbrEnabled) ? 1 : 0);
-    glUseProgram(0);
+    gfx::SetTerrainSplatmapsLoaded(g_HasTerrainSplatmaps);
+    gfx::SetTerrainPbrMaps(g_HasTerrainPbrMaps && g_TerrainPbrEnabled);
 }
 
 // Lê um arquivo de shader expandindo diretivas #include "caminho" (relativas ao
@@ -6218,6 +6146,7 @@ GLuint CreateGpuProgram(GLuint vertex_shader_id, GLuint fragment_shader_id)
     static const struct { const char* name; GLuint binding; } kSharedBlocks[] = {
         { gfx::kLightingBlockName, gfx::kLightingBlockBinding },
         { gfx::kCameraBlockName,   gfx::kCameraBlockBinding   },
+        { gfx::kSceneBlockName,    gfx::kSceneBlockBinding    },
     };
     for (const auto& block : kSharedBlocks)
     {
@@ -6241,30 +6170,7 @@ void LoadShadersFromFiles()
         glDeleteProgram(g_GpuProgramID);
 
     g_GpuProgramID = CreateGpuProgram(vertex_shader_id, fragment_shader_id);
-
-    g_model_uniform          = glGetUniformLocation(g_GpuProgramID, "model");
-    g_object_id_uniform      = glGetUniformLocation(g_GpuProgramID, "object_id");
-    g_bbox_min_uniform       = glGetUniformLocation(g_GpuProgramID, "bbox_min");
-    g_bbox_max_uniform       = glGetUniformLocation(g_GpuProgramID, "bbox_max");
-    g_use_instancing_uniform = glGetUniformLocation(g_GpuProgramID, "use_instancing");
-    g_use_material_texture_uniform = glGetUniformLocation(g_GpuProgramID, "use_material_texture");
-    g_material_kd_uniform          = glGetUniformLocation(g_GpuProgramID, "material_Kd");
-    g_material_ks_uniform          = glGetUniformLocation(g_GpuProgramID, "material_Ks");
-    g_material_q_uniform           = glGetUniformLocation(g_GpuProgramID, "material_q");
-    g_material_clearcoat_uniform       = glGetUniformLocation(g_GpuProgramID, "material_clearcoat");
-    g_material_metallic_uniform        = glGetUniformLocation(g_GpuProgramID, "material_metallic");
-    g_material_roughness_uniform       = glGetUniformLocation(g_GpuProgramID, "material_roughness");
-    g_material_clearcoat_gloss_uniform = glGetUniformLocation(g_GpuProgramID, "material_clearcoat_gloss");
-    g_material_alpha_mode_uniform      = glGetUniformLocation(g_GpuProgramID, "material_alpha_mode");
-    g_prop_tint_uniform            = glGetUniformLocation(g_GpuProgramID, "prop_tint");
-    g_prop_alpha_uniform           = glGetUniformLocation(g_GpuProgramID, "prop_alpha");
-    g_has_water_system_uniform     = glGetUniformLocation(g_GpuProgramID, "has_water_system");
-    g_sidewalk_style_uniform       = glGetUniformLocation(g_GpuProgramID, "sidewalk_style");
-    g_tree_lod_fade_uniform        = glGetUniformLocation(g_GpuProgramID, "tree_lod_fade");
-    g_tree_outer_fade_uniform      = glGetUniformLocation(g_GpuProgramID, "tree_outer_fade");
-    g_tree_fade_center_uniform     = glGetUniformLocation(g_GpuProgramID, "tree_fade_center");
-    g_has_satellite_texture_uniform = glGetUniformLocation(g_GpuProgramID, "has_satellite_texture");
-    g_has_terrain_pbr_maps_uniform  = glGetUniformLocation(g_GpuProgramID, "has_terrain_pbr_maps");
+    gfx::BindObjectUniformLocations(g_GpuProgramID);
 
     {
         std::ifstream cfg("../../data/terrain/sidewalk_config.txt");
@@ -6286,12 +6192,10 @@ void LoadShadersFromFiles()
     }
 
     glUseProgram(g_GpuProgramID);
-    glUniform1i(g_use_instancing_uniform, 0);
-    glUniform1i(g_use_material_texture_uniform, 0);
-    glUniform3f(g_prop_tint_uniform, 1.0f, 1.0f, 1.0f);
-    glUniform1f(g_prop_alpha_uniform, 1.0f);
-    glUniform1i(g_has_water_system_uniform, 0);
-    glUniform1i(g_sidewalk_style_uniform, g_SidewalkStyle);
+    gfx::SetInstancing(false);
+    gfx::SetMaterialTexture(false);
+    gfx::SetTint(glm::vec3(1.0f, 1.0f, 1.0f));
+    gfx::SetAlpha(1.0f);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "MaterialDiffuseTex"), kMaterialTextureUnit);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage0"),      0);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage1"),      1);
@@ -6305,10 +6209,13 @@ void LoadShadersFromFiles()
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TerrainNormals"),       static_cast<GLint>(kTerrainNormalsTextureUnit));
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TerrainARM"),           static_cast<GLint>(kTerrainArmTextureUnit));
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TreelineTex"),          static_cast<GLint>(kTreelineTextureUnit));
-    glUniform1i(glGetUniformLocation(g_GpuProgramID, "has_satellite_texture"), (g_HasSatelliteTexture && g_SatelliteTerrainMode) ? 1 : 0);
-    glUniform1i(glGetUniformLocation(g_GpuProgramID, "has_terrain_splatmaps"), g_HasTerrainSplatmaps ? 1 : 0);
-    glUniform1i(glGetUniformLocation(g_GpuProgramID, "has_terrain_pbr_maps"),  (g_HasTerrainPbrMaps && g_TerrainPbrEnabled) ? 1 : 0);
     glUseProgram(0);
+
+    gfx::SetWaterSystemActive(false);
+    gfx::SetSidewalkStyle(g_SidewalkStyle);
+    gfx::SetSatelliteTerrain(g_HasSatelliteTexture && g_SatelliteTerrainMode);
+    gfx::SetTerrainSplatmapsLoaded(g_HasTerrainSplatmaps);
+    gfx::SetTerrainPbrMaps(g_HasTerrainPbrMaps && g_TerrainPbrEnabled);
     LoadTreelines();
 }
 
@@ -6563,12 +6470,8 @@ bool SceneAsyncLoader::PumpGpuUploadStep()
                                      m_Impl->ok_macro && m_Impl->ok_materials &&
                                      m_Impl->ok_bark && m_Impl->ok_foliage);
             g_HasTerrainPbrMaps   = (m_Impl->ok_materials_nor && m_Impl->ok_materials_arm);
-            glUseProgram(g_GpuProgramID);
-            glUniform1i(glGetUniformLocation(g_GpuProgramID, "has_terrain_splatmaps"),
-                        g_HasTerrainSplatmaps ? 1 : 0);
-            glUniform1i(glGetUniformLocation(g_GpuProgramID, "has_terrain_pbr_maps"),
-                        (g_HasTerrainPbrMaps && g_TerrainPbrEnabled) ? 1 : 0);
-            glUseProgram(0);
+            gfx::SetTerrainSplatmapsLoaded(g_HasTerrainSplatmaps);
+            gfx::SetTerrainPbrMaps(g_HasTerrainPbrMaps && g_TerrainPbrEnabled);
             m_Impl->progress.store(0.95f);
             break;
 
