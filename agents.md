@@ -28,6 +28,7 @@ Contexto do projeto: Simulador do ônibus circular da UFRGS ("Branquinho") desen
 - `data/textures/`: texturas herdadas do template (`red_brick_diff_1k.jpg` na unidade 0 e `rocky_terrain_02_diff_1k.jpg` na unidade 1, detalhe do modo satélite). A ordem de carregamento define as unidades seguintes; não remover.
 - `src/main.cpp`: Ponto de entrada, loop de renderização, callbacks GLFW e gerenciamento de cena virtual.
 - `src/shaders/shader_vertex.glsl`: Vertex shader GLSL 330 core.
+- `include/gfx/uniform_blocks.h` + `src/shaders/include/*.glsl`: Blocos de uniforms (UBOs, `std140`) compartilhados entre shaders, primeiro passo da Fase 1 do `ROADMAP_VULKAN.md`. `LightingBlock` (Sol, ambiente, névoa e as 24 `point_lights`) é preenchido por `Lighting::UploadUniformBlock()` no início de cada passada e lido pela cena, água, fumaça e impostores de árvores. A struct C++ e o bloco GLSL devem mudar juntos (os `static_assert` conferem o layout). `LoadShader` (scene.cpp) expande `#include "caminho"` relativo ao arquivo do shader, e `CreateGpuProgram` liga os blocos aos seus *binding points* pelo nome.
 - `src/shaders/shader_fragment.glsl`: Fragment shader com modelo de iluminação e mapeamento UV.
 - `include/matrices.h`: Transformações afins, câmera e projeções (camada de compatibilidade sobre o GLM; ver seção 1).
 - `data/branquinho_v2/branquinho_v2.obj` / `.mtl` + `data/branquinho_v2/Texture/`: Modelo do ônibus Mascarello Gran Midi (v2, com interior). Texturas vêm do `map_Kd` do `.mtl` (cada arquivo carregado uma vez); cor, brilho, verniz e modo de alfa (recorte / vidro translúcido / oculto) ficam na tabela de `src/bus_materials.cpp`, indexada pelo nome do material sem o sufixo `-NN` do Blender. Ao carregar, `MoveBusOriginToRearAxle` (scene.cpp) translada a origem para o eixo traseiro ao nível do chão (Y up, frente em -Z). Vidros são desenhados por último (`Bus::DrawGlass`). Os objetos `CH_X_*` (gotas de chuva, `regen.tga`) ficam ocultos. A pasta `data/branquinho_v2/Model/` (arquivos `.o3d`/`.cfg` do OMSI) não é usada pelo jogo.
@@ -131,7 +132,7 @@ Contexto do projeto: Simulador do ônibus circular da UFRGS ("Branquinho") desen
 - **Arquivo Editável e Preview**: Salva em `data/terrain/lightpoles.txt` no formato `id world_x world_z rotation_y_deg scale` (IDs estáveis: apagar uma linha não renumera os demais postes) e gera `data/terrain/lightpoles_preview.png`.
 - **Integração OpenGL (`lighting.h`, `lighting.cpp`, `shader_fragment.glsl`, `main.cpp`)**:
   - `LoadStreetLampsFromFile` carrega os postes mantendo cada `id`.
-  - `ApplyUniforms` envia primeiro os faróis ativos do ônibus (`L`/`P`) e preenche os demais slots até `MAX_POINT_LIGHTS = 24` com os postes mais próximos de `focus_pos` dentro de `200 m` XZ (com *fade* suave entre `150 m` e `200 m`).
+  - `UploadUniformBlock` (bloco `LightingBlock`) envia primeiro os faróis ativos do ônibus (`L`/`P`) e preenche os demais slots até `MAX_POINT_LIGHTS = 24` com os postes mais próximos de `focus_pos` dentro de `200 m` XZ (com *fade* suave entre `150 m` e `200 m`).
   - `DrawLightPoles` aplica *culling* de geometria (`450 m` no modo normal; sem limite no modo câmera livre `F11`).
   - `DrawLightPoleIDs` projeta rótulos `#ID` acima dos postes próximos (`130 m` normal / `220 m` câmera livre), alternáveis em tempo real pela tecla **`F9`**.
 

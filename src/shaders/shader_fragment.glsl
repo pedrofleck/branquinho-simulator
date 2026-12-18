@@ -140,32 +140,9 @@ uniform vec2 tree_outer_fade;         // (inner_m, outer_m) para dissolução na
 uniform vec3 tree_fade_center;        // centro (XZ) da área de desenho das árvores
 
 // ----------------------------------------------------------------------------
-// Uniforms do Sistema de Iluminação Solar, Luzes Pontuais e Névoa (lighting.cpp)
+// Iluminação Solar, Luzes Pontuais e Névoa (bloco std140 preenchido por lighting.cpp)
 // ----------------------------------------------------------------------------
-uniform vec4  sun_direction;  // Vetor unitário l que aponta para o Sol (World coordinates)
-uniform vec3  sun_color;      // Cor e intensidade da luz solar direta
-uniform vec3  ambient_color;  // Intensidade da luz ambiente atmosférica
-uniform float street_lamp_factor; // [0..1] intensidade dos postes (acesos à noite e meia-luz)
-uniform vec3  fog_color;      // Cor da névoa no horizonte (sincronizada com o céu)
-uniform float fog_density;    // Coeficiente de densidade da névoa exponencial
-
-// Estrutura para fontes de luz locais direcionadas (Postes de Luz e Faróis)
-struct PointLight
-{
-    vec3  position;         // Posição no mundo (XYZ)
-    vec3  direction;        // Direção principal do feixe (ex.: (0, -1, 0) apontando para baixo)
-    vec3  color;            // Cor multiplicadora vinda do C++ (0.0 a 1.0)
-    float intensity;        // Intensidade multiplicadora vinda do C++
-    float constant;         // Atenuação constante (kc)
-    float linear;           // Atenuação linear (kl)
-    float quadratic;        // Atenuação quadrática (kq)
-    float inner_cutoff_cos; // Cosseno do ângulo interno do cone (iluminação máxima)
-    float outer_cutoff_cos; // Cosseno do ângulo externo de corte (0 luz fora dele)
-};
-
-#define MAX_POINT_LIGHTS 24
-uniform int        num_point_lights;
-uniform PointLight point_lights[MAX_POINT_LIGHTS];
+#include "include/lighting_block.glsl"
 
 // ----------------------------------------------------------------------------
 // Saída do Fragment Shader

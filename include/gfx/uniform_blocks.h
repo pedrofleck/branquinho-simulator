@@ -1,0 +1,79 @@
+// ============================================================================
+// gfx/uniform_blocks.h - Blocos de uniforms (UBOs) compartilhados entre shaders
+//
+// Cada struct aqui espelha byte a byte um bloco "layout(std140) uniform" de
+// src/shaders/include/. Regras std140 relevantes:
+//   - vec3 é alinhado a 16 bytes, mas um float/int declarado logo depois ocupa
+//     o 4º componente (por isso os escalares vêm intercalados com os vec3);
+//   - elementos de arrays e structs são alinhados a 16 bytes.
+// glm::vec3 tem 12 bytes sem padding, então a mesma ordem de campos reproduz o
+// layout. Os static_assert garantem que C++ e GLSL não divirjam: ao alterar um
+// bloco, altere os dois lados.
+//
+// Estes blocos são o ponto de partida dos descriptor sets do backend Vulkan
+// (ROADMAP_VULKAN.md, Fase 1).
+// ============================================================================
+
+#ifndef _GFX_UNIFORM_BLOCKS_H
+#define _GFX_UNIFORM_BLOCKS_H
+
+#include <cstddef>
+#include <cstdint>
+#include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
+
+namespace gfx
+{
+
+// Pontos de ligação (binding points) dos blocos. Em OpenGL 3.3 o shader não
+// declara o binding: CreateGpuProgram() liga cada bloco pelo nome.
+enum UniformBlockBinding : unsigned int
+{
+    kLightingBlockBinding = 0,
+};
+
+constexpr const char* kLightingBlockName = "LightingBlock";
+constexpr int         kMaxPointLights    = 24; // = MAX_POINT_LIGHTS em lighting_block.glsl
+
+// Espelha "struct PointLight" de src/shaders/include/lighting_block.glsl.
+struct PointLightStd140
+{
+    glm::vec3 position;         // Posição no mundo
+    float     intensity;
+    glm::vec3 direction;        // Direção principal do feixe
+    float     constant;         // Atenuação constante (kc)
+    glm::vec3 color;            // Cor RGB [0..1]
+    float     linear;           // Atenuação linear (kl)
+    float     quadratic;        // Atenuação quadrática (kq)
+    float     inner_cutoff_cos; // Cosseno do cone interno (iluminação plena)
+    float     outer_cutoff_cos; // Cosseno do cone externo (sem luz fora dele)
+    float     _pad0;
+};
+
+// Espelha "uniform LightingBlock" de src/shaders/include/lighting_block.glsl.
+struct LightingBlock
+{
+    glm::vec4        sun_direction;      // Direção unitária para o Sol (w = 0)
+    glm::vec3        sun_color;
+    float            street_lamp_factor; // [0..1] intensidade dos postes
+    glm::vec3        ambient_color;
+    float            fog_density;        // 0 com a névoa desligada
+    glm::vec3        fog_color;
+    std::int32_t     num_point_lights;
+    PointLightStd140 point_lights[kMaxPointLights];
+};
+
+static_assert(sizeof(PointLightStd140) == 64, "PointLight std140 deve ter 64 bytes");
+static_assert(offsetof(PointLightStd140, direction) == 16 &&
+              offsetof(PointLightStd140, color) == 32 &&
+              offsetof(PointLightStd140, quadratic) == 48, "layout std140 de PointLight");
+static_assert(offsetof(LightingBlock, sun_color) == 16 &&
+              offsetof(LightingBlock, ambient_color) == 32 &&
+              offsetof(LightingBlock, fog_color) == 48 &&
+              offsetof(LightingBlock, num_point_lights) == 60 &&
+              offsetof(LightingBlock, point_lights) == 64, "layout std140 de LightingBlock");
+static_assert(sizeof(LightingBlock) == 64 + 64 * kMaxPointLights, "tamanho de LightingBlock difere do std140");
+
+} // namespace gfx
+
+#endif // _GFX_UNIFORM_BLOCKS_H

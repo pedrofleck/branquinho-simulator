@@ -743,7 +743,7 @@ void SmokeSystem::Draw(
     glUniform3fv(glGetUniformLocation(m_ProgramID, "bus_cabin_min"),       1, glm::value_ptr(cabin_min));
     glUniform3fv(glGetUniformLocation(m_ProgramID, "bus_cabin_max"),       1, glm::value_ptr(cabin_max));
 
-    lighting.ApplyUniforms(m_ProgramID, fog_enabled, focus_pos);
+    lighting.UploadUniformBlock(fog_enabled, focus_pos);
 
     glActiveTexture(GL_TEXTURE15);
     glBindTexture(GL_TEXTURE_2D, m_SmokeTex);

@@ -44,6 +44,7 @@
 
 #include "bus_materials.h"
 #include "collisions.h"
+#include "gfx/uniform_blocks.h"
 #include "lighting.h"
 #include "matrices.h"
 #include "utils.h"
@@ -146,11 +147,6 @@ static GLint                         g_ImpLocClipPlane      = -1;
 static GLint                         g_ImpLocAtlas          = -1;
 static GLint                         g_ImpLocMacroAlbedo    = -1;
 static GLint                         g_ImpLocCamPos         = -1;
-static GLint                         g_ImpLocSunDir         = -1;
-static GLint                         g_ImpLocSunCol         = -1;
-static GLint                         g_ImpLocAmbCol         = -1;
-static GLint                         g_ImpLocFogCol         = -1;
-static GLint                         g_ImpLocFogDensity     = -1;
 static GLint                         g_ImpLocLodFade        = -1;
 static GLint                         g_ImpLocOuterFade      = -1;
 static GLint                         g_ImpLocFadeCenter     = -1;
@@ -4636,11 +4632,6 @@ void ReloadTreeImpostorShader()
     g_ImpLocAtlas       = glGetUniformLocation(prog, "TreeImpostorAtlas");
     g_ImpLocMacroAlbedo = glGetUniformLocation(prog, "TerrainMacroAlbedo");
     g_ImpLocCamPos      = glGetUniformLocation(prog, "camera_position");
-    g_ImpLocSunDir      = glGetUniformLocation(prog, "sun_direction");
-    g_ImpLocSunCol      = glGetUniformLocation(prog, "sun_color");
-    g_ImpLocAmbCol      = glGetUniformLocation(prog, "ambient_color");
-    g_ImpLocFogCol      = glGetUniformLocation(prog, "fog_color");
-    g_ImpLocFogDensity  = glGetUniformLocation(prog, "fog_density");
     g_ImpLocLodFade     = glGetUniformLocation(prog, "tree_lod_fade");
     g_ImpLocOuterFade   = glGetUniformLocation(prog, "tree_outer_fade");
     g_ImpLocFadeCenter  = glGetUniformLocation(prog, "tree_fade_center");
@@ -5045,7 +5036,6 @@ void DrawTreeForest(
     float            radius,
     bool             reduced_detail,
     bool             water_reflection,
-    bool             fog_enabled,
     const glm::vec4& clip_plane
 )
 {
@@ -5246,22 +5236,12 @@ void DrawTreeForest(
             glBufferSubData(GL_ARRAY_BUFFER, 0, g_VisibleImpostors.size() * sizeof(TreeImpostorInstance), g_VisibleImpostors.data());
             glBindBuffer(GL_ARRAY_BUFFER, 0);
 
-            const glm::vec4 sun_dir = g_Lighting.GetSunDirection();
-            const glm::vec3 sun_col = g_Lighting.GetSunColor();
-            const glm::vec3 amb_col = g_Lighting.GetAmbientColor();
-            const glm::vec3 fog_col = g_Lighting.GetSkyColor();
-            const float     fog_den = fog_enabled ? g_Lighting.GetEffectiveFogDensity() : 0.0f;
-
+            // Sol, luz ambiente e névoa vêm do LightingBlock já enviado no início da passada
             glUseProgram(g_TreeImpostorProgram);
             if (g_ImpLocView >= 0)       glUniformMatrix4fv(g_ImpLocView, 1, GL_FALSE, glm::value_ptr(view));
             if (g_ImpLocProj >= 0)       glUniformMatrix4fv(g_ImpLocProj, 1, GL_FALSE, glm::value_ptr(projection));
             if (g_ImpLocClipPlane >= 0)  glUniform4fv(g_ImpLocClipPlane, 1, glm::value_ptr(clip_plane));
             if (g_ImpLocCamPos >= 0)     glUniform4f(g_ImpLocCamPos, cam_pos.x, cam_pos.y, cam_pos.z, 1.0f);
-            if (g_ImpLocSunDir >= 0)     glUniform4fv(g_ImpLocSunDir, 1, glm::value_ptr(sun_dir));
-            if (g_ImpLocSunCol >= 0)     glUniform3fv(g_ImpLocSunCol, 1, glm::value_ptr(sun_col));
-            if (g_ImpLocAmbCol >= 0)     glUniform3fv(g_ImpLocAmbCol, 1, glm::value_ptr(amb_col));
-            if (g_ImpLocFogCol >= 0)     glUniform3fv(g_ImpLocFogCol, 1, glm::value_ptr(fog_col));
-            if (g_ImpLocFogDensity >= 0) glUniform1f(g_ImpLocFogDensity, fog_den);
             if (g_ImpLocLodFade >= 0)    glUniform2f(g_ImpLocLodFade, lod_fade_start, lod_fade_end);
             if (g_ImpLocOuterFade >= 0)  glUniform2f(g_ImpLocOuterFade, outer_fade_start, outer_fade_end);
             if (g_ImpLocFadeCenter >= 0) glUniform3f(g_ImpLocFadeCenter, center.x, center.y, center.z);
@@ -6105,19 +6085,69 @@ void LoadTerrainTextures()
     glUseProgram(0);
 }
 
+// Lê um arquivo de shader expandindo diretivas #include "caminho" (relativas ao
+// diretório do arquivo que inclui). Diretivas #line mantêm os números de linha
+// dos logs de compilação corretos dentro de cada arquivo. A sintaxe é a mesma
+// aceita pelo glslc (GL_GOOGLE_include_directive), para o futuro porte a SPIR-V.
+static bool ReadShaderSourceWithIncludes(const std::string& path, std::string& out, int depth)
+{
+    if (depth > 8)
+    {
+        fprintf(stderr, "ERROR: #include aninhado demais (ciclo?) em \"%s\".\n", path.c_str());
+        return false;
+    }
+
+    std::ifstream file(path, std::ios::in | std::ios::binary);
+    if (!file.is_open())
+        return false;
+
+    const size_t slash = path.find_last_of("/\\");
+    const std::string dir = (slash == std::string::npos) ? std::string() : path.substr(0, slash + 1);
+
+    std::string line;
+    int line_number = 0;
+    while (std::getline(file, line))
+    {
+        ++line_number;
+        if (!line.empty() && line.back() == '\r')
+            line.pop_back();
+
+        const size_t first = line.find_first_not_of(" \t");
+        if (first != std::string::npos && line.compare(first, 8, "#include") == 0)
+        {
+            const size_t q0 = line.find('"', first + 8);
+            const size_t q1 = (q0 == std::string::npos) ? std::string::npos : line.find('"', q0 + 1);
+            if (q1 == std::string::npos)
+            {
+                fprintf(stderr, "ERROR: #include malformado em \"%s\":%d.\n", path.c_str(), line_number);
+                return false;
+            }
+            const std::string inc_path = dir + line.substr(q0 + 1, q1 - q0 - 1);
+            out += "#line 1\n";
+            if (!ReadShaderSourceWithIncludes(inc_path, out, depth + 1))
+            {
+                fprintf(stderr, "ERROR: Cannot open included file \"%s\" (from \"%s\":%d).\n",
+                        inc_path.c_str(), path.c_str(), line_number);
+                return false;
+            }
+            out += "#line " + std::to_string(line_number + 1) + "\n";
+            continue;
+        }
+
+        out += line;
+        out += '\n';
+    }
+    return true;
+}
+
 void LoadShader(const char* filename, GLuint shader_id)
 {
-    std::ifstream file;
-    try {
-        file.exceptions(std::ifstream::failbit);
-        file.open(filename);
-    } catch (std::exception& e) {
+    std::string str;
+    if (!ReadShaderSourceWithIncludes(filename, str, 0))
+    {
         fprintf(stderr, "ERROR: Cannot open file \"%s\".\n", filename);
         std::exit(EXIT_FAILURE);
     }
-    std::stringstream shader;
-    shader << file.rdbuf();
-    std::string str = shader.str();
     const GLchar* shader_string = str.c_str();
     const GLint   shader_string_length = static_cast<GLint>(str.length());
 
@@ -6200,6 +6230,12 @@ GLuint CreateGpuProgram(GLuint vertex_shader_id, GLuint fragment_shader_id)
         delete[] log;
         fprintf(stderr, "%s", output.c_str());
     }
+
+    // Liga os blocos de uniforms compartilhados (gfx/uniform_blocks.h) aos seus
+    // binding points. Programas que não declaram o bloco simplesmente o ignoram.
+    const GLuint lighting_block = glGetUniformBlockIndex(program_id, gfx::kLightingBlockName);
+    if (lighting_block != GL_INVALID_INDEX)
+        glUniformBlockBinding(program_id, lighting_block, gfx::kLightingBlockBinding);
 
     glDeleteShader(vertex_shader_id);
     glDeleteShader(fragment_shader_id);

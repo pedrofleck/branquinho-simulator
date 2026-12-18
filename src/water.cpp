@@ -732,7 +732,7 @@ void Water::Draw(
     glUniformMatrix4fv(m_ViewUniform,       1, GL_FALSE, glm::value_ptr(view));
     glUniformMatrix4fv(m_ProjectionUniform, 1, GL_FALSE, glm::value_ptr(projection));
 
-    lighting.ApplyUniforms(m_ProgramID, fog_enabled, focus_pos);
+    lighting.UploadUniformBlock(fog_enabled, focus_pos);
 
     glUniform1f(m_TimeUniform,          m_Time);
     glUniform3fv(m_CameraPosUniform,    1, glm::value_ptr(camera_pos));

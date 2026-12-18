@@ -24,6 +24,7 @@
 #include <GLFW/glfw3.h>
 #include <glm/gtc/type_ptr.hpp>
 
+#include "gfx/uniform_blocks.h"
 #include "matrices.h"
 #include "scene.h"
 
@@ -53,7 +54,7 @@ Lighting::Lighting()
     , bus_high_beams_active(false)
     , bus_rear_lights_active(false)
     , bus_blinker_light_count(0)
-    , uniform_cache_count(0)
+    , lighting_ubo(0)
     , glare_gl_initialized(false)
     , glare_program_id(0)
     , glare_vao(0)
@@ -372,99 +373,39 @@ void Lighting::OnKey(int key, int action)
 }
 
 // ----------------------------------------------------------------------------
-// ApplyUniforms()
-// Transfere o estado de iluminação da CPU para a memória da GPU (Fragment Shader)
-// através de variáveis uniformes declaradas em shader_fragment.glsl.
+// UploadUniformBlock()
+// Transfere o estado de iluminação da CPU para a GPU em um único Uniform Buffer
+// (std140, gfx::LightingBlock), lido por todos os shaders que incluem
+// src/shaders/include/lighting_block.glsl (cena, água, fumaça e impostores).
 // ----------------------------------------------------------------------------
-void Lighting::InvalidateUniformCache() const
+void Lighting::UploadUniformBlock(bool fog_enabled, glm::vec3 focus_pos) const
 {
-    uniform_cache_count = 0;
-}
+    gfx::LightingBlock block = {};
 
-const Lighting::ProgramUniformCache& Lighting::GetOrBuildUniformCache(GLuint program_id) const
-{
-    for (int i = 0; i < uniform_cache_count; ++i)
-    {
-        if (uniform_cache[i].program_id == program_id)
-            return uniform_cache[i];
-    }
-
-    int slot = uniform_cache_count;
-    if (slot < kMaxCachedPrograms)
-        ++uniform_cache_count;
-    else
-        slot = kMaxCachedPrograms - 1;
-
-    ProgramUniformCache& c = uniform_cache[slot];
-    c.program_id         = program_id;
-    c.sun_direction      = glGetUniformLocation(program_id, "sun_direction");
-    c.sun_color          = glGetUniformLocation(program_id, "sun_color");
-    c.ambient_color      = glGetUniformLocation(program_id, "ambient_color");
-    c.fog_color          = glGetUniformLocation(program_id, "fog_color");
-    c.fog_density        = glGetUniformLocation(program_id, "fog_density");
-    c.street_lamp_factor = glGetUniformLocation(program_id, "street_lamp_factor");
-    c.num_point_lights   = glGetUniformLocation(program_id, "num_point_lights");
-
-    char name_buf[64];
-    for (int i = 0; i < kMaxPointLightsCache; ++i)
-    {
-        PointLightUniformLocs& pl = c.point_lights[i];
-        std::snprintf(name_buf, sizeof(name_buf), "point_lights[%d].position", i);
-        pl.position = glGetUniformLocation(program_id, name_buf);
-        std::snprintf(name_buf, sizeof(name_buf), "point_lights[%d].direction", i);
-        pl.direction = glGetUniformLocation(program_id, name_buf);
-        std::snprintf(name_buf, sizeof(name_buf), "point_lights[%d].color", i);
-        pl.color = glGetUniformLocation(program_id, name_buf);
-        std::snprintf(name_buf, sizeof(name_buf), "point_lights[%d].intensity", i);
-        pl.intensity = glGetUniformLocation(program_id, name_buf);
-        std::snprintf(name_buf, sizeof(name_buf), "point_lights[%d].constant", i);
-        pl.constant = glGetUniformLocation(program_id, name_buf);
-        std::snprintf(name_buf, sizeof(name_buf), "point_lights[%d].linear", i);
-        pl.linear = glGetUniformLocation(program_id, name_buf);
-        std::snprintf(name_buf, sizeof(name_buf), "point_lights[%d].quadratic", i);
-        pl.quadratic = glGetUniformLocation(program_id, name_buf);
-        std::snprintf(name_buf, sizeof(name_buf), "point_lights[%d].inner_cutoff_cos", i);
-        pl.inner_cutoff_cos = glGetUniformLocation(program_id, name_buf);
-        std::snprintf(name_buf, sizeof(name_buf), "point_lights[%d].outer_cutoff_cos", i);
-        pl.outer_cutoff_cos = glGetUniformLocation(program_id, name_buf);
-    }
-    return c;
-}
-
-void Lighting::ApplyUniforms(GLuint gpu_program_id, bool fog_enabled, glm::vec3 focus_pos) const
-{
-    const ProgramUniformCache& uc = GetOrBuildUniformCache(gpu_program_id);
-
-    glm::vec4 sun_dir = GetSunDirection();
-    glm::vec3 sun_col = GetSunColor();
-    glm::vec3 amb_col = GetAmbientColor();
-    glm::vec3 fog_col = GetSkyColor();
-    float effective_fog_density = fog_enabled ? GetEffectiveFogDensity() : 0.0f;
     const float lamp_factor = GetStreetLampFactor();
+    block.sun_direction      = GetSunDirection();
+    block.sun_color          = GetSunColor();
+    block.street_lamp_factor = lamp_factor;
+    block.ambient_color      = GetAmbientColor();
+    block.fog_density        = fog_enabled ? GetEffectiveFogDensity() : 0.0f;
+    block.fog_color          = GetSkyColor();
 
-    if (uc.sun_direction >= 0)      glUniform4fv(uc.sun_direction, 1, glm::value_ptr(sun_dir));
-    if (uc.sun_color >= 0)          glUniform3fv(uc.sun_color,     1, glm::value_ptr(sun_col));
-    if (uc.ambient_color >= 0)      glUniform3fv(uc.ambient_color, 1, glm::value_ptr(amb_col));
-    if (uc.fog_color >= 0)          glUniform3fv(uc.fog_color,     1, glm::value_ptr(fog_col));
-    if (uc.fog_density >= 0)        glUniform1f(uc.fog_density,   effective_fog_density);
-    if (uc.street_lamp_factor >= 0) glUniform1f(uc.street_lamp_factor, lamp_factor);
-
-    // Helper local para enviar uma única estrutura PointLight ao array do shader usando locations cacheadas
+    // Helper local que copia uma PointLight para o próximo slot do bloco
     auto UploadPointLight = [&](int idx, const PointLight& pl)
     {
-        const PointLightUniformLocs& loc = uc.point_lights[idx];
-        if (loc.position >= 0)         glUniform3fv(loc.position,   1, glm::value_ptr(pl.position));
-        if (loc.direction >= 0)        glUniform3fv(loc.direction,  1, glm::value_ptr(pl.direction));
-        if (loc.color >= 0)            glUniform3fv(loc.color,      1, glm::value_ptr(pl.color));
-        if (loc.intensity >= 0)        glUniform1f(loc.intensity,        pl.intensity);
-        if (loc.constant >= 0)         glUniform1f(loc.constant,         pl.constant);
-        if (loc.linear >= 0)           glUniform1f(loc.linear,           pl.linear);
-        if (loc.quadratic >= 0)        glUniform1f(loc.quadratic,        pl.quadratic);
-        if (loc.inner_cutoff_cos >= 0) glUniform1f(loc.inner_cutoff_cos, pl.inner_cutoff_cos);
-        if (loc.outer_cutoff_cos >= 0) glUniform1f(loc.outer_cutoff_cos, pl.outer_cutoff_cos);
+        gfx::PointLightStd140& dst = block.point_lights[idx];
+        dst.position         = pl.position;
+        dst.intensity        = pl.intensity;
+        dst.direction        = pl.direction;
+        dst.constant         = pl.constant;
+        dst.color            = pl.color;
+        dst.linear           = pl.linear;
+        dst.quadratic        = pl.quadratic;
+        dst.inner_cutoff_cos = pl.inner_cutoff_cos;
+        dst.outer_cutoff_cos = pl.outer_cutoff_cos;
     };
 
-    const int kMaxPointLights = 24;
+    const int kMaxPointLights = gfx::kMaxPointLights;
     int total_sent = 0;
 
     // 1. Faróis do ônibus têm prioridade absoluta (não podem ser deslocados pelos postes)
@@ -540,8 +481,16 @@ void Lighting::ApplyUniforms(GLuint gpu_program_id, bool fog_enabled, glm::vec3 
         }
     }
 
-    if (uc.num_point_lights >= 0)
-        glUniform1i(uc.num_point_lights, total_sent);
+    block.num_point_lights = total_sent;
+
+    // Reespecificar o buffer inteiro a cada passada ("orphaning") evita que a CPU
+    // espere a GPU terminar de ler o conteúdo da passada anterior.
+    if (lighting_ubo == 0)
+        glGenBuffers(1, &lighting_ubo);
+    glBindBuffer(GL_UNIFORM_BUFFER, lighting_ubo);
+    glBufferData(GL_UNIFORM_BUFFER, sizeof(block), &block, GL_STREAM_DRAW);
+    glBindBuffer(GL_UNIFORM_BUFFER, 0);
+    glBindBufferBase(GL_UNIFORM_BUFFER, gfx::kLightingBlockBinding, lighting_ubo);
 }
 
 // ----------------------------------------------------------------------------
@@ -1492,6 +1441,7 @@ void Lighting::WarmupGpu(int fb_width, int fb_height)
 void Lighting::Destroy()
 {
     DestroySunFramebuffers();
+    if (lighting_ubo != 0) { glDeleteBuffers(1, &lighting_ubo); lighting_ubo = 0; }
     if (sun_vbo != 0) { glDeleteBuffers(1, &sun_vbo); sun_vbo = 0; }
     if (sun_vao != 0) { glDeleteVertexArrays(1, &sun_vao); sun_vao = 0; }
     if (sun_disc_program_id != 0) { glDeleteProgram(sun_disc_program_id); sun_disc_program_id = 0; }

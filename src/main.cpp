@@ -401,7 +401,6 @@ int main(int argc, char* argv[])
                                  bool             include_ghost,
                                  bool             reduced_detail,
                                  bool             is_water_refl,
-                                 bool             fog_enabled,
                                  const glm::vec4& pass_clip_plane) {
         glUniformMatrix4fv(g_view_uniform, 1, GL_FALSE, glm::value_ptr(pass_view));
         glUniformMatrix4fv(g_projection_uniform, 1, GL_FALSE, glm::value_ptr(pass_projection));
@@ -446,7 +445,6 @@ int main(int argc, char* argv[])
             reduced_detail ? ((tree_r <= 0.0f) ? 120.0f : std::min(tree_r, 120.0f)) : tree_r,
             reduced_detail,
             is_water_refl,
-            fog_enabled,
             pass_clip_plane
         );
         if (!g_SatelliteTerrainMode)
@@ -502,11 +500,11 @@ int main(int argc, char* argv[])
                 glClearColor(w_sky_color.r, w_sky_color.g, w_sky_color.b, 1.0f);
                 glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
                 glUseProgram(g_GpuProgramID);
-                g_Lighting.ApplyUniforms(g_GpuProgramID, true, w_focus_pos);
+                g_Lighting.UploadUniformBlock(true, w_focus_pos);
                 if (g_has_satellite_texture_uniform >= 0) glUniform1i(g_has_satellite_texture_uniform, 0);
                 if (g_has_water_system_uniform >= 0)      glUniform1i(g_has_water_system_uniform, 0);
                 if (g_clip_plane_uniform >= 0)            glUniform4f(g_clip_plane_uniform, 0.0f, 0.0f, 0.0f, 0.0f);
-                renderOpaqueScene(m_view, m_proj, m_cam_pos, g_Bus.position, w_focus_pos, false, false, true, false, true, glm::vec4(0.0f));
+                renderOpaqueScene(m_view, m_proj, m_cam_pos, g_Bus.position, w_focus_pos, false, false, true, false, glm::vec4(0.0f));
                 g_Skybox.Draw(m_view, m_proj, g_Lighting, true, 0.0f);
                 g_Lighting.DrawSunSkyDisc(m_view, m_proj);
                 g_Mirrors.EndPass(i);
@@ -520,7 +518,7 @@ int main(int argc, char* argv[])
             glClearColor(w_sky_color.r, w_sky_color.g, w_sky_color.b, 1.0f);
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
             glUseProgram(g_GpuProgramID);
-            g_Lighting.ApplyUniforms(g_GpuProgramID, true, w_focus_pos);
+            g_Lighting.UploadUniformBlock(true, w_focus_pos);
             if (g_has_satellite_texture_uniform >= 0) glUniform1i(g_has_satellite_texture_uniform, 0);
             if (g_has_water_system_uniform >= 0)      glUniform1i(g_has_water_system_uniform, 1);
             const glm::vec4 w_refl_clip(0.0f, 1.0f, 0.0f, -g_Water.GetWaterPlaneY() + 0.12f);
@@ -528,7 +526,7 @@ int main(int argc, char* argv[])
             glEnable(GL_CLIP_DISTANCE0);
             const glm::mat4 refl_view = g_Water.ComputeReflectionViewMatrix(g_Camera, g_Bus);
             const glm::vec3 refl_cam_pos(w_cam_pos.x, 2.0f * g_Water.GetWaterPlaneY() - w_cam_pos.y, w_cam_pos.z);
-            renderOpaqueScene(refl_view, w_projection, refl_cam_pos, g_Bus.position, w_focus_pos, false, false, false, true, true, w_refl_clip);
+            renderOpaqueScene(refl_view, w_projection, refl_cam_pos, g_Bus.position, w_focus_pos, false, false, false, true, w_refl_clip);
             glDisable(GL_CLIP_DISTANCE0);
             g_Skybox.Draw(refl_view, w_projection, g_Lighting, true, 0.0f);
             g_Lighting.DrawSunSkyDisc(refl_view, w_projection);
@@ -540,11 +538,11 @@ int main(int argc, char* argv[])
         glClearColor(w_sky_color.r, w_sky_color.g, w_sky_color.b, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         glUseProgram(g_GpuProgramID);
-        g_Lighting.ApplyUniforms(g_GpuProgramID, true, w_focus_pos);
+        g_Lighting.UploadUniformBlock(true, w_focus_pos);
         if (g_has_satellite_texture_uniform >= 0) glUniform1i(g_has_satellite_texture_uniform, 0);
         if (g_has_water_system_uniform >= 0)      glUniform1i(g_has_water_system_uniform, w_water_active ? 1 : 0);
         if (g_clip_plane_uniform >= 0)            glUniform4f(g_clip_plane_uniform, 0.0f, 0.0f, 0.0f, 0.0f);
-        renderOpaqueScene(w_view, w_projection, w_cam_pos, g_Bus.position, w_focus_pos, false, false, false, false, true, glm::vec4(0.0f));
+        renderOpaqueScene(w_view, w_projection, w_cam_pos, g_Bus.position, w_focus_pos, false, false, false, false, glm::vec4(0.0f));
         g_Skybox.Draw(w_view, w_projection, g_Lighting, true, 0.0f);
         g_Lighting.DrawSunSkyDisc(w_view, w_projection);
         glUseProgram(g_GpuProgramID);
@@ -732,14 +730,14 @@ int main(int argc, char* argv[])
                 glClearColor(sky_color.r, sky_color.g, sky_color.b, 1.0f);
                 glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
                 glUseProgram(g_GpuProgramID);
-                g_Lighting.ApplyUniforms(g_GpuProgramID, !is_free_cam, active_focus_pos);
+                g_Lighting.UploadUniformBlock(!is_free_cam, active_focus_pos);
                 if (g_has_satellite_texture_uniform >= 0)
                     glUniform1i(g_has_satellite_texture_uniform, 0);
                 if (g_has_water_system_uniform >= 0)
                     glUniform1i(g_has_water_system_uniform, 0);
                 if (g_clip_plane_uniform >= 0)
                     glUniform4f(g_clip_plane_uniform, 0.0f, 0.0f, 0.0f, 0.0f);
-                renderOpaqueScene(mirror_view, mirror_proj, mirror_cam_pos, tree_cull_source, active_focus_pos, is_free_cam, false, true, false, !is_free_cam, glm::vec4(0.0f));
+                renderOpaqueScene(mirror_view, mirror_proj, mirror_cam_pos, tree_cull_source, active_focus_pos, is_free_cam, false, true, false, glm::vec4(0.0f));
                 g_Skybox.Draw(mirror_view, mirror_proj, g_Lighting, !is_free_cam, static_cast<float>(curTime));
                 g_Lighting.DrawSunSkyDisc(mirror_view, mirror_proj);
                 g_Mirrors.EndPass(i);
@@ -754,7 +752,7 @@ int main(int argc, char* argv[])
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
             glUseProgram(g_GpuProgramID);
-            g_Lighting.ApplyUniforms(g_GpuProgramID, !is_free_cam, active_focus_pos);
+            g_Lighting.UploadUniformBlock(!is_free_cam, active_focus_pos);
             if (g_has_satellite_texture_uniform >= 0)
                 glUniform1i(g_has_satellite_texture_uniform, 0);
             if (g_has_water_system_uniform >= 0)
@@ -766,7 +764,7 @@ int main(int argc, char* argv[])
             glEnable(GL_CLIP_DISTANCE0);
             glm::mat4 refl_view = g_Water.ComputeReflectionViewMatrix(g_Camera, g_Bus);
             glm::vec3 refl_cam_pos(cam_pos.x, 2.0f * g_Water.GetWaterPlaneY() - cam_pos.y, cam_pos.z);
-            renderOpaqueScene(refl_view, projection, refl_cam_pos, tree_cull_source, active_focus_pos, is_free_cam, false, false, true, !is_free_cam, water_clip);
+            renderOpaqueScene(refl_view, projection, refl_cam_pos, tree_cull_source, active_focus_pos, is_free_cam, false, false, true, water_clip);
             glDisable(GL_CLIP_DISTANCE0);
 
             // Desenha o skybox e o disco solar no céu para aparecerem refletidos na superfície do lago
@@ -786,7 +784,7 @@ int main(int argc, char* argv[])
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
         glUseProgram(g_GpuProgramID);
-        g_Lighting.ApplyUniforms(g_GpuProgramID, !is_free_cam && !is_satellite_mode, active_focus_pos);
+        g_Lighting.UploadUniformBlock(!is_free_cam && !is_satellite_mode, active_focus_pos);
         if (g_has_satellite_texture_uniform >= 0)
             glUniform1i(g_has_satellite_texture_uniform, is_satellite_mode ? 1 : 0);
         if (g_has_water_system_uniform >= 0)
@@ -794,7 +792,7 @@ int main(int argc, char* argv[])
         if (g_clip_plane_uniform >= 0)
             glUniform4f(g_clip_plane_uniform, 0.0f, 0.0f, 0.0f, 0.0f);
 
-        renderOpaqueScene(view, projection, cam_pos, tree_cull_source, active_focus_pos, is_free_cam, true, false, false, !is_free_cam && !is_satellite_mode, glm::vec4(0.0f));
+        renderOpaqueScene(view, projection, cam_pos, tree_cull_source, active_focus_pos, is_free_cam, true, false, false, glm::vec4(0.0f));
 
         // Skybox HDR dinâmico + Sol visual no céu (z = 1.0, ocluídos por montanhas/prédios/árvores e visíveis através dos vidros/água)
         g_Skybox.Draw(view, projection, g_Lighting, !is_free_cam && !is_satellite_mode, static_cast<float>(curTime));
@@ -1298,7 +1296,6 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
         if (key == GLFW_KEY_R && action == GLFW_PRESS)
         {
             LoadShadersFromFiles();
-            g_Lighting.InvalidateUniformCache();
             g_AntiAliasing.ReloadShaders();
             g_Water.ReloadShaders();
             g_Smoke.ReloadShaders();

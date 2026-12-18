@@ -77,29 +77,8 @@ uniform vec4 u_Ripples[MAX_WATER_RIPPLES]; // (x, z, startTime, strength)
 #define MAX_WATER_WAKES 64 // igual a Water::kMaxWakePoints
 uniform vec4 u_WakePoints[MAX_WATER_WAKES]; // esteira dos patos: (x, z, startTime, strength)
 
-// Iluminação solar, postes, faróis e névoa (mesmos uniforms de shader_fragment.glsl)
-uniform vec4  sun_direction;
-uniform vec3  sun_color;
-uniform vec3  ambient_color;
-uniform vec3  fog_color;
-uniform float fog_density;
-
-struct PointLight
-{
-    vec3  position;
-    vec3  direction;
-    vec3  color;
-    float intensity;
-    float constant;
-    float linear;
-    float quadratic;
-    float inner_cutoff_cos;
-    float outer_cutoff_cos;
-};
-
-#define MAX_POINT_LIGHTS 24
-uniform int        num_point_lights;
-uniform PointLight point_lights[MAX_POINT_LIGHTS];
+// Iluminação solar, postes, faróis e névoa (mesmo bloco de shader_fragment.glsl)
+#include "include/lighting_block.glsl"
 
 const vec3  LAMP_COLOR          = vec3(1.00, 0.82, 0.50);
 const float LAMP_INTENSITY      = 3.0;

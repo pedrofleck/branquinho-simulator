@@ -25,29 +25,8 @@ const float HEADLIGHT_INTENSITY       = 4.5;
 const float HEADLIGHT_SPILL_INTENSITY = 0.18;
 const float HEADLIGHT_SPILL_COS       = 0.45;
 
-struct PointLight
-{
-    vec3  position;
-    vec3  direction;
-    vec3  color;
-    float intensity;
-    float constant;
-    float linear;
-    float quadratic;
-    float inner_cutoff_cos;
-    float outer_cutoff_cos;
-};
-
-#define MAX_POINT_LIGHTS 24
-uniform int        num_point_lights;
-uniform PointLight point_lights[MAX_POINT_LIGHTS];
-
-uniform vec4  sun_direction;
-uniform vec3  sun_color;
-uniform vec3  ambient_color;
-uniform float street_lamp_factor;
-uniform vec3  fog_color;
-uniform float fog_density;
+// Iluminação solar, postes, faróis e névoa (mesmo bloco de shader_fragment.glsl)
+#include "include/lighting_block.glsl"
 
 uniform vec3      camera_pos;
 uniform sampler2D SmokeTex;

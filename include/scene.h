@@ -284,7 +284,6 @@ void DrawTreeForest(
     float            radius           = -1.0f,
     bool             reduced_detail   = false,
     bool             water_reflection = false,
-    bool             fog_enabled      = true,
     const glm::vec4& clip_plane       = glm::vec4(0.0f)
 );
 void ReloadTreeImpostorShader();

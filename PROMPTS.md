@@ -601,3 +601,9 @@ PROMPT: A água está reagindo demais com os patos, ela deveria deixar um traça
 # Roadmap Vulkan: Fase 0 (C++20, dependências via CMake, GLM)
 
 PROMPT: Leia o ROADMAP_VULKAN.md. Você vai dar início à implementação, começando pela fase zero. Me diga brevemente o que vc vai alterar e em quais arquivos antes de começar. Não faça commit.
+
+---
+
+# Roadmap Vulkan: Fase 1 (UBO de iluminação compartilhado)
+
+PROMPT: Pode continuar com a fase 1
