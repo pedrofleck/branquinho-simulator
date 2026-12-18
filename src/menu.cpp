@@ -106,80 +106,6 @@ inline float SettingsRowCy(int i)
     return kSettingsRowStartY - i * (kSettingsRowH + kSettingsRowGap);
 }
 
-const char* const kQuadVertexShader =
-    "#version 330 core\n"
-    "layout (location = 0) in vec4 aPosUV;\n"
-    "out vec2 vUV;\n"
-    "void main()\n"
-    "{\n"
-    "    gl_Position = vec4(aPosUV.xy, 0.0, 1.0);\n"
-    "    vUV = aPosUV.zw;\n"
-    "}\n";
-
-const char* const kPanelFragmentShader =
-    "#version 330 core\n"
-    "in vec2 vUV;\n"
-    "uniform vec2  uRectSize;\n"
-    "uniform float uRadius;\n"
-    "uniform vec4  uFillColor;\n"
-    "uniform vec4  uBorderColor;\n"
-    "uniform float uBorderWidth;\n"
-    "uniform float uAlpha;\n"
-    "out vec4 fragColor;\n"
-    "void main()\n"
-    "{\n"
-    "    vec2 halfSize = 0.5 * uRectSize;\n"
-    "    vec2 p = (vUV - 0.5) * uRectSize;\n"
-    "    float r = min(uRadius, min(halfSize.x, halfSize.y));\n"
-    "    vec2 q = abs(p) - (halfSize - vec2(r));\n"
-    "    float dist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;\n"
-    "    float aa = max(fwidth(dist), 1.0);\n"
-    "    float outerAlpha = 1.0 - smoothstep(-aa * 0.5, aa * 0.5, dist);\n"
-    "    if (outerAlpha <= 0.001)\n"
-    "        discard;\n"
-    "    float innerMask = (uBorderWidth > 0.0)\n"
-    "        ? smoothstep(-uBorderWidth - aa * 0.5, -uBorderWidth + aa * 0.5, dist)\n"
-    "        : 0.0;\n"
-    "    vec4 col = mix(uFillColor, uBorderColor, innerMask);\n"
-    "    fragColor = vec4(col.rgb, col.a * outerAlpha * uAlpha);\n"
-    "}\n";
-
-const char* const kTexFragmentShader =
-    "#version 330 core\n"
-    "in vec2 vUV;\n"
-    "uniform sampler2D uTex;\n"
-    "uniform vec4  uTint;\n"
-    "uniform float uVignette;\n"
-    "uniform float uLeftGradient;\n"
-    "uniform float uAlpha;\n"
-    "out vec4 fragColor;\n"
-    "void main()\n"
-    "{\n"
-    "    vec4 texCol = texture(uTex, vUV);\n"
-    "    vec2 d = vUV - vec2(0.5);\n"
-    "    float vig = 1.0 - uVignette * dot(d, d) * 1.6;\n"
-    "    vig = clamp(vig, 0.25, 1.0);\n"
-    "    float leftDark = 1.0 - uLeftGradient * smoothstep(0.68, 0.0, vUV.x);\n"
-    "    fragColor = vec4(texCol.rgb * uTint.rgb * vig * leftDark, texCol.a * uTint.a * uAlpha);\n"
-    "}\n";
-
-const char* const kBlurFragmentShader =
-    "#version 330 core\n"
-    "in vec2 vUV;\n"
-    "uniform sampler2D uTex;\n"
-    "uniform vec2 uDir;\n"
-    "out vec4 fragColor;\n"
-    "void main()\n"
-    "{\n"
-    "    vec3 sum = texture(uTex, vUV).rgb * 0.227027;\n"
-    "    sum += texture(uTex, vUV + uDir * 1.384615).rgb * 0.316216;\n"
-    "    sum += texture(uTex, vUV - uDir * 1.384615).rgb * 0.316216;\n"
-    "    sum += texture(uTex, vUV + uDir * 3.230769).rgb * 0.070270;\n"
-    "    sum += texture(uTex, vUV - uDir * 3.230769).rgb * 0.070270;\n"
-    "    fragColor = vec4(sum, 1.0);\n"
-    "}\n";
-
-
 gfx::TextureHandle LoadMenuBackgroundTexture(const char* primaryPath, const char* fallbackPath)
 {
     stbi_set_flip_vertically_on_load(true);
@@ -346,8 +272,8 @@ void MenuSystem::Init(int fbW, int fbH)
     m_FbW = std::max(1, fbW);
     m_FbH = std::max(1, fbH);
 
-    // Os três programas compartilham o vertex shader do quad (x, y, u, v)
-    m_PanelProgram = gfx::CreateProgramFromSource(kQuadVertexShader, kPanelFragmentShader, "menu panel");
+    // Os três programas compartilham o vertex shader do quad (x, y, u, v) da UI
+    m_PanelProgram = gfx::CreateProgramFromFiles("../../src/shaders/shader_ui_quad_vertex.glsl", "../../src/shaders/shader_ui_panel_fragment.glsl");
     if (m_PanelProgram)
     {
         m_PanelRectSizeLoc    = gfx::GetUniformLocation(m_PanelProgram, "uRectSize");
@@ -357,7 +283,7 @@ void MenuSystem::Init(int fbW, int fbH)
         m_PanelBorderWidthLoc = gfx::GetUniformLocation(m_PanelProgram, "uBorderWidth");
         m_PanelAlphaLoc       = gfx::GetUniformLocation(m_PanelProgram, "uAlpha");
     }
-    m_TexProgram = gfx::CreateProgramFromSource(kQuadVertexShader, kTexFragmentShader, "menu texture");
+    m_TexProgram = gfx::CreateProgramFromFiles("../../src/shaders/shader_ui_quad_vertex.glsl", "../../src/shaders/shader_ui_texture_fragment.glsl");
     if (m_TexProgram)
     {
         m_TexSamplerLoc  = gfx::GetUniformLocation(m_TexProgram, "uTex");
@@ -366,7 +292,7 @@ void MenuSystem::Init(int fbW, int fbH)
         m_TexLeftGradLoc = gfx::GetUniformLocation(m_TexProgram, "uLeftGradient");
         m_TexAlphaLoc    = gfx::GetUniformLocation(m_TexProgram, "uAlpha");
     }
-    m_BlurProgram = gfx::CreateProgramFromSource(kQuadVertexShader, kBlurFragmentShader, "menu blur");
+    m_BlurProgram = gfx::CreateProgramFromFiles("../../src/shaders/shader_ui_quad_vertex.glsl", "../../src/shaders/shader_ui_blur_fragment.glsl");
     if (m_BlurProgram)
     {
         m_BlurTexLoc  = gfx::GetUniformLocation(m_BlurProgram, "uTex");

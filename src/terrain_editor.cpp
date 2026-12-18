@@ -398,27 +398,6 @@ void ComputeMetricEDT(const std::vector<unsigned char>& mask, int w, int h, floa
     }
 }
 
-const char* kOverlayVS = R"(
-#version 330 core
-layout (location = 0) in vec3 a_pos;
-layout (location = 1) in vec4 a_col;
-uniform mat4 u_view;
-uniform mat4 u_proj;
-out vec4 v_col;
-void main() {
-    v_col = a_col;
-    gl_Position = u_proj * u_view * vec4(a_pos, 1.0);
-}
-)";
-
-const char* kOverlayFS = R"(
-#version 330 core
-in vec4 v_col;
-out vec4 FragColor;
-void main() {
-    FragColor = v_col;
-}
-)";
 } // namespace
 
 TerrainEditor::TerrainEditor()
@@ -578,7 +557,7 @@ void TerrainEditor::EnsureOverlayGL()
     if (overlay_prog)
         return;
 
-    overlay_prog = gfx::CreateProgramFromSource(kOverlayVS, kOverlayFS, "terrain editor overlay");
+    overlay_prog = gfx::CreateProgramFromFiles("../../src/shaders/shader_editor_overlay_vertex.glsl", "../../src/shaders/shader_editor_overlay_fragment.glsl");
 
     overlay_view_loc = gfx::GetUniformLocation(overlay_prog, "u_view");
     overlay_proj_loc = gfx::GetUniformLocation(overlay_prog, "u_proj");

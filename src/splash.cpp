@@ -27,37 +27,6 @@ namespace
 
 const std::uint32_t kSplashTextureUnit = 30;
 
-const char* const kSplashVertexShaderSource =
-    "#version 330 core\n"
-    "layout (location = 0) in vec4 aPosUV;\n"
-    "out vec2 vUV;\n"
-    "void main()\n"
-    "{\n"
-    "    gl_Position = vec4(aPosUV.xy, 0.0, 1.0);\n"
-    "    vUV = aPosUV.zw;\n"
-    "}\n";
-
-const char* const kSplashFragmentShaderSource =
-    "#version 330 core\n"
-    "uniform sampler2D uTex;\n"
-    "uniform float uAlpha;\n"
-    "uniform int uUseTexture;\n"
-    "uniform vec4 uColor;\n"
-    "in vec2 vUV;\n"
-    "out vec4 fragColor;\n"
-    "void main()\n"
-    "{\n"
-    "    if (uUseTexture != 0)\n"
-    "    {\n"
-    "        fragColor = texture(uTex, vUV) * uAlpha;\n"
-    "    }\n"
-    "    else\n"
-    "    {\n"
-    "        float a = uColor.a * uAlpha;\n"
-    "        fragColor = vec4(uColor.rgb * a, a);\n"
-    "    }\n"
-    "}\n";
-
 bool LoadPremultipliedRGBA(const char* primaryPath, const char* fallbackPath,
                            gfx::TextureHandle& outId, int& outWidth, int& outHeight)
 {
@@ -179,7 +148,7 @@ bool SplashScreen::Init()
     if (m_Initialized)
         return true;
 
-    m_Program = gfx::CreateProgramFromSource(kSplashVertexShaderSource, kSplashFragmentShaderSource, "splash");
+    m_Program = gfx::CreateProgramFromFiles("../../src/shaders/shader_ui_quad_vertex.glsl", "../../src/shaders/shader_splash_fragment.glsl");
     if (!m_Program)
         return false;
     m_TexUniform = gfx::GetUniformLocation(m_Program, "uTex");

@@ -4479,47 +4479,7 @@ static void BakeTreeImpostorAtlas()
         g_TreeImpostorTexArray = gfx::CreateTexture(desc, gfx::PixelData::RGBA_U8, nullptr);
     }
 
-    const char* vs_bake_src = R"glsl(
-        #version 330 core
-        layout (location = 0) in vec4 aPos;
-        layout (location = 2) in vec2 aUv;
-        uniform mat4 u_mvp;
-        uniform float u_y_min;
-        uniform float u_y_max;
-        out vec2  v_uv;
-        out float v_h_norm;
-        void main()
-        {
-            gl_Position = u_mvp * aPos;
-            v_uv        = aUv;
-            v_h_norm    = clamp((aPos.y - u_y_min) / max(u_y_max - u_y_min, 0.1), 0.0, 1.0);
-        }
-    )glsl";
-
-    const char* fs_bake_src = R"glsl(
-        #version 330 core
-        in vec2  v_uv;
-        in float v_h_norm;
-        uniform sampler2D MaterialDiffuseTex;
-        uniform int       use_tex;
-        uniform vec3      u_kd;
-        out vec4 FragColor;
-        void main()
-        {
-            vec3 albedo = u_kd;
-            if (use_tex == 1)
-            {
-                vec4 tex = texture(MaterialDiffuseTex, v_uv);
-                if (tex.a < 0.42)
-                    discard;
-                albedo *= tex.rgb;
-            }
-            float ao = mix(0.45, 1.08, smoothstep(0.0, 0.85, v_h_norm));
-            FragColor = vec4(pow(max(albedo * ao, vec3(0.0)), vec3(1.0 / 2.2)), 1.0);
-        }
-    )glsl";
-
-    gfx::ProgramHandle bake_prog = gfx::CreateProgramFromSource(vs_bake_src, fs_bake_src, "tree impostor bake");
+    gfx::ProgramHandle bake_prog = gfx::CreateProgramFromFiles("../../src/shaders/shader_tree_impostor_bake_vertex.glsl", "../../src/shaders/shader_tree_impostor_bake_fragment.glsl");
 
     const gfx::UniformLocation loc_mvp   = gfx::GetUniformLocation(bake_prog, "u_mvp");
     const gfx::UniformLocation loc_ymin  = gfx::GetUniformLocation(bake_prog, "u_y_min");

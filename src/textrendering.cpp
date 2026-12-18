@@ -29,59 +29,6 @@
 #include "gfx/program.h"
 
 
-const char* const textvertexshader_source = ""
-"#version 330\n"
-"layout (location = 0) in vec4 position;\n"
-"out vec2 texCoords;\n"
-"void main()\n"
-"{\n"
-    "gl_Position = vec4(position.xy, 0, 1);\n"
-    "texCoords = position.zw;\n"
-"}\n"
-"\0";
-
-const char* const textfragmentshader_source = ""
-"#version 330\n"
-"uniform sampler2D tex;\n"
-"uniform vec4 text_color;\n"
-"in vec2 texCoords;\n"
-"out vec4 fragColor;\n"
-"void main()\n"
-"{\n"
-    "fragColor = vec4(text_color.rgb, text_color.a * texture(tex, texCoords).r);\n"
-"}\n"
-"\0";
-
-const char* const badgevertexshader_source = ""
-"#version 330\n"
-"layout (location = 0) in vec4 position;\n"
-"out vec2 localUV;\n"
-"void main()\n"
-"{\n"
-    "gl_Position = vec4(position.xy, 0.0, 1.0);\n"
-    "localUV = position.zw;\n"
-"}\n"
-"\0";
-
-const char* const badgefragmentshader_source = ""
-"#version 330\n"
-"uniform vec4 fill_color;\n"
-"uniform vec4 border_color;\n"
-"in vec2 localUV;\n"
-"out vec4 fragColor;\n"
-"void main()\n"
-"{\n"
-    "float d = length(localUV);\n"
-    "if (d > 1.0)\n"
-        "discard;\n"
-    "float aa = max(fwidth(d), 0.02);\n"
-    "float outer_mask = 1.0 - smoothstep(1.0 - aa, 1.0, d);\n"
-    "float border_t = smoothstep(0.82 - aa, 0.82 + aa, d);\n"
-    "vec4 col = mix(fill_color, border_color, border_t);\n"
-    "fragColor = vec4(col.rgb, col.a * outer_mask);\n"
-"}\n"
-"\0";
-
 gfx::DynamicQuad textQuad;   // Quad (x, y, s, t) de cada string
 gfx::ProgramHandle textprogram_id;
 gfx::TextureHandle texttexture_id;      // Atlas DejaVu (padrão)
@@ -104,7 +51,7 @@ void TextRendering_Init()
     sampling.wrap_v     = gfx::Wrap::ClampToEdge;
     text_sampler = gfx::CreateSampler(sampling);
 
-    textprogram_id = gfx::CreateProgramFromSource(textvertexshader_source, textfragmentshader_source, "text");
+    textprogram_id = gfx::CreateProgramFromFiles("../../src/shaders/shader_ui_quad_vertex.glsl", "../../src/shaders/shader_text_fragment.glsl");
 
     gfx::UniformLocation texttex_uniform;
     texttex_uniform = gfx::GetUniformLocation(textprogram_id, "tex");
@@ -133,7 +80,7 @@ void TextRendering_Init()
     // Quad e shaders para os ícones circulares (badges)
     badgeQuad = gfx::CreateDynamicQuad(gfx::QuadLayout::Vec4);
 
-    badgeprogram_id = gfx::CreateProgramFromSource(badgevertexshader_source, badgefragmentshader_source, "hud badge");
+    badgeprogram_id = gfx::CreateProgramFromFiles("../../src/shaders/shader_ui_quad_vertex.glsl", "../../src/shaders/shader_hud_badge_fragment.glsl");
     badge_fill_uniform = gfx::GetUniformLocation(badgeprogram_id, "fill_color");
     badge_border_uniform = gfx::GetUniformLocation(badgeprogram_id, "border_color");
 }

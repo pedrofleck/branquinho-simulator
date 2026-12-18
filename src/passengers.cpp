@@ -895,95 +895,9 @@ void PassengerSystem::InitGLResources()
         return;
     gl_initialized = true;
 
-    const char* cyl_vs = R"glsl(
-        #version 330 core
-        layout (location = 0) in vec3 aPos;
-        layout (location = 1) in vec2 aUv;
-        uniform mat4 u_mvp;
-        out vec2 v_uv;
-        void main()
-        {
-            v_uv = aUv;
-            gl_Position = u_mvp * vec4(aPos, 1.0);
-        }
-    )glsl";
+    cylinder_program_id = gfx::CreateProgramFromFiles("../../src/shaders/shader_stop_marker_vertex.glsl", "../../src/shaders/shader_stop_marker_fragment.glsl");
 
-    const char* cyl_fs = R"glsl(
-        #version 330 core
-        in vec2 v_uv;
-        uniform float u_time;
-        uniform float u_alpha;
-        uniform int   u_mode;
-        out vec4 FragColor;
-        void main()
-        {
-            if (u_mode == 0)
-            {
-                // Cilindro de luz GTA PS2: base suave e raios verticais subindo
-                float v = clamp(v_uv.y, 0.0, 1.0);
-                float theta = v_uv.x * 6.2831853;
-                float fade_v = pow(1.0 - v, 1.85);
-                float base_glow = exp(-v * 14.0);
-                float rays = 0.55 + 0.45 * sin(theta * 14.0 + sin(v * 3.0));
-                float rise = 0.65 + 0.35 * sin(v * 12.0 - u_time * 4.2);
-                float intensity = fade_v * (0.35 + 0.45 * rays * rise) + 0.45 * base_glow;
-                vec3 col = mix(vec3(0.08, 0.80, 0.24), vec3(0.55, 0.92, 0.62), base_glow);
-                float a = clamp(intensity * u_alpha, 0.0, 0.70);
-                FragColor = vec4(col, a);
-            }
-            else
-            {
-                // Anel luminoso no chão (r em [0, 1])
-                float r = clamp(v_uv.x, 0.0, 1.0);
-                float ring = smoothstep(0.62, 0.94, r) * (1.0 - smoothstep(0.95, 1.0, r));
-                float fill = pow(r, 1.8) * 0.14;
-                float pulse = 0.90 + 0.10 * sin(u_time * 4.5);
-                vec3 col = mix(vec3(0.08, 0.82, 0.25), vec3(0.60, 0.94, 0.68), ring);
-                float a = clamp((ring * 0.65 + fill) * pulse * u_alpha, 0.0, 0.70);
-                FragColor = vec4(col, a);
-            }
-        }
-    )glsl";
-
-    cylinder_program_id = gfx::CreateProgramFromSource(cyl_vs, cyl_fs, "stop marker");
-
-    const char* arrow_vs = R"glsl(
-        #version 330 core
-        layout (location = 0) in vec3 aPos;
-        layout (location = 1) in vec3 aNormal;
-        uniform mat4 u_model;
-        uniform mat4 u_proj;
-        out vec3 v_normal_view;
-        out vec3 v_pos_view;
-        void main()
-        {
-            vec4 pv = u_model * vec4(aPos, 1.0);
-            v_pos_view = pv.xyz;
-            v_normal_view = normalize(mat3(u_model) * aNormal);
-            gl_Position = u_proj * pv;
-        }
-    )glsl";
-
-    const char* arrow_fs = R"glsl(
-        #version 330 core
-        in vec3 v_normal_view;
-        in vec3 v_pos_view;
-        uniform vec3 u_color;
-        out vec4 FragColor;
-        void main()
-        {
-            vec3 n = normalize(v_normal_view);
-            vec3 l = normalize(vec3(0.35, 0.85, 0.45));
-            vec3 v = normalize(-v_pos_view);
-            float diff = max(dot(n, l), 0.0);
-            float rim  = pow(1.0 - max(dot(n, v), 0.0), 2.0);
-            vec3 rim_col = mix(u_color, vec3(1.0), 0.45);
-            vec3 lit_col = u_color * (0.45 + 0.65 * diff) + rim_col * (0.35 * rim);
-            FragColor = vec4(lit_col, 0.66);
-        }
-    )glsl";
-
-    arrow_program_id = gfx::CreateProgramFromSource(arrow_vs, arrow_fs, "next stop arrow");
+    arrow_program_id = gfx::CreateProgramFromFiles("../../src/shaders/shader_stop_arrow_vertex.glsl", "../../src/shaders/shader_stop_arrow_fragment.glsl");
 
     // 1. Cilindro aberto (48 segmentos radiais)
     const int segs = 48;

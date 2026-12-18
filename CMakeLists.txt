@@ -186,12 +186,26 @@ if(BRANQUINHO_BUILD_SPIRV)
 
   # nome  vertex  fragment
   set(SHADER_PROGRAMS
-    scene          shader_vertex.glsl               shader_fragment.glsl
-    water          shader_water_vertex.glsl         shader_water_fragment.glsl
-    skybox         shader_skybox_vertex.glsl        shader_skybox_fragment.glsl
-    smoke          shader_smoke_vertex.glsl         shader_smoke_fragment.glsl
-    tree_impostor  shader_tree_impostor_vertex.glsl shader_tree_impostor_fragment.glsl
-    fxaa           shader_fxaa_vertex.glsl          shader_fxaa_fragment.glsl
+    scene              shader_vertex.glsl                    shader_fragment.glsl
+    water              shader_water_vertex.glsl              shader_water_fragment.glsl
+    skybox             shader_skybox_vertex.glsl             shader_skybox_fragment.glsl
+    smoke              shader_smoke_vertex.glsl              shader_smoke_fragment.glsl
+    tree_impostor      shader_tree_impostor_vertex.glsl      shader_tree_impostor_fragment.glsl
+    fxaa               shader_fxaa_vertex.glsl               shader_fxaa_fragment.glsl
+    tree_impostor_bake shader_tree_impostor_bake_vertex.glsl shader_tree_impostor_bake_fragment.glsl
+    light_glare        shader_screen_quad_vertex.glsl        shader_light_glare_fragment.glsl
+    sun_disc           shader_sun_disc_vertex.glsl           shader_sun_disc_fragment.glsl
+    sun_occlusion      shader_screen_quad_vertex.glsl        shader_sun_occlusion_fragment.glsl
+    sun_rays           shader_screen_quad_vertex.glsl        shader_sun_rays_fragment.glsl
+    stop_marker        shader_stop_marker_vertex.glsl        shader_stop_marker_fragment.glsl
+    stop_arrow         shader_stop_arrow_vertex.glsl         shader_stop_arrow_fragment.glsl
+    editor_overlay     shader_editor_overlay_vertex.glsl     shader_editor_overlay_fragment.glsl
+    ui_panel           shader_ui_quad_vertex.glsl            shader_ui_panel_fragment.glsl
+    ui_texture         shader_ui_quad_vertex.glsl            shader_ui_texture_fragment.glsl
+    ui_blur            shader_ui_quad_vertex.glsl            shader_ui_blur_fragment.glsl
+    splash             shader_ui_quad_vertex.glsl            shader_splash_fragment.glsl
+    text               shader_ui_quad_vertex.glsl            shader_text_fragment.glsl
+    hud_badge          shader_ui_quad_vertex.glsl            shader_hud_badge_fragment.glsl
   )
 
   set(SHADER_DIR ${PROJECT_SOURCE_DIR}/src/shaders)

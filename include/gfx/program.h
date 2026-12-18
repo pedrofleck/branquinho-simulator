@@ -7,9 +7,11 @@
 //   gfx::UseProgram(prog);
 //   gfx::SetUniform(u_alpha, 0.5f);           // vale para o programa em uso
 //
-// Shaders de arquivo podem usar #include "caminho" (relativo ao arquivo) e os
-// blocos compartilhados de gfx/uniform_blocks.h são ligados automaticamente.
-// Shaders embutidos no código (UI, efeitos) usam CreateProgramFromSource.
+// Todos os shaders ficam em arquivos de src/shaders/ (fonte único OpenGL 3.3 /
+// Vulkan, ver gfx/shader_source.h e src/shaders/include/backend.glsl) e entram
+// na validação SPIR-V do build (SHADER_PROGRAMS no CMakeLists.txt). Podem usar
+// #include "caminho" (relativo ao arquivo) e os blocos compartilhados de
+// gfx/uniform_blocks.h são ligados automaticamente.
 //
 // Backend OpenGL: programa GLSL 330 e glUniform*.
 // Backend Vulkan (futuro): o par de shaders vira módulos SPIR-V de um pipeline;
@@ -47,7 +49,6 @@ struct UniformLocation
 // Retornam o handle nulo (e registram o log) se a compilação ou a ligação falhar.
 // Arquivo ausente encerra o programa, como antes.
 ProgramHandle   CreateProgramFromFiles(const char* vertex_path, const char* fragment_path);
-ProgramHandle   CreateProgramFromSource(const char* vertex_source, const char* fragment_source, const char* debug_name);
 void            DestroyProgram(ProgramHandle& program);
 
 // Programa usado pelos próximos draws (nulo = nenhum).

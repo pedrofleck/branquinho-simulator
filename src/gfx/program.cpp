@@ -139,15 +139,6 @@ ProgramHandle CreateProgramFromFiles(const char* vertex_path, const char* fragme
     return Link(vs, fs, fragment_path);
 }
 
-ProgramHandle CreateProgramFromSource(const char* vertex_source, const char* fragment_source, const char* debug_name)
-{
-    const std::string vs_name = std::string(debug_name) + " (vertex)";
-    const std::string fs_name = std::string(debug_name) + " (fragment)";
-    const GLuint vs = CompileStage(GL_VERTEX_SHADER,   vertex_source,   vs_name.c_str());
-    const GLuint fs = CompileStage(GL_FRAGMENT_SHADER, fragment_source, fs_name.c_str());
-    return Link(vs, fs, debug_name);
-}
-
 void DestroyProgram(ProgramHandle& program)
 {
     const GLuint id = Native(program);
