@@ -1,32 +1,35 @@
 #ifndef _MATRICES_H
 #define _MATRICES_H
 
+// ============================================================================
+// matrices.h - Transformações afins, câmera e projeções
+//
+// Originalmente estas funções eram implementadas à mão (exigência da disciplina
+// INF01047). Agora são uma fina camada de compatibilidade sobre o GLM: a
+// assinatura e o resultado numérico de cada função são os mesmos de antes
+// (verificado com testes de equivalência), então o código existente não muda.
+// Código novo pode usar o GLM diretamente (glm::translate, glm::quat, ...).
+//
+// Convenções preservadas (importante ao migrar chamadas para o GLM puro):
+//   - Matrix_Translate/Scale/Rotate_* criam a matriz do zero (glm::translate(M, v)
+//     multiplica sobre M).
+//   - Matrix_Perspective/Matrix_Orthographic recebem near/far NEGATIVOS (z da
+//     câmera, que olha para -Z), enquanto o GLM espera distâncias positivas.
+//   - As projeções usam profundidade NDC em [-1, 1] (OpenGL). Quando o backend
+//     Vulkan entrar, use as variantes _ZO do GLM em vez de mudar estas funções.
+// ============================================================================
+
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 
 #include <glm/mat4x4.hpp>
+#include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
+#include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
-// Esta função Matrix() auxilia na criação de matrizes usando a biblioteca GLM.
-// Note que em OpenGL (e GLM) as matrizes são definidas como "column-major",
-// onde os elementos da matriz são armazenadas percorrendo as COLUNAS da mesma.
-// Por exemplo, seja
-//
-//       [a b c]
-//   M = [d e f]
-//       [g h i]
-//
-// uma matriz 3x3. Em memória, na representação "column-major" de OpenGL, essa
-// matriz é representada pelo seguinte array:
-//
-//   M[] = {  a,d,g,    b,e,h,    c,f,i  };
-//              ^         ^         ^
-//              |         |         |
-//           coluna 1  coluna 2  coluna 3
-//
-// Para conseguirmos definir matrizes através de suas LINHAS, a função Matrix()
-// computa a transposta usando os elementos passados por parâmetros.
+// Cria uma matriz a partir de suas LINHAS (o GLM armazena por colunas).
 inline glm::mat4 Matrix(
     float m00, float m01, float m02, float m03, // LINHA 1
     float m10, float m11, float m12, float m13, // LINHA 2
@@ -42,251 +45,92 @@ inline glm::mat4 Matrix(
     );
 }
 
-// Matriz identidade.
 inline glm::mat4 Matrix_Identity()
 {
-    return Matrix(
-        1.0f , 0.0f , 0.0f , 0.0f , // LINHA 1
-        0.0f , 1.0f , 0.0f , 0.0f , // LINHA 2
-        0.0f , 0.0f , 1.0f , 0.0f , // LINHA 3
-        0.0f , 0.0f , 0.0f , 1.0f   // LINHA 4
-    );
+    return glm::mat4(1.0f);
 }
 
-// Matriz de translação T. Seja p=[px,py,pz,pw] um ponto e t=[tx,ty,tz,0] um
-// vetor em coordenadas homogêneas, definidos em um sistema de coordenadas
-// Cartesiano. Então, a matriz T é definida pela seguinte igualdade:
-//
-//     T*p = p+t.
-//
+// T*p = p + t
 inline glm::mat4 Matrix_Translate(float tx, float ty, float tz)
 {
-    return Matrix(
-        1.0f , 0.0f , 0.0f , tx ,
-        0.0f , 1.0f , 0.0f , ty ,
-        0.0f , 0.0f , 1.0f , tz ,
-        0.0f , 0.0f , 0.0f , 1.0f
-    );
+    return glm::translate(glm::mat4(1.0f), glm::vec3(tx, ty, tz));
 }
 
-// Matriz S de "escalamento de um ponto" em relação à origem do sistema de
-// coordenadas. Seja p=[px,py,pz,pw] um ponto em coordenadas homogêneas.
-// Então, a matriz S é definida pela seguinte igualdade:
-//
-//     S*p = [sx*px, sy*py, sz*pz, pw].
-//
+// S*p = [sx*px, sy*py, sz*pz, pw]
 inline glm::mat4 Matrix_Scale(float sx, float sy, float sz)
 {
-    return Matrix(
-        sx   , 0.0f , 0.0f , 0.0f ,
-        0.0f , sy   , 0.0f , 0.0f ,
-        0.0f , 0.0f , sz   , 0.0f ,
-        0.0f , 0.0f , 0.0f , 1.0f
-    );
+    return glm::scale(glm::mat4(1.0f), glm::vec3(sx, sy, sz));
 }
 
-// Matriz R de "rotação de um ponto" em relação à origem do sistema de
-// coordenadas e em torno do eixo X (primeiro vetor da base do sistema de
-// coordenadas). Seja p=[px,py,pz,pw] um ponto em coordenadas homogêneas.
-// Então, a matriz R é definida pela seguinte igualdade:
-//
-//   R*p = [ px, c*py-s*pz, s*py+c*pz, pw ];
-//
-// onde 'c' e 's' são o cosseno e o seno do ângulo de rotação, respectivamente.
+// Rotações em torno dos eixos da base (regra da mão direita).
 inline glm::mat4 Matrix_Rotate_X(float angle)
 {
-    float c = cos(angle);
-    float s = sin(angle);
-    return Matrix(
-        1.0f , 0.0f , 0.0f , 0.0f ,
-        0.0f ,  c   , -s   , 0.0f ,
-        0.0f ,  s   ,  c   , 0.0f ,
-        0.0f , 0.0f , 0.0f , 1.0f
-    );
+    return glm::rotate(glm::mat4(1.0f), angle, glm::vec3(1.0f, 0.0f, 0.0f));
 }
 
-// Matriz R de "rotação de um ponto" em relação à origem do sistema de
-// coordenadas e em torno do eixo Y (segundo vetor da base do sistema de
-// coordenadas). Seja p=[px,py,pz,pw] um ponto em coordenadas homogêneas.
-// Então, a matriz R é definida pela seguinte igualdade:
-//
-//   R*p = [ c*px+s*pz, py, -s*px+c*pz, pw ];
-//
-// onde 'c' e 's' são o cosseno e o seno do ângulo de rotação, respectivamente.
 inline glm::mat4 Matrix_Rotate_Y(float angle)
 {
-    float c = cos(angle);
-    float s = sin(angle);
-    return Matrix(
-         c   , 0.0f ,  s   , 0.0f ,
-        0.0f , 1.0f , 0.0f , 0.0f ,
-        -s   , 0.0f ,  c   , 0.0f ,
-        0.0f , 0.0f , 0.0f , 1.0f
-    );
+    return glm::rotate(glm::mat4(1.0f), angle, glm::vec3(0.0f, 1.0f, 0.0f));
 }
 
-// Matriz R de "rotação de um ponto" em relação à origem do sistema de
-// coordenadas e em torno do eixo Z (terceiro vetor da base do sistema de
-// coordenadas). Seja p=[px,py,pz,pw] um ponto em coordenadas homogêneas.
-// Então, a matriz R é definida pela seguinte igualdade:
-//
-//   R*p = [ c*px-s*py, s*px+c*py, pz, pw ];
-//
-// onde 'c' e 's' são o cosseno e o seno do ângulo de rotação, respectivamente.
 inline glm::mat4 Matrix_Rotate_Z(float angle)
 {
-    float c = cos(angle);
-    float s = sin(angle);
-    return Matrix(
-         c   , -s   , 0.0f , 0.0f ,
-         s   ,  c   , 0.0f , 0.0f ,
-        0.0f , 0.0f , 1.0f , 0.0f ,
-        0.0f , 0.0f , 0.0f , 1.0f
-    );
+    return glm::rotate(glm::mat4(1.0f), angle, glm::vec3(0.0f, 0.0f, 1.0f));
 }
 
-// Função que calcula a norma Euclidiana de um vetor cujos coeficientes são
-// definidos em uma base ortonormal qualquer.
+// Norma euclidiana da parte xyz (w é ignorado).
 inline float norm(glm::vec4 v)
 {
-    float vx = v.x;
-    float vy = v.y;
-    float vz = v.z;
-
-    return sqrt( vx*vx + vy*vy + vz*vz );
+    return glm::length(glm::vec3(v));
 }
 
-// Matriz R de "rotação de um ponto" em relação à origem do sistema de
-// coordenadas e em torno do eixo definido pelo vetor 'axis'. Esta matriz pode
-// ser definida pela fórmula de Rodrigues. Lembre-se que o vetor que define o
-// eixo de rotação deve ser normalizado!
+// Rotação em torno de um eixo arbitrário (normalizado internamente).
 inline glm::mat4 Matrix_Rotate(float angle, glm::vec4 axis)
 {
-    float c = cos(angle);
-    float s = sin(angle);
-
-    glm::vec4 v = axis / norm(axis);
-
-    float vx = v.x;
-    float vy = v.y;
-    float vz = v.z;
-
-    return Matrix(
-        vx*vx*(1.0f-c)+c    , vx*vy*(1.0f-c)-vz*s , vx*vz*(1-c)+vy*s , 0.0f ,
-        vx*vy*(1.0f-c)+vz*s , vy*vy*(1.0f-c)+c    , vy*vz*(1-c)-vx*s , 0.0f ,
-        vx*vz*(1-c)-vy*s    , vy*vz*(1-c)+vx*s    , vz*vz*(1.0f-c)+c , 0.0f ,
-        0.0f                , 0.0f                , 0.0f             , 1.0f
-    );
+    return glm::rotate(glm::mat4(1.0f), angle, glm::vec3(axis));
 }
 
-// Produto vetorial entre dois vetores u e v definidos em um sistema de
-// coordenadas ortonormal.
+// Produto vetorial da parte xyz; o resultado é um vetor (w = 0).
 inline glm::vec4 crossproduct(glm::vec4 u, glm::vec4 v)
 {
-    float u1 = u.x;
-    float u2 = u.y;
-    float u3 = u.z;
-    float v1 = v.x;
-    float v2 = v.y;
-    float v3 = v.z;
-
-    return glm::vec4(
-        u2*v3 - u3*v2, // Primeiro coeficiente
-        u3*v1 - u1*v3, // Segundo coeficiente
-        u1*v2 - u2*v1, // Terceiro coeficiente
-        0.0f // w = 0 para vetores.
-    );
+    return glm::vec4(glm::cross(glm::vec3(u), glm::vec3(v)), 0.0f);
 }
 
-// Produto escalar entre dois vetores u e v definidos em um sistema de
-// coordenadas ortonormal.
+// Produto escalar entre VETORES (w = 0). Abortar com pontos ajuda a achar bugs
+// de coordenadas homogêneas, então o comportamento original foi mantido.
 inline float dotproduct(glm::vec4 u, glm::vec4 v)
 {
-    float u1 = u.x;
-    float u2 = u.y;
-    float u3 = u.z;
-    float u4 = u.w;
-    float v1 = v.x;
-    float v2 = v.y;
-    float v3 = v.z;
-    float v4 = v.w;
-
-    if ( u4 != 0.0f || v4 != 0.0f )
+    if (u.w != 0.0f || v.w != 0.0f)
     {
         fprintf(stderr, "ERROR: Produto escalar não definido para pontos.\n");
         std::exit(EXIT_FAILURE);
     }
 
-    return u1*v1 + u2*v2 + u3*v3;
+    return glm::dot(glm::vec3(u), glm::vec3(v));
 }
 
-// Matriz de mudança de coordenadas para o sistema de coordenadas da Câmera.
+// Matriz view: câmera em position_c olhando na direção view_vector.
 inline glm::mat4 Matrix_Camera_View(glm::vec4 position_c, glm::vec4 view_vector, glm::vec4 up_vector)
 {
-    glm::vec4 w = -view_vector;
-    glm::vec4 u = crossproduct(up_vector, w);
-
-    // Normalizamos os vetores u e w
-    w = w / norm(w);
-    u = u / norm(u);
-
-    glm::vec4 v = crossproduct(w,u);
-
-    glm::vec4 origin_o = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
-
-    float ux = u.x;
-    float uy = u.y;
-    float uz = u.z;
-    float vx = v.x;
-    float vy = v.y;
-    float vz = v.z;
-    float wx = w.x;
-    float wy = w.y;
-    float wz = w.z;
-
-    return Matrix(
-        ux   , uy   , uz   , -dotproduct(u , position_c - origin_o) ,
-        vx   , vy   , vz   , -dotproduct(v , position_c - origin_o) ,
-        wx   , wy   , wz   , -dotproduct(w , position_c - origin_o) ,
-        0.0f , 0.0f , 0.0f , 1.0f
-    );
+    const glm::vec3 eye(position_c);
+    return glm::lookAtRH(eye, eye + glm::vec3(view_vector), glm::vec3(up_vector));
 }
 
-// Matriz de projeção paralela ortográfica
+// Projeção ortográfica. n e f são coordenadas z da câmera (negativas).
 inline glm::mat4 Matrix_Orthographic(float l, float r, float b, float t, float n, float f)
 {
-    glm::mat4 M = Matrix(
-        2.0f/(r-l) , 0.0f       , 0.0f       , -(r+l)/(r-l) ,
-        0.0f       , 2.0f/(t-b) , 0.0f       , -(t+b)/(t-b) ,
-        0.0f       , 0.0f       , 2.0f/(f-n) , -(f+n)/(f-n) ,
-        0.0f       , 0.0f       , 0.0f       , 1.0f
-    );
-
-    return M;
+    return glm::orthoRH_NO(l, r, b, t, -n, -f);
 }
 
-// Matriz de projeção perspectiva
+// Projeção perspectiva. n e f são coordenadas z da câmera (negativas).
 inline glm::mat4 Matrix_Perspective(float field_of_view, float aspect, float n, float f)
 {
-    float t = fabs(n) * tanf(field_of_view / 2.0f);
-    float b = -t;
-    float r = t * aspect;
-    float l = -r;
-
-    glm::mat4 P = Matrix(
-        n    , 0.0f , 0.0f , 0.0f,
-        0.0f , n    , 0.0f , 0.0f,
-        0.0f , 0.0f , n+f  , -f*n,
-        0.0f , 0.0f , 1.0f , 0.0f
-    );
-
-    // A matriz M é a mesma computada acima em Matrix_Orthographic().
-    glm::mat4 M = Matrix_Orthographic(l, r, b, t, n, f);
-
-    return -M*P;
+    return glm::perspectiveRH_NO(field_of_view, aspect, -n, -f);
 }
 
-// Função que imprime uma matriz M no terminal
+// ----------------------------------------------------------------------------
+// Depuração: impressão de matrizes e vetores no terminal
+// ----------------------------------------------------------------------------
 inline void PrintMatrix(glm::mat4 M)
 {
     printf("\n");
@@ -296,7 +140,6 @@ inline void PrintMatrix(glm::mat4 M)
     printf("[ %+0.2f  %+0.2f  %+0.2f  %+0.2f ]\n", M[0][3], M[1][3], M[2][3], M[3][3]);
 }
 
-// Função que imprime um vetor v no terminal
 inline void PrintVector(glm::vec4 v)
 {
     printf("\n");
@@ -306,7 +149,6 @@ inline void PrintVector(glm::vec4 v)
     printf("[ %+0.2f ]\n", v[3]);
 }
 
-// Função que imprime o produto de uma matriz por um vetor no terminal
 inline void PrintMatrixVectorProduct(glm::mat4 M, glm::vec4 v)
 {
     auto r = M*v;
@@ -317,8 +159,6 @@ inline void PrintMatrixVectorProduct(glm::mat4 M, glm::vec4 v)
     printf("[ %+0.2f  %+0.2f  %+0.2f  %+0.2f ][ %+0.2f ]   [ %+0.2f ]\n", M[0][3], M[1][3], M[2][3], M[3][3], v[3], r[3]);
 }
 
-// Função que imprime o produto de uma matriz por um vetor, junto com divisão
-// por w, no terminal.
 inline void PrintMatrixVectorProductDivW(glm::mat4 M, glm::vec4 v)
 {
     auto r = M*v;
@@ -329,7 +169,6 @@ inline void PrintMatrixVectorProductDivW(glm::mat4 M, glm::vec4 v)
     printf("[ %+0.2f  %+0.2f  %+0.2f  %+0.2f ][ %+0.2f ]   [ %+0.2f ]            [ %+0.2f ]\n", M[0][2], M[1][2], M[2][2], M[3][2], v[2], r[2], r[2]/w);
     printf("[ %+0.2f  %+0.2f  %+0.2f  %+0.2f ][ %+0.2f ]   [ %+0.2f ]            [ %+0.2f ]\n", M[0][3], M[1][3], M[2][3], M[3][3], v[3], r[3], r[3]/w);
 }
-
 
 #endif // _MATRICES_H
 // vim: set spell spelllang=pt_br :

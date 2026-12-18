@@ -9,17 +9,33 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "TRUE"
-      }
+      },
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" }
     },
     {
       "name": "opengl-mingw-debug",
       "displayName": "OpenGL (MinGW - Debug)",
-      "generator": "MinGW Makefiles",
+      "inherits": "opengl-mingw",
       "binaryDir": "${sourceDir}/build/opengl-debug",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "opengl-linux",
+      "displayName": "OpenGL (Linux - RelWithDebInfo)",
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/build/opengl-linux",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "TRUE"
-      }
+      },
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" }
+    },
+    {
+      "name": "opengl-linux-debug",
+      "displayName": "OpenGL (Linux - Debug)",
+      "inherits": "opengl-linux",
+      "binaryDir": "${sourceDir}/build/opengl-linux-debug",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
     }
   ],
   "buildPresets": [
@@ -34,6 +50,16 @@
       "displayName": "Build OpenGL (Debug)",
       "configurePreset": "opengl-mingw-debug",
       "environment": { "MAKEFLAGS": "-j$env{NUMBER_OF_PROCESSORS}" }
+    },
+    {
+      "name": "build-opengl-linux",
+      "displayName": "Build OpenGL (Linux)",
+      "configurePreset": "opengl-linux"
+    },
+    {
+      "name": "build-opengl-linux-debug",
+      "displayName": "Build OpenGL (Linux, Debug)",
+      "configurePreset": "opengl-linux-debug"
     }
   ]
 }

@@ -163,7 +163,7 @@ O jogo foi feito com muito trabalho manual, mas, contou com o uso de IAs generat
 ## Estrutura do repositório
 
 - `src/`, `include/`: código-fonte C++; shaders GLSL em `src/shaders/` (lidos em tempo de execução).
-- `lib/`: bibliotecas pré-compiladas da GLFW para cada toolchain.
+- Dependências externas (GLFW, GLM) são baixadas pelo CMake na configuração; ver [COMPILACAO.md](COMPILACAO.md).
 - `data/`: modelos, texturas, sons e dados do terreno.
 - `tools/`: scripts e ferramentas offline (terreno, postes, rotas dos patos).
 - `docs/`: guias técnicos, notas e o enunciado do trabalho.

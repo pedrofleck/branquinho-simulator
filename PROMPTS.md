@@ -595,3 +595,9 @@ Confira se os arquivos da pasta cgvis-base-opengl/data não estão sendo utiliza
 Na raíz do projeto, mova os arquivos markdown e as imagens para dentro de uma pasta docs/, deixe na raíz apenas o README.md, SPEC.md, PROMPTS.md, CHECKLIST.md e agents.md.
 
 PROMPT: A água está reagindo demais com os patos, ela deveria deixar um traçado sutil atrás do nado deles, não ser como se eles fossem uma pedra caindo na água. Além disso, o ônibus está reagindo com a água de cima da ponte, remova isso.
+
+---
+
+# Roadmap Vulkan: Fase 0 (C++20, dependências via CMake, GLM)
+
+PROMPT: Leia o ROADMAP_VULKAN.md. Você vai dar início à implementação, começando pela fase zero. Me diga brevemente o que vc vai alterar e em quais arquivos antes de começar. Não faça commit.

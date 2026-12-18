@@ -1,36 +1,35 @@
 # Diretrizes de Desenvolvimento para Agentes (AGENTS.MD)
 
-Contexto do projeto: Simulador do ônibus circular da UFRGS ("Branquinho") desenvolvido como trabalho final da disciplina INF01047 (Computação Gráfica e Visualização I - UFRGS).
+Contexto do projeto: Simulador do ônibus circular da UFRGS ("Branquinho") desenvolvido como trabalho final da disciplina INF01047 (Computação Gráfica e Visualização I - UFRGS). O trabalho já foi entregue; o projeto agora evolui como jogo independente, seguindo o [ROADMAP_VULKAN.md](ROADMAP_VULKAN.md). As restrições acadêmicas (álgebra linear só em `matrices.h`, colisões isoladas em `collisions.cpp`, `Correcao_KeyCallback`) não valem mais.
 
 ---
 
-## 1. Regras e Restrições Mandatórias da Disciplina
+## 1. Diretrizes Gerais
 
-1. **Biblioteca de Álgebra Linear Própria**:
-   - É estritamente proibido o uso de funções utilitárias prontas do GLM ou OpenGL para cálculo de matrizes de câmera e transformações (ex.: `glm::translate`, `glm::rotate`, `glm::scale`, `glm::lookAt`, `glm::perspective`, `glm::ortho`, `gluLookAt`, etc.).
-   - Deve-se usar exclusivamente as funções implementadas no header `include/matrices.h` (`Matrix_Translate`, `Matrix_Rotate_X/Y/Z`, `Matrix_Scale`, `Matrix_Camera_View`, `Matrix_Perspective`, etc.).
+1. **Matemática (GLM)**:
+   - O GLM pode ser usado livremente (`glm::translate`, `glm::rotate`, `glm::lookAt`, `glm::quat`, ...); prefira-o em código novo.
+   - `include/matrices.h` virou uma camada de compatibilidade sobre o GLM com os mesmos resultados de antes. Ao trocar uma chamada antiga por GLM puro, atenção: `Matrix_Translate/Scale/Rotate_*` criam a matriz do zero (`glm::translate(M, v)` multiplica sobre `M`), e `Matrix_Perspective`/`Matrix_Orthographic` recebem `near`/`far` **negativos**, enquanto o GLM espera distâncias positivas.
+   - As projeções atuais usam profundidade NDC em `[-1, 1]` (OpenGL). O backend Vulkan usará `[0, 1]` (variantes `_ZO` do GLM).
 2. **Atualização Baseada em Tempo ($\Delta t$)**:
    - Toda cinemática, atualização de estado, animação e câmera devem usar $\Delta t = t_{atual} - t_{anterior}$ computado via `glfwGetTime()`.
    - Nenhuma velocidade ou deslocamento pode ser fixado por frame.
-3. **Módulo de Colisões Separado**:
-   - Algoritmos de intersecção e colisão devem residir exclusivamente em `collisions.cpp` / `collisions.h`.
+3. **Colisões**:
+   - Os algoritmos de intersecção existentes ficam em `collisions.cpp` / `collisions.h`; não é mais obrigatório que todo teste de colisão more ali.
 4. **Convenções de Commit e IA**:
    - Commits automáticos/gerados por IA devem iniciar com `IA: <descrição>`.
    - Os prompts utilizados devem ser registrados em `PROMPTS.md`.
-5. **Callback de Correção**:
-   - A função `KeyCallback` deve manter inalterada a linha inicial `Correcao_KeyCallback(key, action, mod);`.
 
 ---
 
 ## 2. Mapa do Projeto e Arquivos Críticos
 
-- **Layout**: o projeto OpenGL fica na raiz do repositório (`src/`, `include/`, `lib/`, `data/`, `tools/`); guias, notas e imagens avulsas ficam em `docs/`; `images/spec/` guarda as imagens da `SPEC.md` (local exigido pelo template da disciplina, não mover). A base Vulkan não desenvolvida está arquivada na branch `archive/vulkan-base`. O `.gitignore` é uma whitelist da raiz: arquivos `.md` na raiz são sempre versionados, mas qualquer outro arquivo ou pasta novo na raiz é ignorado até ganhar uma linha `!/<nome>` lá; dentro das pastas liberadas tudo é versionado, exceto `*.exe`, `*.o`, `__pycache__/`, `*.pyc`, `*.blend1` e o PSD editável do terreno.
-- `CMakeLists.txt` / `CMakePresets.json`: Build único OpenGL (presets `opengl-mingw` / `opengl-mingw-debug`). O executável é gerado em `bin/<Config>/main.exe`, que ajusta o diretório de trabalho para a própria pasta e carrega shaders de `../../src/shaders/` e recursos de `../../data/`. **Todo caminho novo de recurso deve seguir esse padrão** (`"../../data/..."`; caminhos de catálogos como `props_catalog.txt` são relativos à raiz e prefixados com `../../` em `ResolveRepoPath`).
+- **Layout**: o projeto OpenGL fica na raiz do repositório (`src/`, `include/`, `data/`, `tools/`); guias, notas e imagens avulsas ficam em `docs/`; `images/spec/` guarda as imagens da `SPEC.md` (local exigido pelo template da disciplina, não mover). A base Vulkan não desenvolvida está arquivada na branch `archive/vulkan-base`. O `.gitignore` é uma whitelist da raiz: arquivos `.md` na raiz são sempre versionados, mas qualquer outro arquivo ou pasta novo na raiz é ignorado até ganhar uma linha `!/<nome>` lá; dentro das pastas liberadas tudo é versionado, exceto `*.exe`, `*.o`, `__pycache__/`, `*.pyc`, `*.blend1` e o PSD editável do terreno.
+- `CMakeLists.txt` / `CMakePresets.json`: Build único OpenGL em C++20 (presets `opengl-mingw` / `opengl-mingw-debug` no Windows, `opengl-linux` / `opengl-linux-debug` no Linux). GLFW 3.4 e GLM 1.0.1 são baixados pelo CMake (`FetchContent`, hashes fixos, em `build/<preset>/_deps`); `-DBRANQUINHO_USE_SYSTEM_DEPS=ON` usa os pacotes do sistema. Não há mais binários em `lib/` nem cópias de GLFW/GLM em `include/` (ficam só `glad`, `KHR` e headers single-file). O executável é gerado em `bin/<Config>/main.exe`, que ajusta o diretório de trabalho para a própria pasta e carrega shaders de `../../src/shaders/` e recursos de `../../data/`. **Todo caminho novo de recurso deve seguir esse padrão** (`"../../data/..."`; caminhos de catálogos como `props_catalog.txt` são relativos à raiz e prefixados com `../../` em `ResolveRepoPath`).
 - `data/textures/`: texturas herdadas do template (`red_brick_diff_1k.jpg` na unidade 0 e `rocky_terrain_02_diff_1k.jpg` na unidade 1, detalhe do modo satélite). A ordem de carregamento define as unidades seguintes; não remover.
 - `src/main.cpp`: Ponto de entrada, loop de renderização, callbacks GLFW e gerenciamento de cena virtual.
 - `src/shaders/shader_vertex.glsl`: Vertex shader GLSL 330 core.
 - `src/shaders/shader_fragment.glsl`: Fragment shader com modelo de iluminação e mapeamento UV.
-- `include/matrices.h`: Funções manuais de transformações afins e projeções.
+- `include/matrices.h`: Transformações afins, câmera e projeções (camada de compatibilidade sobre o GLM; ver seção 1).
 - `data/branquinho_v2/branquinho_v2.obj` / `.mtl` + `data/branquinho_v2/Texture/`: Modelo do ônibus Mascarello Gran Midi (v2, com interior). Texturas vêm do `map_Kd` do `.mtl` (cada arquivo carregado uma vez); cor, brilho, verniz e modo de alfa (recorte / vidro translúcido / oculto) ficam na tabela de `src/bus_materials.cpp`, indexada pelo nome do material sem o sufixo `-NN` do Blender. Ao carregar, `MoveBusOriginToRearAxle` (scene.cpp) translada a origem para o eixo traseiro ao nível do chão (Y up, frente em -Z). Vidros são desenhados por último (`Bus::DrawGlass`). Os objetos `CH_X_*` (gotas de chuva, `regen.tga`) ficam ocultos. A pasta `data/branquinho_v2/Model/` (arquivos `.o3d`/`.cfg` do OMSI) não é usada pelo jogo.
 - `SPEC.md`: Especificação aprovada pela disciplina.
 - `docs/TERRAIN_TECHNICAL_REFERENCE.md`: Documentação técnica completa do pipeline de terreno 16-bit (`vale.png`/`vale_processed.png`), splatmaps de 8 materiais, edição visual de máscaras no Affinity Photo (`data/terrain/terreno_editavel.psd` + `tools/terrain_psd_tool.cpp`), controles atuais de câmera/iluminação e arquitetura planejada de colisões na borda do asfalto. **Agentes trabalhando em terreno, texturas/PSD ou colisões devem ler este arquivo primeiro.**
@@ -143,7 +142,7 @@ Contexto do projeto: Simulador do ônibus circular da UFRGS ("Branquinho") desen
 - **Renderização Instanciada (Option A + C)**: `SmokeSystem` (`g_Smoke`) mantém um *pool* fixo de `512` partículas sem alocações por frame, ordenadas *back-to-front* e desenhadas em 1 chamada `glDrawArraysInstanced` após `Bus::DrawGlass` (com `GL_BLEND`, `glDepthMask(GL_FALSE)` e `glDisable(GL_CULL_FACE)`).
 - **Textura Procedural (`256×256` RGBA)**: Gerada em `SmokeSystem::Init()` com fBm *domain-warped* (`R` = densidade em fiapos, `G/B` = gradiente 2D empacotado para relevo volumétrico, `A` = detalhe fino).
 - **Shaders (`shader_smoke_vertex.glsl` / `shader_smoke_fragment.glsl`)**:
-  - Extraem `cam_right`, `cam_up` e `cam_forward` diretamente da matriz `view` (sem helpers proibidos do GLM) e aplicam rotação individual no *quad*.
+  - Extraem `cam_right`, `cam_up` e `cam_forward` diretamente da matriz `view` (sem helpers do GLM) e aplicam rotação individual no *quad*.
   - Aplicam *soft-fade* de contato com o solo (`smoothstep(-0.04, 0.28, v_world_pos.y - v_ground_y)`) e *soft-fade* contra o interior da carroceria (`bus_inv_model` + AABB de `Carroceria`), descartando fragmentos com `alpha < 0.008` antes do loop de luzes.
   - Reconstroem normal esférica 3D perturbada pelo gradiente `G/B`, calculam *wrap diffuse* + *back-scattering* solar (com hook `shadow_visibility = 1.0` para futuro Shadow Mapping), somam até `24` `point_lights[]` (postes, faróis, freio, ré e piscas), e aplicam correção gamma + névoa exponencial. Recarregáveis via tecla **`R`** (`g_Smoke.ReloadShaders()`).
 - **Deflexão Física e Gatilhos (`bus.h` / `bus.cpp` / `particles.cpp`)**:

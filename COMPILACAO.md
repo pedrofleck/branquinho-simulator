@@ -1,8 +1,10 @@
 # Compilação e execução
 
-O projeto usa um único `CMakeLists.txt` na raiz do repositório (OpenGL 3.3 Core, GLFW pré-compilada em `lib/`). O executável é gerado em `bin/<Config>/main.exe` (Windows) ou `bin/Linux/main` (Linux). Ao iniciar, o jogo muda o diretório de trabalho para a pasta do executável e carrega shaders de `../../src/shaders/` e recursos de `../../data/`, então ele pode ser executado de qualquer lugar, **desde que fique em `bin/<Config>/`** dentro do repositório.
+O projeto usa um único `CMakeLists.txt` na raiz do repositório (C++20, OpenGL 3.3 Core). As dependências GLFW 3.4 e GLM 1.0.1 são baixadas automaticamente pelo CMake (`FetchContent`, versões e hashes fixos) na primeira configuração, que portanto precisa de internet; elas ficam em `build/<preset>/_deps`. Para usar as versões instaladas no sistema (ex.: pacotes do MSYS2, apt ou vcpkg), configure com `-DBRANQUINHO_USE_SYSTEM_DEPS=ON`. O executável é gerado em `bin/<Config>/main.exe` (Windows) ou `bin/Linux/main` (Linux). Ao iniciar, o jogo muda o diretório de trabalho para a pasta do executável e carrega shaders de `../../src/shaders/` e recursos de `../../data/`, então ele pode ser executado de qualquer lugar, **desde que fique em `bin/<Config>/`** dentro do repositório.
 
-Toolchains suportadas: MinGW-w64 / MSYS2 UCRT64 e MSVC 2022 (Windows) e GCC (Linux). macOS **não** é suportado (não há GLFW pré-compilada para macOS em `lib/`).
+Com MinGW e GCC, a biblioteca padrão C++ e o runtime do compilador são linkados estaticamente: o `main.exe` depende só de DLLs do próprio Windows e não precisa do MSYS2 no `PATH` para rodar.
+
+Toolchains suportadas: MinGW-w64 / MSYS2 UCRT64 e MSVC 2022 (Windows) e GCC ou Clang com suporte a C++20 (Linux). macOS **não** é suportado oficialmente.
 
 ---
 
@@ -16,7 +18,7 @@ Toolchains suportadas: MinGW-w64 / MSYS2 UCRT64 e MSVC 2022 (Windows) e GCC (Lin
 pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-make
 ```
 
-Adicione `C:\msys64\ucrt64\bin` (ou o diretório equivalente) ao `PATH`. Também funcionam o MinGW-w64 64-bit (`lib/mingw-64`) e 32-bit (`lib/mingw-32`): o `CMakeLists.txt` detecta a libc do compilador e escolhe a `libglfw3.a` correspondente.
+Adicione `C:\msys64\ucrt64\bin` (ou o diretório equivalente) ao `PATH`. Outras distribuições do MinGW-w64 também funcionam, já que a GLFW é compilada a partir do código-fonte.
 
 2) Na raiz do repositório (PowerShell), configure, compile e execute:
 
@@ -48,7 +50,7 @@ Mais instruções em https://github.com/microsoft/vscode-cmake-tools/blob/main/d
 
 ## Visual Studio 2022 (MSVC)
 
-O `CMakeLists.txt` usa `lib/vc2022/glfw3.lib` quando o compilador é MSVC. Em um *Developer PowerShell for VS 2022*:
+Em um *Developer PowerShell for VS 2022*:
 
 ```powershell
 cmake -B build/msvc -S .
@@ -57,7 +59,7 @@ cmake --build build/msvc --config Release
 ```
 
 > [!NOTE]
-> Os presets do repositório só cobrem MinGW. Com MSVC (gerador multi-config) o tipo de build é escolhido em `--config` (`Debug`, `Release` ou `RelWithDebInfo`) e o executável vai para `bin/<Config>/`.
+> Os presets do repositório cobrem MinGW (Windows) e Linux. Com MSVC (gerador multi-config) o tipo de build é escolhido em `--config` (`Debug`, `Release` ou `RelWithDebInfo`) e o executável vai para `bin/<Config>/`.
 
 ## Solução de problemas
 
@@ -73,30 +75,27 @@ Instale as dependências (nos computadores dos laboratórios do INF elas já est
 
 ```bash
 sudo apt-get install build-essential cmake libx11-dev libxrandr-dev \
-                     libxinerama-dev libxcursor-dev libxcb1-dev libxext-dev \
+                     libxinerama-dev libxcursor-dev libxi-dev libxcb1-dev libxext-dev \
                      libxrender-dev libxfixes-dev libxau-dev libxdmcp-dev \
                      libgl1-mesa-dev
 ```
+
+Para a GLFW também ter suporte nativo a Wayland, instale `libwayland-dev libxkbcommon-dev wayland-protocols`. Sem o `wayland-scanner`, o CMake compila a GLFW só com X11, que também roda em sessões Wayland pelo XWayland. É preciso CMake 3.20 ou superior e um compilador com suporte a C++20 (GCC 10+ ou Clang 12+).
 
 No Linux Mint talvez sejam necessárias também `libxxf86vm-dev` e `libgl1-mesa-dev`.
 
 Na raiz do repositório:
 
 ```bash
-cmake -B build -S .          # Cria e configura o diretório de build
-cmake --build build          # Compila
-cmake --build build -- run   # Executa (bin/Linux/main)
+cmake --preset opengl-linux                            # Configura (build/opengl-linux)
+cmake --build --preset build-opengl-linux -j           # Compila
+cmake --build --preset build-opengl-linux --target run  # Executa (bin/Linux/main)
 ```
 
-O CMake recompila apenas os arquivos modificados. Para limpar e recompilar:
-
-```bash
-cmake --build build -- clean
-cmake --build build -- run
-```
+Para a versão de depuração, use `opengl-linux-debug` / `build-opengl-linux-debug`. O CMake recompila apenas os arquivos modificados; para limpar, use `cmake --build --preset build-opengl-linux --target clean`.
 
 > [!NOTE]
-> No Linux o `CMakeLists.txt` usa `lib/linux/libglfw3.a` e `-Wall -Wno-unused-function`. Não há `Makefile` nem preset de `workflow`: use os comandos `cmake` acima.
+> No Linux o `CMakeLists.txt` compila com `-Wall -Wno-unused-function`.
 
 O VSCode funciona como no Windows: instale `ms-vscode.cpptools` e `ms-vscode.cmake-tools`, abra a pasta do repositório e use o botão de *Build*/*Play* da barra inferior, selecionando o compilador GCC quando solicitado.
 
@@ -104,7 +103,7 @@ O VSCode funciona como no Windows: instale `ms-vscode.cpptools` e `ms-vscode.cma
 
 # macOS
 
-Não suportado: o repositório não inclui a GLFW pré-compilada para macOS e o `CMakeLists.txt` só trata Windows (MinGW/MSVC) e Linux.
+Não suportado oficialmente: o jogo usa OpenGL 3.3 e, futuramente, Vulkan, e nenhum dos dois foi testado no macOS.
 
 ---
 

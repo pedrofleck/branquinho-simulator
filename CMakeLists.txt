@@ -28,8 +28,7 @@ set(SOURCES
   src/menu.cpp          # Menu inicial, menu em jogo (pause) com blur e tela de configurações
   src/config.cpp        # Persistência de configurações em Documentos/Branquinho/settings.cfg
 
-  # Infraestrutura da disciplina e utilitários
-  src/correcao.cpp      # Callback mandatório para testes automatizados da disciplina (não alterar)
+  # Utilitários
   src/textrendering.cpp # Renderização de texto e métricas de desempenho (FPS) no HUD
 
   # Bibliotecas auxiliares de terceiros (Third-party)
@@ -39,11 +38,11 @@ set(SOURCES
   src/miniaudio.c         # Saída de áudio multiplataforma e decodificação de .wav (miniaudio)
 )
 
-cmake_minimum_required(VERSION 3.10)
+cmake_minimum_required(VERSION 3.20)
 
-project(branquinho_simulator VERSION 1.0.0)
+project(branquinho_simulator VERSION 1.0.0 LANGUAGES C CXX)
 
-set(CMAKE_CXX_STANDARD          11)
+set(CMAKE_CXX_STANDARD          20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS        OFF)
 
@@ -55,18 +54,10 @@ elseif(UNIX)
   set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/bin/Linux")
 endif()
 
-if(NOT CMAKE_BUILD_TYPE)
-    set(CMAKE_BUILD_TYPE Debug)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Debug)
 endif()
-message(STATUS
-  "Build type: ${CMAKE_BUILD_TYPE}
-
-               Change the build type on the command line with
-
-                   -DCMAKE_BUILD_TYPE=type
-
-               for type in {Release, Debug, RelWithDebInfo}.
-")
+message(STATUS "Build type: ${CMAKE_BUILD_TYPE} (altere com -DCMAKE_BUILD_TYPE={Release, Debug, RelWithDebInfo})")
 
 set(EXECUTABLE_NAME main)
 
@@ -77,84 +68,113 @@ foreach(source_file IN LISTS SOURCES)
     message(FATAL_ERROR "
 O arquivo ${PROJECT_SOURCE_DIR}/${source_file} não existe.
 Por favor, atualize a lista de arquivos fonte no arquivo CMakeLists.txt.")
-    break()
   endif()
 endforeach()
 
-add_executable(${EXECUTABLE_NAME} ${SOURCES})
-target_compile_definitions(${EXECUTABLE_NAME} PRIVATE GLFW_INCLUDE_NONE)
+# =============================================================================
+# Dependências de terceiros
+#
+# Por padrão GLFW e GLM são baixados (versões e hashes fixos) e compilados junto
+# com o projeto em build/<preset>/_deps, sem binários versionados no repositório.
+# Com -DBRANQUINHO_USE_SYSTEM_DEPS=ON são usados os pacotes instalados no sistema
+# (ex.: pacman/apt/vcpkg) via find_package.
+# =============================================================================
+option(BRANQUINHO_USE_SYSTEM_DEPS "Usa GLFW/GLM instalados no sistema em vez de baixá-los" OFF)
 
-target_include_directories(${EXECUTABLE_NAME} BEFORE PRIVATE ${PROJECT_SOURCE_DIR}/include)
+if(BRANQUINHO_USE_SYSTEM_DEPS)
+  find_package(glfw3 3.4 CONFIG REQUIRED)
+  find_package(glm CONFIG REQUIRED)
+else()
+  include(FetchContent)
+  if(POLICY CMP0135)
+    cmake_policy(SET CMP0135 NEW) # timestamps dos arquivos extraídos = hora da extração
+  endif()
+
+  # GLFW 3.4 (zlib)
+  set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+  set(GLFW_BUILD_TESTS    OFF CACHE BOOL "" FORCE)
+  set(GLFW_BUILD_DOCS     OFF CACHE BOOL "" FORCE)
+  set(GLFW_INSTALL        OFF CACHE BOOL "" FORCE)
+  if(UNIX AND NOT APPLE)
+    # Wayland exige wayland-scanner + headers de desenvolvimento; sem eles,
+    # compila só com X11 (que também roda no XWayland).
+    find_program(WAYLAND_SCANNER_EXECUTABLE wayland-scanner)
+    if(NOT WAYLAND_SCANNER_EXECUTABLE)
+      message(STATUS "wayland-scanner não encontrado: GLFW será compilada apenas com X11")
+      set(GLFW_BUILD_WAYLAND OFF CACHE BOOL "" FORCE)
+    endif()
+  endif()
+  FetchContent_Declare(glfw
+    URL      https://github.com/glfw/glfw/releases/download/3.4/glfw-3.4.zip
+    URL_HASH SHA256=b5ec004b2712fd08e8861dc271428f048775200a2df719ccf575143ba749a3e9
+  )
+
+  # GLM 1.0.1 (MIT), apenas headers. SOURCE_SUBDIR inexistente evita rodar o
+  # CMakeLists do GLM (só precisamos do diretório de includes).
+  FetchContent_Declare(glm
+    URL      https://github.com/g-truc/glm/archive/refs/tags/1.0.1.zip
+    URL_HASH SHA256=09c5716296787e1f7fcb87b1cbdbf26814ec1288ed6259ccd30d5d9795809fa5
+    SOURCE_SUBDIR _sem_cmake
+  )
+
+  FetchContent_MakeAvailable(glfw glm)
+
+  add_library(glm_headers INTERFACE)
+  target_include_directories(glm_headers SYSTEM INTERFACE ${glm_SOURCE_DIR})
+  add_library(glm::glm ALIAS glm_headers)
+endif()
+
+# Vulkan ainda não é usado pelo jogo (backend planejado no ROADMAP_VULKAN.md);
+# por enquanto só informamos se o SDK/loader está disponível.
+find_package(Vulkan QUIET)
+if(Vulkan_FOUND)
+  message(STATUS "Vulkan encontrado: ${Vulkan_LIBRARY} (ainda não utilizado)")
+else()
+  message(STATUS "Vulkan SDK não encontrado (ainda não é necessário para compilar)")
+endif()
 
 set(THREADS_PREFER_PTHREAD_FLAG ON)
 find_package(Threads REQUIRED)
+find_package(OpenGL REQUIRED)
+
+# =============================================================================
+# Executável
+# =============================================================================
+add_executable(${EXECUTABLE_NAME} ${SOURCES})
+target_compile_definitions(${EXECUTABLE_NAME} PRIVATE GLFW_INCLUDE_NONE)
+target_include_directories(${EXECUTABLE_NAME} BEFORE PRIVATE ${PROJECT_SOURCE_DIR}/include)
+
+target_link_libraries(${EXECUTABLE_NAME} PRIVATE
+  glfw
+  glm::glm
+  OpenGL::GL
+  Threads::Threads
+  ${CMAKE_DL_LIBS}
+)
+
+# Embute a biblioteca padrão C++ e o runtime do GCC no executável. No Windows
+# isso evita carregar um libstdc++-6.dll incompatível de outro MinGW no PATH
+# (ex.: o do Git for Windows): com -static, libstdc++, libgcc e libwinpthread
+# entram no .exe e só as DLLs do sistema (opengl32, gdi32, ...) ficam dinâmicas.
+# No Linux evita depender da versão da libstdc++ instalada na distro.
+if(MINGW)
+  target_link_options(${EXECUTABLE_NAME} PRIVATE -static)
+elseif(UNIX AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_link_options(${EXECUTABLE_NAME} PRIVATE -static-libstdc++ -static-libgcc)
+endif()
 
 if(WIN32)
-
-  if(MINGW)
-
-    # Aqui tentamos descobrir qual libc do Widows está sendo usada
-    # pelo compilador MinGW: msvcrt (antiga) ou ucrt (nova). Também
-    # diferenciamos entre um compilador 32-bits (antigo) ou 64-bits.
-    # Para isso, buscamos pela ocorrência de algumas strings
-    # específicas no output do comando "-v" do GCC, que lista os
-    # parâmetros de configuração do compilador.
-    # TODO: Testar com compilador llvm/clang.
-    execute_process(
-      COMMAND ${CMAKE_CXX_COMPILER} "-v"
-      ERROR_VARIABLE  COMPILER_VERSION_OUTPUT
-      RESULT_VARIABLE COMPILER_VERSION_RESULT
-    )
-
-    if (COMPILER_VERSION_RESULT EQUAL 0)
-      # NOTE: É importante que o primeiro teste seja buscando pela
-      # string ucrt64 no output do compilador, pois a string "mingw64"
-      # sempre aparece no output (mesmo quando ucrt64 é a libc utilizada).
-      if (COMPILER_VERSION_OUTPUT MATCHES "ucrt64")
-        set(LIBGLFW ${PROJECT_SOURCE_DIR}/lib/ucrt-64/libglfw3.a)
-      elseif (COMPILER_VERSION_OUTPUT MATCHES "mingw64")
-        set(LIBGLFW ${PROJECT_SOURCE_DIR}/lib/mingw-64/libglfw3.a)
-      else()
-        set(LIBGLFW ${PROJECT_SOURCE_DIR}/lib/mingw-32/libglfw3.a)
-      endif()
-    else()
-      message(FATAL_ERROR "Failed to get MinGW compiler version.")
-    endif()
-
-  elseif(MSVC)
-    set(LIBGLFW ${PROJECT_SOURCE_DIR}/lib/vc2022/glfw3.lib)
-  else()
-    message(FATAL_ERROR "This CMakeLists.txt file only supports MINGW or MSVC toolchain on Windows.")
+  target_link_libraries(${EXECUTABLE_NAME} PRIVATE gdi32 shell32)
+elseif(UNIX)
+  target_compile_options(${EXECUTABLE_NAME} PRIVATE -Wall -Wno-unused-function)
+  find_library(MATH_LIBRARY m)
+  if(MATH_LIBRARY)
+    target_link_libraries(${EXECUTABLE_NAME} PRIVATE ${MATH_LIBRARY})
   endif()
 
-  message(STATUS "LIBGLFW = ${LIBGLFW}")
-
-  target_link_libraries(${EXECUTABLE_NAME} ${LIBGLFW} ${CMAKE_THREAD_LIBS_INIT} gdi32 opengl32 shell32)
-
-elseif(UNIX)
-
-  target_compile_options(${EXECUTABLE_NAME} PRIVATE -Wall -Wno-unused-function)
-
-  # Add custom target for 'run'
   add_custom_target(run
-      COMMAND ${CMAKE_COMMAND} -E chdir ${CMAKE_RUNTIME_OUTPUT_DIRECTORY} ./main
-      DEPENDS main
-      USES_TERMINAL
+    COMMAND ${CMAKE_COMMAND} -E chdir ${CMAKE_RUNTIME_OUTPUT_DIRECTORY} ./main
+    DEPENDS ${EXECUTABLE_NAME}
+    USES_TERMINAL
   )
-
-  find_package(OpenGL REQUIRED)
-  find_package(X11 REQUIRED)
-  find_library(MATH_LIBRARY m)
-  target_link_libraries(${EXECUTABLE_NAME}
-    ${CMAKE_DL_LIBS}
-    ${MATH_LIBRARY}
-    ${PROJECT_SOURCE_DIR}/lib/linux/libglfw3.a
-    ${CMAKE_THREAD_LIBS_INIT}
-    ${OPENGL_LIBRARIES}
-    ${X11_LIBRARIES}
-    ${X11_Xrandr_LIB}
-    ${X11_Xcursor_LIB}
-    ${X11_Xinerama_LIB}
-  )
-
 endif()

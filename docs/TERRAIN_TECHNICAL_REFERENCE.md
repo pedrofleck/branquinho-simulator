@@ -1,7 +1,7 @@
 # Guia Técnico de Contexto — Terreno, Máscaras Editáveis (PSD), Iluminação e Colisões
 
 > **Nota para Agentes de IA**: Este arquivo documenta todas as decisões técnicas, coordenadas, ferramentas e fluxos construídos até o momento no projeto **"Branquinho: Rota do Vale"** (INF01047 - UFRGS), servindo como referência para continuar o trabalho em qualquer computador sem perder contexto.
-> Consulte também [AGENTS.md](../agents.md) para as regras mandatórias da disciplina (`matrices.h`, `Delta t`, módulo `collisions.cpp`/`collisions.h` e `Correcao_KeyCallback`).
+> Consulte também [AGENTS.md](../agents.md) para as diretrizes gerais do projeto (`Delta t`, GLM/`matrices.h`, colisões).
 
 ---
 
@@ -123,7 +123,7 @@ Definidos em `src/main.cpp`, `bus.cpp`, `camera.cpp` e `lighting.cpp`:
 
 O usuário já alinhou a estratégia para iniciar as colisões assim que o traçado do asfalto em `splatmap_0.png` estiver revisado via Affinity Photo:
 
-1. **Onde implementar**: Exclusivamente em `include/collisions.h` e `src/collisions.cpp` (conforme regra 3 de `AGENTS.md`), usando apenas funções matemáticas de `matrices.h`.
+1. **Onde implementar**: Em `include/collisions.h` e `src/collisions.cpp`, junto dos demais testes de intersecção.
 2. **Parede Invisível na Borda do Asfalto (Área Jogável)**:
    - Reutilizar a máscara de asfalto (`splatmap_0.r + splatmap_0.g`, com interpolação bilinear em escala real `1930 x 1703`) carregada na CPU.
    - Modelar a carroceria do ônibus (`data/branquinho.obj`: `X ∈ [-1.28, +1.28]`, `Z ∈ [-7.95, +3.25]`) como uma **OBB** orientada pelo `yaw` do ônibus.

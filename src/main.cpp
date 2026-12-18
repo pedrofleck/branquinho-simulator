@@ -93,7 +93,6 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mode
 void MouseButtonCallback(GLFWwindow* window, int button, int action, int mods);
 void CursorPosCallback(GLFWwindow* window, double xpos, double ypos);
 void ScrollCallback(GLFWwindow* window, double xoffset, double yoffset);
-void Correcao_KeyCallback(int key, int action, int mod);
 void ToggleFullscreen(GLFWwindow* window);
 void ApplyVideoMode(GLFWwindow* window, int width, int height, bool fullscreen);
 void ApplyReflectionQuality(int quality);
@@ -1144,11 +1143,6 @@ void ToggleFullscreen(GLFWwindow* window)
 
 void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
 {
-    // ========================================================================
-    // Não modifique esta chamada! Utilizada para correção automatizada do laboratório.
-    Correcao_KeyCallback(key, action, mod);
-    // ========================================================================
-
     // Shift + ESC fecha a janela da aplicação a qualquer momento (inclusive durante a splash screen); Alt + F4 também fecha pelo sistema
     if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS && (mod & GLFW_MOD_SHIFT))
         glfwSetWindowShouldClose(window, GL_TRUE);
