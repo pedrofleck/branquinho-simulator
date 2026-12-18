@@ -54,7 +54,6 @@ Lighting::Lighting()
     , bus_high_beams_active(false)
     , bus_rear_lights_active(false)
     , bus_blinker_light_count(0)
-    , lighting_ubo(0)
     , glare_gl_initialized(false)
     , glare_program_id(0)
     , glare_vao(0)
@@ -483,14 +482,7 @@ void Lighting::UploadUniformBlock(bool fog_enabled, glm::vec3 focus_pos) const
 
     block.num_point_lights = total_sent;
 
-    // Reespecificar o buffer inteiro a cada passada ("orphaning") evita que a CPU
-    // espere a GPU terminar de ler o conteúdo da passada anterior.
-    if (lighting_ubo == 0)
-        glGenBuffers(1, &lighting_ubo);
-    glBindBuffer(GL_UNIFORM_BUFFER, lighting_ubo);
-    glBufferData(GL_UNIFORM_BUFFER, sizeof(block), &block, GL_STREAM_DRAW);
-    glBindBuffer(GL_UNIFORM_BUFFER, 0);
-    glBindBufferBase(GL_UNIFORM_BUFFER, gfx::kLightingBlockBinding, lighting_ubo);
+    lighting_ubo.Upload(&block, sizeof(block), gfx::kLightingBlockBinding);
 }
 
 // ----------------------------------------------------------------------------
@@ -1441,7 +1433,7 @@ void Lighting::WarmupGpu(int fb_width, int fb_height)
 void Lighting::Destroy()
 {
     DestroySunFramebuffers();
-    if (lighting_ubo != 0) { glDeleteBuffers(1, &lighting_ubo); lighting_ubo = 0; }
+    lighting_ubo.Destroy();
     if (sun_vbo != 0) { glDeleteBuffers(1, &sun_vbo); sun_vbo = 0; }
     if (sun_vao != 0) { glDeleteVertexArrays(1, &sun_vao); sun_vao = 0; }
     if (sun_disc_program_id != 0) { glDeleteProgram(sun_disc_program_id); sun_disc_program_id = 0; }

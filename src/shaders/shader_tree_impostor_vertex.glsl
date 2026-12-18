@@ -4,9 +4,7 @@ layout (location = 0) in vec2 aQuad;
 layout (location = 1) in vec4 aPosScale; // xyz = base no terreno, w = final_scale
 layout (location = 2) in vec4 aDimLayer; // x = half_w, y = y_min, z = y_max, w = signed (layer + 1)
 
-uniform mat4 view;
-uniform mat4 projection;
-uniform vec4 clip_plane;
+#include "include/camera_block.glsl"
 
 out vec2  v_uv;
 out float v_layer;

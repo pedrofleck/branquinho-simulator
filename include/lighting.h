@@ -21,6 +21,8 @@
 #include <glm/vec4.hpp>
 #include <glm/mat4x4.hpp>
 
+#include "gfx/uniform_buffer.h"
+
 struct GLFWwindow;
 
 // ----------------------------------------------------------------------------
@@ -217,7 +219,7 @@ public:
     void DrawSunPostEffects(GLFWwindow* window, const glm::mat4& view, const glm::mat4& projection);
 
 private:
-    mutable GLuint lighting_ubo; // Buffer do gfx::LightingBlock (criado no primeiro upload)
+    mutable gfx::UniformBuffer lighting_ubo; // Buffer do gfx::LightingBlock
 
     bool   glare_gl_initialized;
     GLuint glare_program_id;

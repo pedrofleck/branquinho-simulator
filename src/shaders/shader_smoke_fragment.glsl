@@ -28,7 +28,8 @@ const float HEADLIGHT_SPILL_COS       = 0.45;
 // Iluminação solar, postes, faróis e névoa (mesmo bloco de shader_fragment.glsl)
 #include "include/lighting_block.glsl"
 
-uniform vec3      camera_pos;
+// Câmera da passada (camera_position)
+#include "include/camera_block.glsl"
 uniform sampler2D SmokeTex;
 
 uniform mat4 bus_inv_model;
@@ -143,7 +144,7 @@ void main()
     n = normalize(mix(n, vec3(0.0, 1.0, 0.0), 0.22));
 
     vec3 sun_dir  = normalize(sun_direction.xyz);
-    vec3 view_dir = normalize(camera_pos - v_world_pos);
+    vec3 view_dir = normalize(camera_position.xyz - v_world_pos);
 
     // Wrap diffuse mais contrastado + sombreamento vertical próprio + back-scattering suave
     float sun_wrap     = clamp((dot(n, sun_dir) + 0.35) / 1.35, 0.0, 1.0);
@@ -163,7 +164,7 @@ void main()
     lit = pow(max(lit, vec3(0.0)), vec3(1.0 / 2.2));
 
     // Névoa Atmosférica Exponencial
-    float dist       = length(camera_pos - v_world_pos);
+    float dist       = length(camera_position.xyz - v_world_pos);
     float fog_factor = clamp(exp(-fog_density * dist), 0.0, 1.0);
 
     color = vec4(mix(fog_color, lit, fog_factor), alpha);

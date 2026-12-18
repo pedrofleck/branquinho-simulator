@@ -14,8 +14,7 @@ layout (location = 2) in vec2 in_uv;
 layout (location = 3) in vec2 in_water_meta; // x = peso de água [0..1], y = distância à margem (m)
 
 uniform mat4 model;
-uniform mat4 view;
-uniform mat4 projection;
+#include "include/camera_block.glsl"
 
 uniform float u_Time;
 uniform float u_WaveAmplitude;

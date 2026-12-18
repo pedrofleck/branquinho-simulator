@@ -21,6 +21,7 @@
 #include <glm/gtc/type_ptr.hpp>
 
 #include "bus.h"
+#include "gfx/uniform_buffer.h"
 #include "lighting.h"
 #include "matrices.h"
 #include "scene.h"
@@ -736,13 +737,12 @@ void SmokeSystem::Draw(
     glm::mat4 bus_inv_model = ComputeBusInverseModel(bus);
 
     glUseProgram(m_ProgramID);
-    glUniformMatrix4fv(glGetUniformLocation(m_ProgramID, "view"),          1, GL_FALSE, glm::value_ptr(view));
-    glUniformMatrix4fv(glGetUniformLocation(m_ProgramID, "projection"),    1, GL_FALSE, glm::value_ptr(projection));
-    glUniform3fv(glGetUniformLocation(m_ProgramID, "camera_pos"),          1, glm::value_ptr(camera_pos));
     glUniformMatrix4fv(glGetUniformLocation(m_ProgramID, "bus_inv_model"), 1, GL_FALSE, glm::value_ptr(bus_inv_model));
     glUniform3fv(glGetUniformLocation(m_ProgramID, "bus_cabin_min"),       1, glm::value_ptr(cabin_min));
     glUniform3fv(glGetUniformLocation(m_ProgramID, "bus_cabin_max"),       1, glm::value_ptr(cabin_max));
 
+    // Câmera e iluminação compartilhadas (a fumaça só é desenhada na passada principal, sem plano de recorte)
+    gfx::UploadCameraBlock(view, projection, camera_pos);
     lighting.UploadUniformBlock(fog_enabled, focus_pos);
 
     glActiveTexture(GL_TEXTURE15);

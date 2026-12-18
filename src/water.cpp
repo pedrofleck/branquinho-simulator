@@ -22,6 +22,7 @@
 
 #include "bus.h"
 #include "camera.h"
+#include "gfx/uniform_buffer.h"
 #include "lighting.h"
 #include "matrices.h"
 #include "scene.h"
@@ -262,15 +263,12 @@ Water::Water()
     , m_WorldH(1703.0f)
     , m_ProgramID(0)
     , m_ModelUniform(-1)
-    , m_ViewUniform(-1)
-    , m_ProjectionUniform(-1)
     , m_NormalMapUniform(-1)
     , m_DetailMapUniform(-1)
     , m_ReflectionTexUniform(-1)
     , m_RefractionColorUniform(-1)
     , m_RefractionDepthUniform(-1)
     , m_TimeUniform(-1)
-    , m_CameraPosUniform(-1)
     , m_WaterPlaneYUniform(-1)
     , m_HasPlanarReflUniform(-1)
     , m_HasRefractionUniform(-1)
@@ -360,15 +358,12 @@ void Water::ReloadShaders()
     m_ProgramID = CreateGpuProgram(vs, fs);
 
     m_ModelUniform            = glGetUniformLocation(m_ProgramID, "model");
-    m_ViewUniform             = glGetUniformLocation(m_ProgramID, "view");
-    m_ProjectionUniform       = glGetUniformLocation(m_ProgramID, "projection");
     m_NormalMapUniform        = glGetUniformLocation(m_ProgramID, "u_WaterNormalMap");
     m_DetailMapUniform        = glGetUniformLocation(m_ProgramID, "u_WaterDetailMap");
     m_ReflectionTexUniform    = glGetUniformLocation(m_ProgramID, "u_ReflectionTex");
     m_RefractionColorUniform  = glGetUniformLocation(m_ProgramID, "u_RefractionColorTex");
     m_RefractionDepthUniform  = glGetUniformLocation(m_ProgramID, "u_RefractionDepthTex");
     m_TimeUniform             = glGetUniformLocation(m_ProgramID, "u_Time");
-    m_CameraPosUniform        = glGetUniformLocation(m_ProgramID, "u_CameraPos");
     m_WaterPlaneYUniform      = glGetUniformLocation(m_ProgramID, "u_WaterPlaneY");
     m_HasPlanarReflUniform    = glGetUniformLocation(m_ProgramID, "u_HasPlanarReflection");
     m_HasRefractionUniform    = glGetUniformLocation(m_ProgramID, "u_HasRefraction");
@@ -729,13 +724,12 @@ void Water::Draw(
 
     glm::mat4 model = Matrix_Identity();
     glUniformMatrix4fv(m_ModelUniform,      1, GL_FALSE, glm::value_ptr(model));
-    glUniformMatrix4fv(m_ViewUniform,       1, GL_FALSE, glm::value_ptr(view));
-    glUniformMatrix4fv(m_ProjectionUniform, 1, GL_FALSE, glm::value_ptr(projection));
 
+    // Câmera e iluminação compartilhadas (a água só é desenhada na passada principal, sem plano de recorte)
+    gfx::UploadCameraBlock(view, projection, camera_pos);
     lighting.UploadUniformBlock(fog_enabled, focus_pos);
 
     glUniform1f(m_TimeUniform,          m_Time);
-    glUniform3fv(m_CameraPosUniform,    1, glm::value_ptr(camera_pos));
     glUniform1f(m_WaterPlaneYUniform,   m_WaterPlaneY);
     glUniform1i(m_HasPlanarReflUniform, (config.enable_planar_reflection && m_HasValidReflection && m_ReflectionColorTex != 0) ? 1 : 0);
     if (m_HasRefractionUniform >= 0)

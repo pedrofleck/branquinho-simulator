@@ -16,8 +16,7 @@ layout (location = 2) in vec4 inst_pos_size;    // xyz = centro no mundo, w = ra
 layout (location = 3) in vec4 inst_color_alpha; // rgb = albedo linear, a = opacidade
 layout (location = 4) in vec4 inst_meta;        // x = rotação (rad), y = Y do chão, z = idade [0..1], w = seed
 
-uniform mat4 view;
-uniform mat4 projection;
+#include "include/camera_block.glsl"
 
 out vec3 v_world_pos;
 out vec2 v_uv;

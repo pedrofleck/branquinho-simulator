@@ -28,6 +28,9 @@ set(SOURCES
   src/menu.cpp          # Menu inicial, menu em jogo (pause) com blur e tela de configurações
   src/config.cpp        # Persistência de configurações em Documentos/Branquinho/settings.cfg
 
+  # Camada gráfica (gfx::), base do futuro backend Vulkan
+  src/gfx/uniform_buffer.cpp # Uniform buffers (UBOs) e bloco de câmera compartilhado entre shaders
+
   # Utilitários
   src/textrendering.cpp # Renderização de texto e métricas de desempenho (FPS) no HUD
 

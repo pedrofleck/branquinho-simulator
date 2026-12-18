@@ -22,10 +22,10 @@ layout (location = 4) in mat4 instance_model;
 
 // Matrizes computadas no código C++ e enviadas para a GPU
 uniform mat4 model;
-uniform mat4 view;
-uniform mat4 projection;
 uniform int use_instancing;
-uniform vec4 clip_plane;
+
+// view, projection, camera_position e clip_plane da passada atual
+#include "include/camera_block.glsl"
 
 // Atributos de vértice que serão gerados como saída ("out") pelo Vertex Shader.
 // ** Estes serão interpolados pelo rasterizador! ** gerando, assim, valores

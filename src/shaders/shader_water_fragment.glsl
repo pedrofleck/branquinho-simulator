@@ -31,7 +31,6 @@ uniform sampler2D u_RefractionDepthTex;  // Unit 13: Depth buffer da cena opaca
 
 // Estado de tempo, câmera e projeção
 uniform float u_Time;
-uniform vec3  u_CameraPos;
 uniform float u_WaterPlaneY;
 uniform int   u_HasPlanarReflection;
 uniform int   u_HasRefraction;
@@ -79,6 +78,8 @@ uniform vec4 u_WakePoints[MAX_WATER_WAKES]; // esteira dos patos: (x, z, startTi
 
 // Iluminação solar, postes, faróis e névoa (mesmo bloco de shader_fragment.glsl)
 #include "include/lighting_block.glsl"
+// Câmera da passada (camera_position)
+#include "include/camera_block.glsl"
 
 const vec3  LAMP_COLOR          = vec3(1.00, 0.82, 0.50);
 const float LAMP_INTENSITY      = 3.0;
@@ -164,7 +165,7 @@ void main()
     vec3  world_p = v_WorldPos.xyz;
     vec2  world_xz = world_p.xz;
     vec3  base_n = normalize(v_BaseNormal);
-    vec3  v = normalize(u_CameraPos - world_p);
+    vec3  v = normalize(camera_position.xyz - world_p);
     vec3  l = normalize(sun_direction.xyz);
 
     // ------------------------------------------------------------------------
@@ -368,7 +369,7 @@ void main()
 
     vec3 water_srgb = pow(max(water_col, vec3(0.0)), vec3(1.0 / 2.2));
 
-    float dist       = length(u_CameraPos - world_p);
+    float dist       = length(camera_position.xyz - world_p);
     float fog_factor = clamp(exp(-fog_density * dist), 0.0, 1.0);
     color.rgb = mix(fog_color, water_srgb, fog_factor);
     color.a   = final_alpha;

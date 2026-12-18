@@ -64,9 +64,8 @@ in float v_terrain_zone; // +1.0 = asfalto escuro com meio-fio, -1.0 = entorno c
 // Uniforms de Transformação (Comuns da cena)
 // ----------------------------------------------------------------------------
 uniform mat4 model;       // Matriz Model: coordenadas locais -> coordenadas do mundo
-uniform mat4 view;        // Matriz View: coordenadas do mundo -> coordenadas da câmera
-uniform mat4 projection;  // Matriz Projection: coordenadas da câmera -> NDC
-uniform vec4 camera_position; // Posição da câmera no mundo (evita inverse(view) por pixel)
+// view, projection, camera_position e clip_plane da passada atual
+#include "include/camera_block.glsl"
 
 // ----------------------------------------------------------------------------
 // Identificador do Objeto e Bounding Box

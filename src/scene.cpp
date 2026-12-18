@@ -141,12 +141,8 @@ static GLuint                        g_TreeImpostorQuadVBO  = 0;
 static GLuint                        g_TreeImpostorInstVBO  = 0;
 static size_t                        g_TreeImpostorInstCap  = 0;
 static std::vector<TreeImpostorInstance> g_VisibleImpostors;
-static GLint                         g_ImpLocView           = -1;
-static GLint                         g_ImpLocProj           = -1;
-static GLint                         g_ImpLocClipPlane      = -1;
 static GLint                         g_ImpLocAtlas          = -1;
 static GLint                         g_ImpLocMacroAlbedo    = -1;
-static GLint                         g_ImpLocCamPos         = -1;
 static GLint                         g_ImpLocLodFade        = -1;
 static GLint                         g_ImpLocOuterFade      = -1;
 static GLint                         g_ImpLocFadeCenter     = -1;
@@ -161,8 +157,6 @@ static GLuint                        g_TreelineTexID       = 0;
 
 GLuint g_GpuProgramID = 0;
 GLint  g_model_uniform;
-GLint  g_view_uniform;
-GLint  g_projection_uniform;
 GLint  g_object_id_uniform;
 GLint  g_bbox_min_uniform;
 GLint  g_bbox_max_uniform;
@@ -178,10 +172,8 @@ GLint  g_material_clearcoat_gloss_uniform = -1;
 GLint  g_material_alpha_mode_uniform      = -1;
 GLint  g_prop_tint_uniform           = -1;
 GLint  g_prop_alpha_uniform          = -1;
-GLint  g_clip_plane_uniform          = -1;
 GLint  g_has_water_system_uniform    = -1;
 GLint  g_sidewalk_style_uniform      = -1;
-GLint  g_camera_pos_uniform          = -1;
 GLint  g_has_satellite_texture_uniform = -1;
 static GLint  g_has_terrain_pbr_maps_uniform = -1;
 static GLint  g_tree_lod_fade_uniform        = -1;
@@ -4625,13 +4617,8 @@ void ReloadTreeImpostorShader()
     if (g_TreeImpostorProgram != 0)
         glDeleteProgram(g_TreeImpostorProgram);
     g_TreeImpostorProgram = prog;
-
-    g_ImpLocView        = glGetUniformLocation(prog, "view");
-    g_ImpLocProj        = glGetUniformLocation(prog, "projection");
-    g_ImpLocClipPlane   = glGetUniformLocation(prog, "clip_plane");
     g_ImpLocAtlas       = glGetUniformLocation(prog, "TreeImpostorAtlas");
     g_ImpLocMacroAlbedo = glGetUniformLocation(prog, "TerrainMacroAlbedo");
-    g_ImpLocCamPos      = glGetUniformLocation(prog, "camera_position");
     g_ImpLocLodFade     = glGetUniformLocation(prog, "tree_lod_fade");
     g_ImpLocOuterFade   = glGetUniformLocation(prog, "tree_outer_fade");
     g_ImpLocFadeCenter  = glGetUniformLocation(prog, "tree_fade_center");
@@ -5035,8 +5022,7 @@ void DrawTreeForest(
     const glm::vec3& center,
     float            radius,
     bool             reduced_detail,
-    bool             water_reflection,
-    const glm::vec4& clip_plane
+    bool             water_reflection
 )
 {
     const bool multi_species = !g_ForestSpecies.empty();
@@ -5238,10 +5224,6 @@ void DrawTreeForest(
 
             // Sol, luz ambiente e névoa vêm do LightingBlock já enviado no início da passada
             glUseProgram(g_TreeImpostorProgram);
-            if (g_ImpLocView >= 0)       glUniformMatrix4fv(g_ImpLocView, 1, GL_FALSE, glm::value_ptr(view));
-            if (g_ImpLocProj >= 0)       glUniformMatrix4fv(g_ImpLocProj, 1, GL_FALSE, glm::value_ptr(projection));
-            if (g_ImpLocClipPlane >= 0)  glUniform4fv(g_ImpLocClipPlane, 1, glm::value_ptr(clip_plane));
-            if (g_ImpLocCamPos >= 0)     glUniform4f(g_ImpLocCamPos, cam_pos.x, cam_pos.y, cam_pos.z, 1.0f);
             if (g_ImpLocLodFade >= 0)    glUniform2f(g_ImpLocLodFade, lod_fade_start, lod_fade_end);
             if (g_ImpLocOuterFade >= 0)  glUniform2f(g_ImpLocOuterFade, outer_fade_start, outer_fade_end);
             if (g_ImpLocFadeCenter >= 0) glUniform3f(g_ImpLocFadeCenter, center.x, center.y, center.z);
@@ -6232,10 +6214,17 @@ GLuint CreateGpuProgram(GLuint vertex_shader_id, GLuint fragment_shader_id)
     }
 
     // Liga os blocos de uniforms compartilhados (gfx/uniform_blocks.h) aos seus
-    // binding points. Programas que não declaram o bloco simplesmente o ignoram.
-    const GLuint lighting_block = glGetUniformBlockIndex(program_id, gfx::kLightingBlockName);
-    if (lighting_block != GL_INVALID_INDEX)
-        glUniformBlockBinding(program_id, lighting_block, gfx::kLightingBlockBinding);
+    // binding points. Programas que não declaram um bloco simplesmente o ignoram.
+    static const struct { const char* name; GLuint binding; } kSharedBlocks[] = {
+        { gfx::kLightingBlockName, gfx::kLightingBlockBinding },
+        { gfx::kCameraBlockName,   gfx::kCameraBlockBinding   },
+    };
+    for (const auto& block : kSharedBlocks)
+    {
+        const GLuint index = glGetUniformBlockIndex(program_id, block.name);
+        if (index != GL_INVALID_INDEX)
+            glUniformBlockBinding(program_id, index, block.binding);
+    }
 
     glDeleteShader(vertex_shader_id);
     glDeleteShader(fragment_shader_id);
@@ -6254,8 +6243,6 @@ void LoadShadersFromFiles()
     g_GpuProgramID = CreateGpuProgram(vertex_shader_id, fragment_shader_id);
 
     g_model_uniform          = glGetUniformLocation(g_GpuProgramID, "model");
-    g_view_uniform           = glGetUniformLocation(g_GpuProgramID, "view");
-    g_projection_uniform     = glGetUniformLocation(g_GpuProgramID, "projection");
     g_object_id_uniform      = glGetUniformLocation(g_GpuProgramID, "object_id");
     g_bbox_min_uniform       = glGetUniformLocation(g_GpuProgramID, "bbox_min");
     g_bbox_max_uniform       = glGetUniformLocation(g_GpuProgramID, "bbox_max");
@@ -6271,13 +6258,11 @@ void LoadShadersFromFiles()
     g_material_alpha_mode_uniform      = glGetUniformLocation(g_GpuProgramID, "material_alpha_mode");
     g_prop_tint_uniform            = glGetUniformLocation(g_GpuProgramID, "prop_tint");
     g_prop_alpha_uniform           = glGetUniformLocation(g_GpuProgramID, "prop_alpha");
-    g_clip_plane_uniform           = glGetUniformLocation(g_GpuProgramID, "clip_plane");
     g_has_water_system_uniform     = glGetUniformLocation(g_GpuProgramID, "has_water_system");
     g_sidewalk_style_uniform       = glGetUniformLocation(g_GpuProgramID, "sidewalk_style");
     g_tree_lod_fade_uniform        = glGetUniformLocation(g_GpuProgramID, "tree_lod_fade");
     g_tree_outer_fade_uniform      = glGetUniformLocation(g_GpuProgramID, "tree_outer_fade");
     g_tree_fade_center_uniform     = glGetUniformLocation(g_GpuProgramID, "tree_fade_center");
-    g_camera_pos_uniform           = glGetUniformLocation(g_GpuProgramID, "camera_position");
     g_has_satellite_texture_uniform = glGetUniformLocation(g_GpuProgramID, "has_satellite_texture");
     g_has_terrain_pbr_maps_uniform  = glGetUniformLocation(g_GpuProgramID, "has_terrain_pbr_maps");
 
@@ -6305,7 +6290,6 @@ void LoadShadersFromFiles()
     glUniform1i(g_use_material_texture_uniform, 0);
     glUniform3f(g_prop_tint_uniform, 1.0f, 1.0f, 1.0f);
     glUniform1f(g_prop_alpha_uniform, 1.0f);
-    glUniform4f(g_clip_plane_uniform, 0.0f, 0.0f, 0.0f, 0.0f);
     glUniform1i(g_has_water_system_uniform, 0);
     glUniform1i(g_sidewalk_style_uniform, g_SidewalkStyle);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "MaterialDiffuseTex"), kMaterialTextureUnit);

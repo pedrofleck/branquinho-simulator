@@ -8,13 +8,14 @@ in vec3  v_normal;
 
 uniform sampler2DArray TreeImpostorAtlas;
 uniform sampler2D      TerrainMacroAlbedo;
-uniform vec4           camera_position;
 uniform vec2           tree_lod_fade;
 uniform vec2           tree_outer_fade;
 uniform vec3           tree_fade_center;
 
 // Sol, luz ambiente e névoa (mesmo bloco de shader_fragment.glsl)
 #include "include/lighting_block.glsl"
+// Câmera da passada (camera_position)
+#include "include/camera_block.glsl"
 
 out vec4 color;
 

@@ -177,15 +177,12 @@ private:
     // Programa de shader e uniforms da água
     GLuint m_ProgramID;
     GLint  m_ModelUniform;
-    GLint  m_ViewUniform;
-    GLint  m_ProjectionUniform;
     GLint  m_NormalMapUniform;
     GLint  m_DetailMapUniform;
     GLint  m_ReflectionTexUniform;
     GLint  m_RefractionColorUniform;
     GLint  m_RefractionDepthUniform;
     GLint  m_TimeUniform;
-    GLint  m_CameraPosUniform;
     GLint  m_WaterPlaneYUniform;
     GLint  m_HasPlanarReflUniform;
     GLint  m_HasRefractionUniform;

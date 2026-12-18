@@ -1,0 +1,47 @@
+// ============================================================================
+// gfx/uniform_buffer.h - Buffers de uniforms (UBOs) da GPU
+//
+// UniformBuffer encapsula um buffer OpenGL ligado a um binding point fixo
+// (gfx::UniformBlockBinding). É a peça que o backend Vulkan vai substituir por
+// um buffer por frame em voo + descriptor set.
+//
+// UploadCameraBlock() preenche o CameraBlock (view, projection, posição da
+// câmera e plano de recorte) lido por todos os shaders que incluem
+// src/shaders/include/camera_block.glsl. Chame no início de cada passada.
+// ============================================================================
+
+#ifndef _GFX_UNIFORM_BUFFER_H
+#define _GFX_UNIFORM_BUFFER_H
+
+#include <cstddef>
+#include <glm/mat4x4.hpp>
+#include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
+
+namespace gfx
+{
+
+class UniformBuffer
+{
+public:
+    // Envia 'size' bytes e liga o buffer ao binding point. O buffer é criado no
+    // primeiro envio e reespecificado a cada chamada ("orphaning"), para a CPU
+    // não esperar a GPU terminar de ler o conteúdo da passada anterior.
+    void Upload(const void* data, std::size_t size, unsigned int binding);
+    void Destroy();
+
+private:
+    unsigned int m_Buffer = 0;
+};
+
+void UploadCameraBlock(const glm::mat4& view,
+                       const glm::mat4& projection,
+                       const glm::vec3& camera_position,
+                       const glm::vec4& clip_plane = glm::vec4(0.0f));
+
+// Libera os buffers compartilhados deste módulo (chamar antes de destruir o contexto).
+void DestroySharedUniformBuffers();
+
+} // namespace gfx
+
+#endif // _GFX_UNIFORM_BUFFER_H

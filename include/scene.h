@@ -283,8 +283,7 @@ void DrawTreeForest(
     const glm::vec3& center,
     float            radius           = -1.0f,
     bool             reduced_detail   = false,
-    bool             water_reflection = false,
-    const glm::vec4& clip_plane       = glm::vec4(0.0f)
+    bool             water_reflection = false
 );
 void ReloadTreeImpostorShader();
 void DestroyTreeImpostors();
@@ -362,8 +361,6 @@ void LoadTerrainTextures();
 // Variáveis globais dos uniforms do shader
 extern GLuint g_GpuProgramID;
 extern GLint  g_model_uniform;
-extern GLint  g_view_uniform;
-extern GLint  g_projection_uniform;
 extern GLint  g_object_id_uniform;
 extern GLint  g_bbox_min_uniform;
 extern GLint  g_bbox_max_uniform;
@@ -379,9 +376,7 @@ extern GLint  g_material_clearcoat_gloss_uniform;
 extern GLint  g_material_alpha_mode_uniform;
 extern GLint  g_prop_tint_uniform;
 extern GLint  g_prop_alpha_uniform;
-extern GLint  g_clip_plane_uniform;
 extern GLint  g_has_water_system_uniform;
-extern GLint  g_camera_pos_uniform;
 extern GLint  g_has_satellite_texture_uniform;
 extern float  g_TreeDrawRadius;
 const float   kTreeRadiusLow = 180.0f; // F6: círculo menor (maior performance)

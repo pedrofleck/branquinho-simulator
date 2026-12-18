@@ -19,6 +19,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
@@ -30,9 +31,11 @@ namespace gfx
 enum UniformBlockBinding : unsigned int
 {
     kLightingBlockBinding = 0,
+    kCameraBlockBinding   = 1,
 };
 
 constexpr const char* kLightingBlockName = "LightingBlock";
+constexpr const char* kCameraBlockName   = "CameraBlock";
 constexpr int         kMaxPointLights    = 24; // = MAX_POINT_LIGHTS em lighting_block.glsl
 
 // Espelha "struct PointLight" de src/shaders/include/lighting_block.glsl.
@@ -73,6 +76,21 @@ static_assert(offsetof(LightingBlock, sun_color) == 16 &&
               offsetof(LightingBlock, num_point_lights) == 60 &&
               offsetof(LightingBlock, point_lights) == 64, "layout std140 de LightingBlock");
 static_assert(sizeof(LightingBlock) == 64 + 64 * kMaxPointLights, "tamanho de LightingBlock difere do std140");
+
+// Espelha "uniform CameraBlock" de src/shaders/include/camera_block.glsl.
+// Uma câmera por passada (retrovisores, reflexo da água, cena principal).
+struct CameraBlock
+{
+    glm::mat4 view;            // Mundo -> câmera
+    glm::mat4 projection;      // Câmera -> clip space
+    glm::vec4 camera_position; // Posição da câmera no mundo (w = 1)
+    glm::vec4 clip_plane;      // Plano de recorte (gl_ClipDistance[0]); zero = sem recorte
+};
+
+static_assert(offsetof(CameraBlock, projection) == 64 &&
+              offsetof(CameraBlock, camera_position) == 128 &&
+              offsetof(CameraBlock, clip_plane) == 144 &&
+              sizeof(CameraBlock) == 160, "layout std140 de CameraBlock");
 
 } // namespace gfx
 

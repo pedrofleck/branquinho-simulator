@@ -48,6 +48,7 @@
 #include "ducks.h"
 #include "menu.h"
 #include "config.h"
+#include "gfx/uniform_buffer.h"
 
 extern float g_HudScale;
 
@@ -402,10 +403,8 @@ int main(int argc, char* argv[])
                                  bool             reduced_detail,
                                  bool             is_water_refl,
                                  const glm::vec4& pass_clip_plane) {
-        glUniformMatrix4fv(g_view_uniform, 1, GL_FALSE, glm::value_ptr(pass_view));
-        glUniformMatrix4fv(g_projection_uniform, 1, GL_FALSE, glm::value_ptr(pass_projection));
-        if (g_camera_pos_uniform >= 0)
-            glUniform4f(g_camera_pos_uniform, pass_cam_pos.x, pass_cam_pos.y, pass_cam_pos.z, 1.0f);
+        // Câmera da passada (view, projection, posição e plano de recorte) para todos os shaders da cena
+        gfx::UploadCameraBlock(pass_view, pass_projection, pass_cam_pos, pass_clip_plane);
 
         // Renderiza ônibus depois de atualizar a câmera (em Reflexos = Medio, pula o interior nas passadas de reflexo)
         const bool exterior_only = (reduced_detail || is_water_refl) && (g_Config.reflections == 1);
@@ -444,8 +443,7 @@ int main(int argc, char* argv[])
             glm::vec3(tree_cull_source.x, tree_cull_source.y, tree_cull_source.z),
             reduced_detail ? ((tree_r <= 0.0f) ? 120.0f : std::min(tree_r, 120.0f)) : tree_r,
             reduced_detail,
-            is_water_refl,
-            pass_clip_plane
+            is_water_refl
         );
         if (!g_SatelliteTerrainMode)
             DrawTreelines();
@@ -503,7 +501,6 @@ int main(int argc, char* argv[])
                 g_Lighting.UploadUniformBlock(true, w_focus_pos);
                 if (g_has_satellite_texture_uniform >= 0) glUniform1i(g_has_satellite_texture_uniform, 0);
                 if (g_has_water_system_uniform >= 0)      glUniform1i(g_has_water_system_uniform, 0);
-                if (g_clip_plane_uniform >= 0)            glUniform4f(g_clip_plane_uniform, 0.0f, 0.0f, 0.0f, 0.0f);
                 renderOpaqueScene(m_view, m_proj, m_cam_pos, g_Bus.position, w_focus_pos, false, false, true, false, glm::vec4(0.0f));
                 g_Skybox.Draw(m_view, m_proj, g_Lighting, true, 0.0f);
                 g_Lighting.DrawSunSkyDisc(m_view, m_proj);
@@ -522,7 +519,6 @@ int main(int argc, char* argv[])
             if (g_has_satellite_texture_uniform >= 0) glUniform1i(g_has_satellite_texture_uniform, 0);
             if (g_has_water_system_uniform >= 0)      glUniform1i(g_has_water_system_uniform, 1);
             const glm::vec4 w_refl_clip(0.0f, 1.0f, 0.0f, -g_Water.GetWaterPlaneY() + 0.12f);
-            if (g_clip_plane_uniform >= 0)            glUniform4fv(g_clip_plane_uniform, 1, glm::value_ptr(w_refl_clip));
             glEnable(GL_CLIP_DISTANCE0);
             const glm::mat4 refl_view = g_Water.ComputeReflectionViewMatrix(g_Camera, g_Bus);
             const glm::vec3 refl_cam_pos(w_cam_pos.x, 2.0f * g_Water.GetWaterPlaneY() - w_cam_pos.y, w_cam_pos.z);
@@ -530,7 +526,6 @@ int main(int argc, char* argv[])
             glDisable(GL_CLIP_DISTANCE0);
             g_Skybox.Draw(refl_view, w_projection, g_Lighting, true, 0.0f);
             g_Lighting.DrawSunSkyDisc(refl_view, w_projection);
-            if (g_clip_plane_uniform >= 0) glUniform4f(g_clip_plane_uniform, 0.0f, 0.0f, 0.0f, 0.0f);
             g_Water.EndReflectionPass();
         }
 
@@ -541,7 +536,6 @@ int main(int argc, char* argv[])
         g_Lighting.UploadUniformBlock(true, w_focus_pos);
         if (g_has_satellite_texture_uniform >= 0) glUniform1i(g_has_satellite_texture_uniform, 0);
         if (g_has_water_system_uniform >= 0)      glUniform1i(g_has_water_system_uniform, w_water_active ? 1 : 0);
-        if (g_clip_plane_uniform >= 0)            glUniform4f(g_clip_plane_uniform, 0.0f, 0.0f, 0.0f, 0.0f);
         renderOpaqueScene(w_view, w_projection, w_cam_pos, g_Bus.position, w_focus_pos, false, false, false, false, glm::vec4(0.0f));
         g_Skybox.Draw(w_view, w_projection, g_Lighting, true, 0.0f);
         g_Lighting.DrawSunSkyDisc(w_view, w_projection);
@@ -735,8 +729,6 @@ int main(int argc, char* argv[])
                     glUniform1i(g_has_satellite_texture_uniform, 0);
                 if (g_has_water_system_uniform >= 0)
                     glUniform1i(g_has_water_system_uniform, 0);
-                if (g_clip_plane_uniform >= 0)
-                    glUniform4f(g_clip_plane_uniform, 0.0f, 0.0f, 0.0f, 0.0f);
                 renderOpaqueScene(mirror_view, mirror_proj, mirror_cam_pos, tree_cull_source, active_focus_pos, is_free_cam, false, true, false, glm::vec4(0.0f));
                 g_Skybox.Draw(mirror_view, mirror_proj, g_Lighting, !is_free_cam, static_cast<float>(curTime));
                 g_Lighting.DrawSunSkyDisc(mirror_view, mirror_proj);
@@ -758,8 +750,6 @@ int main(int argc, char* argv[])
             if (g_has_water_system_uniform >= 0)
                 glUniform1i(g_has_water_system_uniform, 1);
             const glm::vec4 water_clip(0.0f, 1.0f, 0.0f, -g_Water.GetWaterPlaneY() + 0.12f);
-            if (g_clip_plane_uniform >= 0)
-                glUniform4fv(g_clip_plane_uniform, 1, glm::value_ptr(water_clip));
 
             glEnable(GL_CLIP_DISTANCE0);
             glm::mat4 refl_view = g_Water.ComputeReflectionViewMatrix(g_Camera, g_Bus);
@@ -772,8 +762,6 @@ int main(int argc, char* argv[])
             g_Lighting.DrawSunSkyDisc(refl_view, projection);
             glUseProgram(g_GpuProgramID);
 
-            if (g_clip_plane_uniform >= 0)
-                glUniform4f(g_clip_plane_uniform, 0.0f, 0.0f, 0.0f, 0.0f);
             g_Water.EndReflectionPass();
         }
 
@@ -789,8 +777,6 @@ int main(int argc, char* argv[])
             glUniform1i(g_has_satellite_texture_uniform, is_satellite_mode ? 1 : 0);
         if (g_has_water_system_uniform >= 0)
             glUniform1i(g_has_water_system_uniform, water_active ? 1 : 0);
-        if (g_clip_plane_uniform >= 0)
-            glUniform4f(g_clip_plane_uniform, 0.0f, 0.0f, 0.0f, 0.0f);
 
         renderOpaqueScene(view, projection, cam_pos, tree_cull_source, active_focus_pos, is_free_cam, true, false, false, glm::vec4(0.0f));
 
@@ -927,6 +913,7 @@ int main(int argc, char* argv[])
     DestroyTreeImpostors();
     g_Skybox.Destroy();
     g_Lighting.Destroy();
+    gfx::DestroySharedUniformBuffers();
     g_Audio.Shutdown();
     g_Mirrors.Destroy();
     g_Smoke.Destroy();
