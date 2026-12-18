@@ -470,7 +470,7 @@ TerrainEditor::TerrainEditor()
     , sculpt_stroke_active(false)
     , status_timer(0.0)
     , panel_x0(12.0f), panel_y0(46.0f), panel_x1(356.0f), panel_y1(330.0f)
-    , overlay_prog(0), overlay_vao(0), overlay_vbo(0)
+    , overlay_prog(0)
     , overlay_view_loc(-1), overlay_proj_loc(-1)
 {
 }
@@ -598,16 +598,16 @@ void TerrainEditor::EnsureOverlayGL()
     overlay_view_loc = glGetUniformLocation(overlay_prog, "u_view");
     overlay_proj_loc = glGetUniformLocation(overlay_prog, "u_proj");
 
-    glGenVertexArrays(1, &overlay_vao);
-    glBindVertexArray(overlay_vao);
-    glGenBuffers(1, &overlay_vbo);
-    glBindBuffer(GL_ARRAY_BUFFER, overlay_vbo);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 7 * sizeof(float), (void*)0);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, 7 * sizeof(float), (void*)(3 * sizeof(float)));
-    glEnableVertexAttribArray(1);
-    glBindVertexArray(0);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    // Posição vec3 + cor RGBA, reenviados a cada frame; uma malha por topologia sobre o mesmo buffer
+    overlay_vbo = gfx::CreateBuffer(0, nullptr, gfx::BufferUsage::Dynamic);
+    gfx::MeshDesc overlay_desc;
+    overlay_desc.bindings.push_back({ 0, 7 * sizeof(float), false, overlay_vbo });
+    overlay_desc.attributes.push_back({ 0, 0, gfx::VertexFormat::Float3, 0 });
+    overlay_desc.attributes.push_back({ 1, 0, gfx::VertexFormat::Float4, 3 * sizeof(float) });
+    overlay_desc.topology = gfx::Topology::Lines;
+    overlay_lines_mesh = gfx::CreateMesh(overlay_desc);
+    overlay_desc.topology = gfx::Topology::Triangles;
+    overlay_tris_mesh = gfx::CreateMesh(overlay_desc);
 }
 
 void TerrainEditor::ToggleEditor()
@@ -1992,14 +1992,10 @@ void TerrainEditor::DrawOverlay(const glm::mat4& view, const glm::mat4& projecti
     glUniformMatrix4fv(overlay_view_loc, 1, GL_FALSE, glm::value_ptr(view));
     glUniformMatrix4fv(overlay_proj_loc, 1, GL_FALSE, glm::value_ptr(projection));
 
-    glBindVertexArray(overlay_vao);
-    glBindBuffer(GL_ARRAY_BUFFER, overlay_vbo);
-    glBufferData(GL_ARRAY_BUFFER, verts.size() * sizeof(float), verts.data(), GL_DYNAMIC_DRAW);
-    glLineWidth(2.5f);
-    glDrawArrays(GL_LINES, 0, static_cast<GLsizei>(verts.size() / 7));
-    glLineWidth(1.0f);
-    glBindVertexArray(0);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    gfx::ResizeBuffer(overlay_vbo, verts.size() * sizeof(float), verts.data());
+    gfx::SetLineWidth(2.5f);
+    gfx::Draw(overlay_lines_mesh, static_cast<std::uint32_t>(verts.size() / 7));
+    gfx::SetLineWidth(1.0f);
     glUseProgram(g_GpuProgramID);
 }
 
@@ -2528,12 +2524,8 @@ void TerrainEditor::DrawHUD(GLFWwindow* window)
     glUseProgram(overlay_prog);
     glUniformMatrix4fv(overlay_view_loc, 1, GL_FALSE, glm::value_ptr(id));
     glUniformMatrix4fv(overlay_proj_loc, 1, GL_FALSE, glm::value_ptr(id));
-    glBindVertexArray(overlay_vao);
-    glBindBuffer(GL_ARRAY_BUFFER, overlay_vbo);
-    glBufferData(GL_ARRAY_BUFFER, qv.size() * sizeof(float), qv.data(), GL_DYNAMIC_DRAW);
-    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(qv.size() / 7));
-    glBindVertexArray(0);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    gfx::ResizeBuffer(overlay_vbo, qv.size() * sizeof(float), qv.data());
+    gfx::Draw(overlay_tris_mesh, static_cast<std::uint32_t>(qv.size() / 7));
 
     if (depth_was) gfx::SetDepthTest(true);
     if (!blend_was) gfx::SetBlendMode(gfx::BlendMode::Opaque);

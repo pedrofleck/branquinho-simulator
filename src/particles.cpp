@@ -179,9 +179,6 @@ SmokeSystem::SmokeSystem()
     , m_RngState(0x9E3779B9u)
     , m_Initialized(false)
     , m_ProgramID(0)
-    , m_Vao(0)
-    , m_QuadVbo(0)
-    , m_InstanceVbo(0)
     , m_SmokeTex(0)
 {
     std::memset(m_Particles, 0, sizeof(m_Particles));
@@ -222,21 +219,9 @@ void SmokeSystem::Destroy()
         glDeleteProgram(m_ProgramID);
         m_ProgramID = 0;
     }
-    if (m_Vao != 0)
-    {
-        glDeleteVertexArrays(1, &m_Vao);
-        m_Vao = 0;
-    }
-    if (m_QuadVbo != 0)
-    {
-        glDeleteBuffers(1, &m_QuadVbo);
-        m_QuadVbo = 0;
-    }
-    if (m_InstanceVbo != 0)
-    {
-        glDeleteBuffers(1, &m_InstanceVbo);
-        m_InstanceVbo = 0;
-    }
+    gfx::DestroyMesh(m_Mesh);
+    gfx::DestroyBuffer(m_QuadVbo);
+    gfx::DestroyBuffer(m_InstanceVbo);
     if (m_SmokeTex != 0)
     {
         glDeleteTextures(1, &m_SmokeTex);
@@ -339,42 +324,20 @@ void SmokeSystem::CreateBuffers()
          1.0f,  1.0f, 1.0f, 1.0f
     };
 
-    glGenVertexArrays(1, &m_Vao);
-    glBindVertexArray(m_Vao);
+    // Quad em triangle strip (binding 0: canto + UV) e um registro por partícula (binding 1)
+    m_QuadVbo     = gfx::CreateBuffer(sizeof(kQuadVertices), kQuadVertices, gfx::BufferUsage::Static);
+    m_InstanceVbo = gfx::CreateBuffer(kMaxParticles * sizeof(InstanceData), nullptr, gfx::BufferUsage::Stream);
 
-    glGenBuffers(1, &m_QuadVbo);
-    glBindBuffer(GL_ARRAY_BUFFER, m_QuadVbo);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(kQuadVertices), kQuadVertices, GL_STATIC_DRAW);
-
-    // layout(location = 0): vec2 quad_corner
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)0);
-
-    // layout(location = 1): vec2 quad_uv
-    glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)(2 * sizeof(float)));
-
-    glGenBuffers(1, &m_InstanceVbo);
-    glBindBuffer(GL_ARRAY_BUFFER, m_InstanceVbo);
-    glBufferData(GL_ARRAY_BUFFER, kMaxParticles * sizeof(InstanceData), nullptr, GL_STREAM_DRAW);
-
-    // layout(location = 2): vec4 inst_pos_size
-    glEnableVertexAttribArray(2);
-    glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(InstanceData), (void*)0);
-    glVertexAttribDivisor(2, 1);
-
-    // layout(location = 3): vec4 inst_color_alpha
-    glEnableVertexAttribArray(3);
-    glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(InstanceData), (void*)(4 * sizeof(float)));
-    glVertexAttribDivisor(3, 1);
-
-    // layout(location = 4): vec4 inst_meta
-    glEnableVertexAttribArray(4);
-    glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, sizeof(InstanceData), (void*)(8 * sizeof(float)));
-    glVertexAttribDivisor(4, 1);
-
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glBindVertexArray(0);
+    gfx::MeshDesc desc;
+    desc.topology = gfx::Topology::TriangleStrip;
+    desc.bindings.push_back({ 0, 4 * sizeof(float), false, m_QuadVbo });
+    desc.bindings.push_back({ 1, sizeof(InstanceData), true, m_InstanceVbo });
+    desc.attributes.push_back({ 0, 0, gfx::VertexFormat::Float2, 0 });                 // quad_corner
+    desc.attributes.push_back({ 1, 0, gfx::VertexFormat::Float2, 2 * sizeof(float) }); // quad_uv
+    desc.attributes.push_back({ 2, 1, gfx::VertexFormat::Float4, 0 });                 // inst_pos_size
+    desc.attributes.push_back({ 3, 1, gfx::VertexFormat::Float4, 4 * sizeof(float) }); // inst_color_alpha
+    desc.attributes.push_back({ 4, 1, gfx::VertexFormat::Float4, 8 * sizeof(float) }); // inst_meta
+    m_Mesh = gfx::CreateMesh(desc);
 }
 
 void SmokeSystem::SpawnParticle(
@@ -676,7 +639,7 @@ void SmokeSystem::Draw(
     const glm::vec3& focus_pos
 )
 {
-    if (!m_Initialized || m_ProgramID == 0 || m_Vao == 0)
+    if (!m_Initialized || m_ProgramID == 0 || !m_Mesh)
         return;
 
     struct SortItem
@@ -731,9 +694,7 @@ void SmokeSystem::Draw(
         inst.seed     = p.seed;
     }
 
-    glBindBuffer(GL_ARRAY_BUFFER, m_InstanceVbo);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, active_count * sizeof(InstanceData), m_InstanceBuffer);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    gfx::UpdateBuffer(m_InstanceVbo, 0, active_count * sizeof(InstanceData), m_InstanceBuffer);
 
     glm::vec3 cabin_min, cabin_max;
     GetBusCabinBounds(cabin_min, cabin_max);
@@ -758,9 +719,7 @@ void SmokeSystem::Draw(
     gfx::SetDepthWrite(false);
     gfx::SetCullMode(gfx::CullMode::None);
 
-    glBindVertexArray(m_Vao);
-    glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, active_count);
-    glBindVertexArray(0);
+    gfx::Draw(m_Mesh, 4, 0, static_cast<std::uint32_t>(active_count));
 
     glBindTexture(GL_TEXTURE_2D, 0);
     gfx::SetCullMode(gfx::CullMode::Back);

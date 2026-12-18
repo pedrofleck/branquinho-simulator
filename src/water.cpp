@@ -272,9 +272,6 @@ Water::Water()
     , m_ReflectionTexUniform(-1)
     , m_RefractionColorUniform(-1)
     , m_RefractionDepthUniform(-1)
-    , m_Vao(0)
-    , m_Vbo(0)
-    , m_Ebo(0)
     , m_IndexCount(0)
     , m_NormalMapTex(0)
     , m_DetailMapTex(0)
@@ -739,9 +736,7 @@ void Water::Draw(
     glEnable(GL_POLYGON_OFFSET_FILL);
     glPolygonOffset(-2.0f, -4.0f);
 
-    glBindVertexArray(m_Vao);
-    glDrawElements(GL_TRIANGLES, m_IndexCount, GL_UNSIGNED_INT, 0);
-    glBindVertexArray(0);
+    gfx::DrawIndexed(m_Mesh, static_cast<std::uint32_t>(m_IndexCount));
 
     glDisable(GL_POLYGON_OFFSET_FILL);
     gfx::SetDepthWrite(true);
@@ -1039,32 +1034,26 @@ bool Water::BuildWaterMesh(const char* splat1_filename)
         vertices[i].water_meta = glm::vec2(m_WaterMaskGrid[idx], shore_dist[idx]);
     }
 
-    if (m_Vao == 0) glGenVertexArrays(1, &m_Vao);
-    if (m_Vbo == 0) glGenBuffers(1, &m_Vbo);
-    if (m_Ebo == 0) glGenBuffers(1, &m_Ebo);
+    if (!m_Mesh)
+    {
+        m_Vbo = gfx::CreateBuffer(vertices.size() * sizeof(WaterVertex), vertices.data(), gfx::BufferUsage::Static);
+        m_Ebo = gfx::CreateBuffer(indices.size() * sizeof(GLuint), indices.data(), gfx::BufferUsage::Static);
 
-    glBindVertexArray(m_Vao);
-
-    glBindBuffer(GL_ARRAY_BUFFER, m_Vbo);
-    glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(WaterVertex), vertices.data(), GL_STATIC_DRAW);
-
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_Ebo);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(GLuint), indices.data(), GL_STATIC_DRAW);
-
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(WaterVertex), reinterpret_cast<void*>(offsetof(WaterVertex, position)));
-
-    glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(WaterVertex), reinterpret_cast<void*>(offsetof(WaterVertex, normal)));
-
-    glEnableVertexAttribArray(2);
-    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(WaterVertex), reinterpret_cast<void*>(offsetof(WaterVertex, uv)));
-
-    glEnableVertexAttribArray(3);
-    glVertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, sizeof(WaterVertex), reinterpret_cast<void*>(offsetof(WaterVertex, water_meta)));
-
-    glBindVertexArray(0);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
+        gfx::MeshDesc desc;
+        desc.topology     = gfx::Topology::Triangles;
+        desc.index_buffer = m_Ebo;
+        desc.bindings.push_back({ 0, sizeof(WaterVertex), false, m_Vbo });
+        desc.attributes.push_back({ 0, 0, gfx::VertexFormat::Float3, static_cast<std::uint32_t>(offsetof(WaterVertex, position)) });
+        desc.attributes.push_back({ 1, 0, gfx::VertexFormat::Float3, static_cast<std::uint32_t>(offsetof(WaterVertex, normal)) });
+        desc.attributes.push_back({ 2, 0, gfx::VertexFormat::Float2, static_cast<std::uint32_t>(offsetof(WaterVertex, uv)) });
+        desc.attributes.push_back({ 3, 0, gfx::VertexFormat::Float2, static_cast<std::uint32_t>(offsetof(WaterVertex, water_meta)) });
+        m_Mesh = gfx::CreateMesh(desc);
+    }
+    else
+    {
+        gfx::ResizeBuffer(m_Vbo, vertices.size() * sizeof(WaterVertex), vertices.data());
+        gfx::ResizeBuffer(m_Ebo, indices.size() * sizeof(GLuint), indices.data());
+    }
 
     m_IndexCount = static_cast<GLsizei>(indices.size());
     return true;
@@ -1166,9 +1155,9 @@ void Water::Destroy()
     if (m_NormalMapTex != 0) { glDeleteTextures(1, &m_NormalMapTex); m_NormalMapTex = 0; }
     if (m_DetailMapTex != 0) { glDeleteTextures(1, &m_DetailMapTex); m_DetailMapTex = 0; }
 
-    if (m_Ebo != 0) { glDeleteBuffers(1, &m_Ebo);           m_Ebo = 0; }
-    if (m_Vbo != 0) { glDeleteBuffers(1, &m_Vbo);           m_Vbo = 0; }
-    if (m_Vao != 0) { glDeleteVertexArrays(1, &m_Vao);      m_Vao = 0; }
+    gfx::DestroyMesh(m_Mesh);
+    gfx::DestroyBuffer(m_Vbo);
+    gfx::DestroyBuffer(m_Ebo);
     if (m_ProgramID != 0) { glDeleteProgram(m_ProgramID);   m_ProgramID = 0; }
     m_WaterUbo.Destroy();
 

@@ -74,6 +74,18 @@ GLuint LinkMarkerProgram(const char* vs_src, const char* fs_src)
 }
 } // namespace
 
+// Malha com posição vec3 (location 0) seguida de um segundo atributo (location 1)
+// intercalados num único buffer: UV vec2 no cilindro/anel, cor vec3 na seta.
+static gfx::MeshDesc PosAttrMeshDesc(gfx::BufferHandle vbo, std::uint32_t floats_per_vertex, gfx::VertexFormat second)
+{
+    gfx::MeshDesc desc;
+    desc.topology = gfx::Topology::Triangles;
+    desc.bindings.push_back({ 0, floats_per_vertex * static_cast<std::uint32_t>(sizeof(float)), false, vbo });
+    desc.attributes.push_back({ 0, 0, gfx::VertexFormat::Float3, 0 });
+    desc.attributes.push_back({ 1, 0, second, 3 * sizeof(float) });
+    return desc;
+}
+
 PassengerSystem::PassengerSystem()
     : next_passenger_id(1)
     , last_update_hour(6.75)
@@ -99,14 +111,8 @@ PassengerSystem::PassengerSystem()
     , gl_initialized(false)
     , cylinder_program_id(0)
     , arrow_program_id(0)
-    , cylinder_vao(0)
-    , cylinder_vbo(0)
     , cylinder_vert_count(0)
-    , ring_vao(0)
-    , ring_vbo(0)
     , ring_vert_count(0)
-    , arrow_vao(0)
-    , arrow_vbo(0)
     , arrow_vert_count(0)
     , rng(static_cast<unsigned int>(std::time(nullptr)))
 {
@@ -1037,17 +1043,8 @@ void PassengerSystem::InitGLResources()
         cyl_verts.push_back(x0); cyl_verts.push_back(1.0f); cyl_verts.push_back(z0); cyl_verts.push_back(u0); cyl_verts.push_back(1.0f);
     }
     cylinder_vert_count = static_cast<GLsizei>(cyl_verts.size() / 5);
-    glGenVertexArrays(1, &cylinder_vao);
-    glGenBuffers(1, &cylinder_vbo);
-    glBindVertexArray(cylinder_vao);
-    glBindBuffer(GL_ARRAY_BUFFER, cylinder_vbo);
-    glBufferData(GL_ARRAY_BUFFER, cyl_verts.size() * sizeof(float), cyl_verts.data(), GL_STATIC_DRAW);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), reinterpret_cast<void*>(0));
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), reinterpret_cast<void*>(3 * sizeof(float)));
-    glEnableVertexAttribArray(1);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glBindVertexArray(0);
+    cylinder_vbo  = gfx::CreateBuffer(cyl_verts.size() * sizeof(float), cyl_verts.data(), gfx::BufferUsage::Static);
+    cylinder_mesh = gfx::CreateMesh(PosAttrMeshDesc(cylinder_vbo, 5, gfx::VertexFormat::Float2));
 
     // 2. Disco/anel no chão
     std::vector<float> ring_verts;
@@ -1064,17 +1061,8 @@ void PassengerSystem::InitGLResources()
         ring_verts.push_back(x1);   ring_verts.push_back(0.02f); ring_verts.push_back(z1);   ring_verts.push_back(1.0f); ring_verts.push_back(0.0f);
     }
     ring_vert_count = static_cast<GLsizei>(ring_verts.size() / 5);
-    glGenVertexArrays(1, &ring_vao);
-    glGenBuffers(1, &ring_vbo);
-    glBindVertexArray(ring_vao);
-    glBindBuffer(GL_ARRAY_BUFFER, ring_vbo);
-    glBufferData(GL_ARRAY_BUFFER, ring_verts.size() * sizeof(float), ring_verts.data(), GL_STATIC_DRAW);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), reinterpret_cast<void*>(0));
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), reinterpret_cast<void*>(3 * sizeof(float)));
-    glEnableVertexAttribArray(1);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glBindVertexArray(0);
+    ring_vbo  = gfx::CreateBuffer(ring_verts.size() * sizeof(float), ring_verts.data(), gfx::BufferUsage::Static);
+    ring_mesh = gfx::CreateMesh(PosAttrMeshDesc(ring_vbo, 5, gfx::VertexFormat::Float2));
 
     // 3. Flecha 3D estilo GTA PS2 (apontando para -Z)
     std::vector<float> arrow_verts;
@@ -1134,17 +1122,8 @@ void PassengerSystem::InitGLResources()
     push_quad(hbR, hbT, htT, htR); // lateral direita da ponta
 
     arrow_vert_count = static_cast<GLsizei>(arrow_verts.size() / 6);
-    glGenVertexArrays(1, &arrow_vao);
-    glGenBuffers(1, &arrow_vbo);
-    glBindVertexArray(arrow_vao);
-    glBindBuffer(GL_ARRAY_BUFFER, arrow_vbo);
-    glBufferData(GL_ARRAY_BUFFER, arrow_verts.size() * sizeof(float), arrow_verts.data(), GL_STATIC_DRAW);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), reinterpret_cast<void*>(0));
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), reinterpret_cast<void*>(3 * sizeof(float)));
-    glEnableVertexAttribArray(1);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glBindVertexArray(0);
+    arrow_vbo  = gfx::CreateBuffer(arrow_verts.size() * sizeof(float), arrow_verts.data(), gfx::BufferUsage::Static);
+    arrow_mesh = gfx::CreateMesh(PosAttrMeshDesc(arrow_vbo, 6, gfx::VertexFormat::Float3));
 }
 
 void PassengerSystem::DrawStopGroundMarker(const glm::mat4& view, const glm::mat4& projection, const Bus& bus)
@@ -1195,22 +1174,19 @@ void PassengerSystem::DrawStopGroundMarker(const glm::mat4& view, const glm::mat
     if (loc_mvp >= 0)   glUniformMatrix4fv(loc_mvp, 1, GL_FALSE, glm::value_ptr(mvp_ring));
     if (loc_alpha >= 0) glUniform1f(loc_alpha, base_alpha);
     if (loc_mode >= 0)  glUniform1i(loc_mode, 1);
-    glBindVertexArray(ring_vao);
-    glDrawArrays(GL_TRIANGLES, 0, ring_vert_count);
+    gfx::Draw(ring_mesh, static_cast<std::uint32_t>(ring_vert_count));
 
     // Passada 2: cilindro externo translúcido
     if (loc_mvp >= 0)   glUniformMatrix4fv(loc_mvp, 1, GL_FALSE, glm::value_ptr(mvp_cyl));
     if (loc_mode >= 0)  glUniform1i(loc_mode, 0);
-    glBindVertexArray(cylinder_vao);
-    glDrawArrays(GL_TRIANGLES, 0, cylinder_vert_count);
+    gfx::Draw(cylinder_mesh, static_cast<std::uint32_t>(cylinder_vert_count));
 
     // Passada 3: brilho aditivo interno com raios subindo
     gfx::SetBlendMode(gfx::BlendMode::AlphaAdditive);
     if (loc_mvp >= 0)   glUniformMatrix4fv(loc_mvp, 1, GL_FALSE, glm::value_ptr(mvp_inner));
     if (loc_alpha >= 0) glUniform1f(loc_alpha, base_alpha * 0.20f);
-    glDrawArrays(GL_TRIANGLES, 0, cylinder_vert_count);
+    gfx::Draw(cylinder_mesh, static_cast<std::uint32_t>(cylinder_vert_count));
 
-    glBindVertexArray(0);
     glUseProgram(0);
     gfx::SetBlendMode(gfx::BlendMode::Opaque);
     gfx::SetDepthWrite(true);
@@ -1250,23 +1226,20 @@ void PassengerSystem::DrawNavArrowOverlay(GLFWwindow* window, const glm::mat4& v
         if (loc_proj >= 0)  glUniformMatrix4fv(loc_proj, 1, GL_FALSE, glm::value_ptr(proj));
         if (loc_col >= 0)   glUniform3f(loc_col, r, g, b);
 
-        glBindVertexArray(arrow_vao);
-
         // Passada 1 (Depth pre-pass): evita sobreposição interna na transparência
         gfx::SetColorWrite(false);
         gfx::SetDepthWrite(true);
         gfx::SetDepthCompare(gfx::CompareOp::Less);
         gfx::SetBlendMode(gfx::BlendMode::Opaque);
-        glDrawArrays(GL_TRIANGLES, 0, arrow_vert_count);
+        gfx::Draw(arrow_mesh, static_cast<std::uint32_t>(arrow_vert_count));
 
         // Passada 2 (Cor semitransparente)
         gfx::SetColorWrite(true);
         gfx::SetDepthWrite(false);
         gfx::SetDepthCompare(gfx::CompareOp::LessEqual);
         gfx::SetBlendMode(gfx::BlendMode::Alpha);
-        glDrawArrays(GL_TRIANGLES, 0, arrow_vert_count);
+        gfx::Draw(arrow_mesh, static_cast<std::uint32_t>(arrow_vert_count));
 
-        glBindVertexArray(0);
         glUseProgram(0);
     };
 

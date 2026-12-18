@@ -10,6 +10,8 @@
 #include "lighting.h"
 #include "scene.h"
 
+#include "gfx/mesh.h"
+
 struct GLFWwindow;
 class Camera;
 class Bus;
@@ -58,7 +60,7 @@ struct PropCatalogEntry
     bool                     fence_mode    = false;
     bool                     is_treeline_strip = false;
     bool                     is_speed_bump     = false;
-    GLuint                   instance_vbo          = 0;
+    gfx::BufferHandle        instance_vbo;
     size_t                   instance_vbo_capacity = 0;
     mutable std::vector<glm::mat4> visible_matrices;
     bool                     instancing_ready      = false;
@@ -224,10 +226,10 @@ private:
     struct SpeedBumpGpuMesh
     {
         int     prop_id     = -1;
-        GLuint  vao         = 0;
-        GLuint  vbo         = 0;
-        GLuint  ebo         = 0;
-        GLsizei index_count = 0;
+        gfx::MeshHandle   mesh;
+        gfx::BufferHandle vbo;
+        gfx::BufferHandle ebo;
+        GLsizei           index_count = 0;
     };
     mutable std::vector<SpeedBumpGpuMesh> speed_bump_meshes;
     mutable SpeedBumpGpuMesh              ghost_bump_mesh;

@@ -15,6 +15,7 @@
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 
+#include "gfx/mesh.h"
 #include "gfx/uniform_buffer.h"
 
 class Bus;
@@ -97,9 +98,9 @@ private:
 
     bool   m_Initialized;
     GLuint m_ProgramID;
-    GLuint m_Vao;
-    GLuint m_QuadVbo;
-    GLuint m_InstanceVbo;
+    gfx::MeshHandle   m_Mesh;
+    gfx::BufferHandle m_QuadVbo;
+    gfx::BufferHandle m_InstanceVbo;
     GLuint m_SmokeTex;
     gfx::UniformBuffer m_SmokeUbo; // gfx::SmokeBlock
 };

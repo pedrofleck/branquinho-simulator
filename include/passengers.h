@@ -9,6 +9,8 @@
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 
+#include "gfx/mesh.h"
+
 struct GLFWwindow;
 class Bus;
 class PropManager;
@@ -107,15 +109,15 @@ private:
     bool    gl_initialized;
     GLuint  cylinder_program_id;
     GLuint  arrow_program_id;
-    GLuint  cylinder_vao;
-    GLuint  cylinder_vbo;
-    GLsizei cylinder_vert_count;
-    GLuint  ring_vao;
-    GLuint  ring_vbo;
-    GLsizei ring_vert_count;
-    GLuint  arrow_vao;
-    GLuint  arrow_vbo;
-    GLsizei arrow_vert_count;
+    gfx::MeshHandle   cylinder_mesh;
+    gfx::BufferHandle cylinder_vbo;
+    GLsizei           cylinder_vert_count;
+    gfx::MeshHandle   ring_mesh;
+    gfx::BufferHandle ring_vbo;
+    GLsizei           ring_vert_count;
+    gfx::MeshHandle   arrow_mesh;
+    gfx::BufferHandle arrow_vbo;
+    GLsizei           arrow_vert_count;
 
     std::mt19937 rng;
 

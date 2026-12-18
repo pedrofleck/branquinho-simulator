@@ -168,8 +168,9 @@ private:
     bool HandleMenuClick(double xpos, double ypos);
 
     unsigned int overlay_prog;
-    unsigned int overlay_vao;
-    unsigned int overlay_vbo;
+    gfx::MeshHandle   overlay_lines_mesh; // Anel do pincel e faixa de rua (linhas)
+    gfx::MeshHandle   overlay_tris_mesh;  // Painel do menu (triângulos)
+    gfx::BufferHandle overlay_vbo;        // Compartilhado pelas duas malhas
     int          overlay_view_loc;
     int          overlay_proj_loc;
 

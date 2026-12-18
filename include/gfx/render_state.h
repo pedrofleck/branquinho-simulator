@@ -51,6 +51,7 @@ void SetDepthWrite(bool enabled);
 void SetDepthCompare(CompareOp op);
 void SetCullMode(CullMode mode);
 void SetColorWrite(bool enabled);
+void SetLineWidth(float width); // Largura de linhas (Topology::Lines); 1.0 = padrão
 
 // Consultas usadas para salvar/restaurar estado em overlays.
 bool IsDepthTestEnabled();

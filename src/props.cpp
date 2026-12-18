@@ -1935,50 +1935,32 @@ void PropManager::InitCatalogInstancing(PropCatalogEntry& cat)
     if (!cat.loaded || cat.shape_names.empty() || cat.is_treeline_strip)
         return;
 
-    std::set<GLuint> vaos;
+    std::set<gfx::MeshHandle> meshes;
     for (size_t s = 0; s < cat.shape_names.size(); ++s)
     {
         auto it = g_VirtualScene.find(cat.shape_names[s]);
-        if (it != g_VirtualScene.end() && it->second.vertex_array_object_id != 0)
-            vaos.insert(it->second.vertex_array_object_id);
+        if (it != g_VirtualScene.end() && it->second.mesh)
+            meshes.insert(it->second.mesh);
     }
-    if (vaos.empty())
+    if (meshes.empty())
         return;
 
-    glGenBuffers(1, &cat.instance_vbo);
-    glBindBuffer(GL_ARRAY_BUFFER, cat.instance_vbo);
     cat.instance_vbo_capacity = 32;
-    glBufferData(GL_ARRAY_BUFFER, cat.instance_vbo_capacity * sizeof(glm::mat4), nullptr, GL_STREAM_DRAW);
+    cat.instance_vbo = gfx::CreateBuffer(cat.instance_vbo_capacity * sizeof(glm::mat4), nullptr, gfx::BufferUsage::Stream);
 
-    for (std::set<GLuint>::const_iterator vit = vaos.begin(); vit != vaos.end(); ++vit)
-    {
-        glBindVertexArray(*vit);
-        glBindBuffer(GL_ARRAY_BUFFER, cat.instance_vbo);
-        for (GLuint col = 0; col < 4; ++col)
-        {
-            const GLuint loc = 4 + col;
-            glEnableVertexAttribArray(loc);
-            glVertexAttribPointer(
-                loc,
-                4,
-                GL_FLOAT,
-                GL_FALSE,
-                sizeof(glm::mat4),
-                reinterpret_cast<const void*>(sizeof(glm::vec4) * col)
-            );
-            glVertexAttribDivisor(loc, 1);
-        }
-        glBindVertexArray(0);
-    }
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    // Matriz por instância: atributo mat4 nas locations 4..7 (binding 3), igual às árvores
+    const gfx::VertexBinding binding = { 3, sizeof(glm::mat4), true, cat.instance_vbo };
+    const std::vector<gfx::VertexAttribute> attrs = gfx::Mat4Attributes(4, 3);
+    for (const gfx::MeshHandle& mesh : meshes)
+        gfx::AttachVertexBuffer(mesh, binding, attrs);
     cat.instancing_ready = true;
 }
 
 void PropManager::DestroySpeedBumpMesh(SpeedBumpGpuMesh& mesh) const
 {
-    if (mesh.ebo != 0) { glDeleteBuffers(1, &mesh.ebo); mesh.ebo = 0; }
-    if (mesh.vbo != 0) { glDeleteBuffers(1, &mesh.vbo); mesh.vbo = 0; }
-    if (mesh.vao != 0) { glDeleteVertexArrays(1, &mesh.vao); mesh.vao = 0; }
+    gfx::DestroyMesh(mesh.mesh);
+    gfx::DestroyBuffer(mesh.vbo);
+    gfx::DestroyBuffer(mesh.ebo);
     mesh.index_count = 0;
     mesh.prop_id = -1;
 }
@@ -2083,38 +2065,33 @@ void PropManager::BuildSpeedBumpMesh(
         }
     }
 
-    if (mesh.vao == 0)
+    if (!mesh.mesh)
     {
-        glGenVertexArrays(1, &mesh.vao);
-        glGenBuffers(1, &mesh.vbo);
-        glGenBuffers(1, &mesh.ebo);
+        // Posição vec4, normal vec4 e UV vec2 intercalados (mesmas locations dos .obj)
+        mesh.vbo = gfx::CreateBuffer(verts.size() * sizeof(SpeedBumpVertex), verts.data(), gfx::BufferUsage::Dynamic);
+        mesh.ebo = gfx::CreateBuffer(indices.size() * sizeof(unsigned int), indices.data(), gfx::BufferUsage::Dynamic);
+
+        gfx::MeshDesc desc;
+        desc.topology     = gfx::Topology::Triangles;
+        desc.index_buffer = mesh.ebo;
+        desc.bindings.push_back({ 0, sizeof(SpeedBumpVertex), false, mesh.vbo });
+        desc.attributes.push_back({ 0, 0, gfx::VertexFormat::Float4, 0 });
+        desc.attributes.push_back({ 1, 0, gfx::VertexFormat::Float4, 4 * sizeof(float) });
+        desc.attributes.push_back({ 2, 0, gfx::VertexFormat::Float2, 8 * sizeof(float) });
+        mesh.mesh = gfx::CreateMesh(desc);
     }
-
-    glBindVertexArray(mesh.vao);
-
-    glBindBuffer(GL_ARRAY_BUFFER, mesh.vbo);
-    glBufferData(GL_ARRAY_BUFFER, verts.size() * sizeof(SpeedBumpVertex), verts.data(), GL_DYNAMIC_DRAW);
-
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh.ebo);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(unsigned int), indices.data(), GL_DYNAMIC_DRAW);
-
-    const GLsizei stride = static_cast<GLsizei>(sizeof(SpeedBumpVertex));
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(0));
-    glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(4 * sizeof(float)));
-    glEnableVertexAttribArray(2);
-    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(8 * sizeof(float)));
-
-    glBindVertexArray(0);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    else
+    {
+        gfx::ResizeBuffer(mesh.vbo, verts.size() * sizeof(SpeedBumpVertex), verts.data());
+        gfx::ResizeBuffer(mesh.ebo, indices.size() * sizeof(unsigned int), indices.data());
+    }
 
     mesh.index_count = static_cast<GLsizei>(indices.size());
 }
 
 void PropManager::DrawSpeedBumpMesh(const SpeedBumpGpuMesh& mesh, const glm::vec3& tint, float alpha) const
 {
-    if (mesh.vao == 0 || mesh.index_count <= 0)
+    if (!mesh.mesh || mesh.index_count <= 0)
         return;
 
     gfx::SetInstancing(false);
@@ -2124,9 +2101,7 @@ void PropManager::DrawSpeedBumpMesh(const SpeedBumpGpuMesh& mesh, const glm::vec
     gfx::SetTint(tint);
     gfx::SetAlpha(alpha);
 
-    glBindVertexArray(mesh.vao);
-    glDrawElements(GL_TRIANGLES, mesh.index_count, GL_UNSIGNED_INT, 0);
-    glBindVertexArray(0);
+    gfx::DrawIndexed(mesh.mesh, static_cast<std::uint32_t>(mesh.index_count));
 }
 
 void PropManager::Destroy()
@@ -2134,11 +2109,7 @@ void PropManager::Destroy()
     DestroySpeedBumpMeshes();
     for (size_t i = 0; i < catalog.size(); ++i)
     {
-        if (catalog[i].instance_vbo != 0)
-        {
-            glDeleteBuffers(1, &catalog[i].instance_vbo);
-            catalog[i].instance_vbo = 0;
-        }
+        gfx::DestroyBuffer(catalog[i].instance_vbo);
         catalog[i].instance_vbo_capacity = 0;
         catalog[i].visible_matrices.clear();
         catalog[i].instancing_ready = false;
@@ -2162,7 +2133,6 @@ void PropManager::DrawCatalogInstanced(const PropCatalogEntry& cat, GLsizei inst
         if (it == g_VirtualScene.end())
             continue;
         const SceneObject& obj = it->second;
-        glBindVertexArray(obj.vertex_array_object_id);
         gfx::SetBoundingBox(obj.bbox_min, obj.bbox_max);
 
         for (size_t k = 0; k < obj.submeshes.size(); ++k)
@@ -2191,15 +2161,9 @@ void PropManager::DrawCatalogInstanced(const PropCatalogEntry& cat, GLsizei inst
                 gfx::SetObjectId(is_asph ? BRIDGE_ASPHALT : BRIDGE_CONCRETE);
             }
             BindSceneMaterialTexture(mat);
-            glDrawElementsInstanced(
-                obj.rendering_mode,
-                static_cast<GLsizei>(sub.num_indices),
-                GL_UNSIGNED_INT,
-                reinterpret_cast<const void*>(sub.first_index * sizeof(GLuint)),
-                instance_count
-            );
+            gfx::DrawIndexed(obj.mesh, static_cast<std::uint32_t>(sub.num_indices), static_cast<std::uint32_t>(sub.first_index),
+                             static_cast<std::uint32_t>(instance_count));
         }
-        glBindVertexArray(0);
     }
 
     // Passa 2: submeshes translucidos instanciados
@@ -2230,7 +2194,6 @@ void PropManager::DrawCatalogInstanced(const PropCatalogEntry& cat, GLsizei inst
             if (it == g_VirtualScene.end())
                 continue;
             const SceneObject& obj = it->second;
-            glBindVertexArray(obj.vertex_array_object_id);
             gfx::SetBoundingBox(obj.bbox_min, obj.bbox_max);
 
             for (size_t k = 0; k < obj.submeshes.size(); ++k)
@@ -2251,15 +2214,9 @@ void PropManager::DrawCatalogInstanced(const PropCatalogEntry& cat, GLsizei inst
                 gfx::SetMaterialClearcoat(0.0f);
                 gfx::SetMaterialClearcoatGloss(0.5f);
                 BindSceneMaterialTexture(mat);
-                glDrawElementsInstanced(
-                    obj.rendering_mode,
-                    static_cast<GLsizei>(sub.num_indices),
-                    GL_UNSIGNED_INT,
-                    reinterpret_cast<const void*>(sub.first_index * sizeof(GLuint)),
-                    instance_count
-                );
+                gfx::DrawIndexed(obj.mesh, static_cast<std::uint32_t>(sub.num_indices), static_cast<std::uint32_t>(sub.first_index),
+                                 static_cast<std::uint32_t>(instance_count));
             }
-            glBindVertexArray(0);
         }
 
         gfx::SetDepthWrite(true);
@@ -2369,14 +2326,12 @@ void PropManager::Draw(const glm::mat4& view, const glm::mat4& projection, const
             any_instanced = true;
         }
 
-        glBindBuffer(GL_ARRAY_BUFFER, cat.instance_vbo);
         if (cat.visible_matrices.size() > cat.instance_vbo_capacity)
         {
             cat.instance_vbo_capacity = cat.visible_matrices.size() + 32;
-            glBufferData(GL_ARRAY_BUFFER, cat.instance_vbo_capacity * sizeof(glm::mat4), nullptr, GL_STREAM_DRAW);
+            gfx::ResizeBuffer(cat.instance_vbo, cat.instance_vbo_capacity * sizeof(glm::mat4), nullptr);
         }
-        glBufferSubData(GL_ARRAY_BUFFER, 0, cat.visible_matrices.size() * sizeof(glm::mat4), cat.visible_matrices.data());
-        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        gfx::UpdateBuffer(cat.instance_vbo, 0, cat.visible_matrices.size() * sizeof(glm::mat4), cat.visible_matrices.data());
 
         DrawCatalogInstanced(cat, static_cast<GLsizei>(cat.visible_matrices.size()));
     }

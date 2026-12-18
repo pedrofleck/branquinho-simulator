@@ -20,6 +20,7 @@
 #include "scene.h"
 #include "water.h"
 #include "gfx/render_state.h"
+#include "gfx/mesh.h"
 
 MenuSystem g_Menu;
 
@@ -248,7 +249,7 @@ inline void LogicalToNdcRect(
     y1 = (2.0f * (cy + lh * 0.5f) * uiScale) / static_cast<float>(fbH);
 }
 
-void UploadQuad(GLuint vbo, float x0, float y0, float x1, float y1, float u0 = 0.0f, float v0 = 0.0f, float u1 = 1.0f, float v1 = 1.0f)
+void UploadQuad(const gfx::DynamicQuad& quad, float x0, float y0, float x1, float y1, float u0 = 0.0f, float v0 = 0.0f, float u1 = 1.0f, float v1 = 1.0f)
 {
     const float verts[24] = {
         x0, y0, u0, v0,
@@ -259,13 +260,11 @@ void UploadQuad(GLuint vbo, float x0, float y0, float x1, float y1, float u0 = 0
         x1, y1, u1, v1,
         x0, y1, u0, v1
     };
-    glBindBuffer(GL_ARRAY_BUFFER, vbo);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(verts), verts);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    gfx::UpdateDynamicQuad(quad, verts);
 }
 
 void DrawRoundedRect(
-    GLuint program, GLuint vao, GLuint vbo,
+    GLuint program, const gfx::DynamicQuad& quad,
     GLint rectSizeLoc, GLint radiusLoc, GLint fillLoc, GLint borderLoc, GLint borderWidthLoc, GLint alphaLoc,
     float x0, float y0, float x1, float y1, float pxW, float pxH,
     float radiusPx, float borderWidthPx,
@@ -274,7 +273,7 @@ void DrawRoundedRect(
     float masterAlpha
 )
 {
-    UploadQuad(vbo, x0, y0, x1, y1);
+    UploadQuad(quad, x0, y0, x1, y1);
     glUseProgram(program);
     glUniform2f(rectSizeLoc, pxW, pxH);
     glUniform1f(radiusLoc, radiusPx);
@@ -283,9 +282,7 @@ void DrawRoundedRect(
     glUniform1f(borderWidthLoc, borderWidthPx);
     glUniform1f(alphaLoc, masterAlpha);
 
-    glBindVertexArray(vao);
-    glDrawArrays(GL_TRIANGLES, 0, 6);
-    glBindVertexArray(0);
+    gfx::DrawDynamicQuad(quad);
     glUseProgram(0);
 }
 
@@ -341,8 +338,6 @@ MenuSystem::MenuSystem()
     , m_PanelProgram(0)
     , m_TexProgram(0)
     , m_BlurProgram(0)
-    , m_VAO(0)
-    , m_VBO(0)
     , m_BgTexture(0)
     , m_PanelRectSizeLoc(-1)
     , m_PanelRadiusLoc(-1)
@@ -429,15 +424,7 @@ void MenuSystem::Init(int fbW, int fbH)
         glDeleteShader(vs);
     }
 
-    glGenVertexArrays(1, &m_VAO);
-    glGenBuffers(1, &m_VBO);
-    glBindVertexArray(m_VAO);
-    glBindBuffer(GL_ARRAY_BUFFER, m_VBO);
-    glBufferData(GL_ARRAY_BUFFER, 24 * sizeof(float), NULL, GL_DYNAMIC_DRAW);
-    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)0);
-    glEnableVertexAttribArray(0);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glBindVertexArray(0);
+    m_Quad = gfx::CreateDynamicQuad(gfx::QuadLayout::Vec4);
 
     m_BgTexture = LoadMenuBackgroundTexture(
         "../../data/splash/Vale.png",
@@ -533,16 +520,7 @@ void MenuSystem::Destroy()
         glDeleteTextures(1, &m_BgTexture);
         m_BgTexture = 0;
     }
-    if (m_VBO != 0)
-    {
-        glDeleteBuffers(1, &m_VBO);
-        m_VBO = 0;
-    }
-    if (m_VAO != 0)
-    {
-        glDeleteVertexArrays(1, &m_VAO);
-        m_VAO = 0;
-    }
+    gfx::DestroyDynamicQuad(m_Quad);
     if (m_PanelProgram != 0)
     {
         glDeleteProgram(m_PanelProgram);
@@ -634,11 +612,10 @@ void MenuSystem::CaptureAndBlurBackground(int fbW, int fbH)
     gfx::SetBlendMode(gfx::BlendMode::Opaque);
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
 
-    UploadQuad(m_VBO, -1.0f, -1.0f, 1.0f, 1.0f);
+    UploadQuad(m_Quad, -1.0f, -1.0f, 1.0f, 1.0f);
 
     glUseProgram(m_BlurProgram);
     glUniform1i(m_BlurTexLoc, static_cast<GLint>(kMenuTextureUnit));
-    glBindVertexArray(m_VAO);
     glViewport(0, 0, m_BlurW, m_BlurH);
 
     const float invW = 1.0f / static_cast<float>(m_BlurW);
@@ -653,16 +630,15 @@ void MenuSystem::CaptureAndBlurBackground(int fbW, int fbH)
         glBindSampler(kMenuTextureUnit, 0);
         glBindTexture(GL_TEXTURE_2D, m_BlurTex[0]);
         glUniform2f(m_BlurDirLoc, invW, 0.0f);
-        glDrawArrays(GL_TRIANGLES, 0, 6);
+        gfx::DrawDynamicQuad(m_Quad);
 
         // Vertical: BlurTex[1] -> BlurFbo[0]
         glBindFramebuffer(GL_FRAMEBUFFER, m_BlurFbo[0]);
         glBindTexture(GL_TEXTURE_2D, m_BlurTex[1]);
         glUniform2f(m_BlurDirLoc, 0.0f, invH);
-        glDrawArrays(GL_TRIANGLES, 0, 6);
+        gfx::DrawDynamicQuad(m_Quad);
     }
 
-    glBindVertexArray(0);
     glUseProgram(0);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(0, 0, fbW, fbH);
@@ -794,7 +770,7 @@ void MenuSystem::Render(GLFWwindow* window)
             else
                 quadW = 2.0f * (imgAspect / fbAspect);
 
-            UploadQuad(m_VBO, -quadW * 0.5f, -quadH * 0.5f, quadW * 0.5f, quadH * 0.5f);
+            UploadQuad(m_Quad, -quadW * 0.5f, -quadH * 0.5f, quadW * 0.5f, quadH * 0.5f);
 
             glUseProgram(m_TexProgram);
             glActiveTexture(GL_TEXTURE0 + kMenuTextureUnit);
@@ -806,9 +782,7 @@ void MenuSystem::Render(GLFWwindow* window)
             glUniform1f(m_TexLeftGradLoc, m_Screen == MenuScreen::Settings ? 0.45f : 0.72f);
             glUniform1f(m_TexAlphaLoc, 1.0f);
 
-            glBindVertexArray(m_VAO);
-            glDrawArrays(GL_TRIANGLES, 0, 6);
-            glBindVertexArray(0);
+            gfx::DrawDynamicQuad(m_Quad);
             glUseProgram(0);
         }
     }
@@ -816,7 +790,7 @@ void MenuSystem::Render(GLFWwindow* window)
     {
         if (m_BlurTex[0] != 0 && m_TexProgram != 0)
         {
-            UploadQuad(m_VBO, -1.0f, -1.0f, 1.0f, 1.0f);
+            UploadQuad(m_Quad, -1.0f, -1.0f, 1.0f, 1.0f);
             glUseProgram(m_TexProgram);
             glActiveTexture(GL_TEXTURE0 + kMenuTextureUnit);
             glBindSampler(kMenuTextureUnit, 0);
@@ -827,9 +801,7 @@ void MenuSystem::Render(GLFWwindow* window)
             glUniform1f(m_TexLeftGradLoc, m_Screen == MenuScreen::Settings ? 0.25f : 0.55f);
             glUniform1f(m_TexAlphaLoc, 1.0f);
 
-            glBindVertexArray(m_VAO);
-            glDrawArrays(GL_TRIANGLES, 0, 6);
-            glBindVertexArray(0);
+            gfx::DrawDynamicQuad(m_Quad);
             glUseProgram(0);
         }
     }
@@ -860,7 +832,7 @@ void MenuSystem::Render(GLFWwindow* window)
         float dx0, dy0, dx1, dy1, dpxW, dpxH;
         LogicalToNdcRect(-310.0f, 40.0f, 420.0f, 1.0f, fbW, fbH, uiScale, dx0, dy0, dx1, dy1, dpxW, dpxH);
         DrawRoundedRect(
-            m_PanelProgram, m_VAO, m_VBO,
+            m_PanelProgram, m_Quad,
             m_PanelRectSizeLoc, m_PanelRadiusLoc, m_PanelFillLoc, m_PanelBorderLoc, m_PanelBorderWidthLoc, m_PanelAlphaLoc,
             dx0, dy0, dx1, dy1, dpxW, dpxH,
             0.5f, 0.0f,
@@ -888,7 +860,7 @@ void MenuSystem::Render(GLFWwindow* window)
             if (h > 0.01f)
             {
                 DrawRoundedRect(
-                    m_PanelProgram, m_VAO, m_VBO,
+                    m_PanelProgram, m_Quad,
                     m_PanelRectSizeLoc, m_PanelRadiusLoc, m_PanelFillLoc, m_PanelBorderLoc, m_PanelBorderWidthLoc, m_PanelAlphaLoc,
                     r.x0, r.y0, r.x1, r.y1, pxW, pxH,
                     6.0f * uiScale, 0.0f,
@@ -900,7 +872,7 @@ void MenuSystem::Render(GLFWwindow* window)
                 float bx0, by0, bx1, by1, bpxW, bpxH;
                 LogicalToNdcRect(-514.0f, cyLogical, 3.0f, 22.0f * (0.35f + 0.65f * h), fbW, fbH, uiScale, bx0, by0, bx1, by1, bpxW, bpxH);
                 DrawRoundedRect(
-                    m_PanelProgram, m_VAO, m_VBO,
+                    m_PanelProgram, m_Quad,
                     m_PanelRectSizeLoc, m_PanelRadiusLoc, m_PanelFillLoc, m_PanelBorderLoc, m_PanelBorderWidthLoc, m_PanelAlphaLoc,
                     bx0, by0, bx1, by1, bpxW, bpxH,
                     1.5f * uiScale, 0.0f,
@@ -933,7 +905,7 @@ void MenuSystem::Render(GLFWwindow* window)
         float cx0, cy0, cx1, cy1, cpxW, cpxH;
         LogicalToNdcRect(0.0f, 2.0f, 700.0f, 586.0f, fbW, fbH, uiScale, cx0, cy0, cx1, cy1, cpxW, cpxH);
         DrawRoundedRect(
-            m_PanelProgram, m_VAO, m_VBO,
+            m_PanelProgram, m_Quad,
             m_PanelRectSizeLoc, m_PanelRadiusLoc, m_PanelFillLoc, m_PanelBorderLoc, m_PanelBorderWidthLoc, m_PanelAlphaLoc,
             cx0, cy0, cx1, cy1, cpxW, cpxH,
             10.0f * uiScale, 1.0f * uiScale,
@@ -949,7 +921,7 @@ void MenuSystem::Render(GLFWwindow* window)
         float dx0, dy0, dx1, dy1, dpxW, dpxH;
         LogicalToNdcRect(0.0f, 220.0f, 620.0f, 1.0f, fbW, fbH, uiScale, dx0, dy0, dx1, dy1, dpxW, dpxH);
         DrawRoundedRect(
-            m_PanelProgram, m_VAO, m_VBO,
+            m_PanelProgram, m_Quad,
             m_PanelRectSizeLoc, m_PanelRadiusLoc, m_PanelFillLoc, m_PanelBorderLoc, m_PanelBorderWidthLoc, m_PanelAlphaLoc,
             dx0, dy0, dx1, dy1, dpxW, dpxH,
             0.5f, 0.0f,
@@ -1013,7 +985,7 @@ void MenuSystem::Render(GLFWwindow* window)
             if (h > 0.01f)
             {
                 DrawRoundedRect(
-                    m_PanelProgram, m_VAO, m_VBO,
+                    m_PanelProgram, m_Quad,
                     m_PanelRectSizeLoc, m_PanelRadiusLoc, m_PanelFillLoc, m_PanelBorderLoc, m_PanelBorderWidthLoc, m_PanelAlphaLoc,
                     r.x0, r.y0, r.x1, r.y1, pxW, pxH,
                     6.0f * uiScale, 0.0f,
@@ -1053,7 +1025,7 @@ void MenuSystem::Render(GLFWwindow* window)
                 LogicalToNdcRect(0.5f * (kVolumeTrackX0 + trackX1), rowCy, trackW, 4.0f,
                                  fbW, fbH, uiScale, tx0, ty0, tx1, ty1, tpxW, tpxH);
                 DrawRoundedRect(
-                    m_PanelProgram, m_VAO, m_VBO,
+                    m_PanelProgram, m_Quad,
                     m_PanelRectSizeLoc, m_PanelRadiusLoc, m_PanelFillLoc, m_PanelBorderLoc, m_PanelBorderWidthLoc, m_PanelAlphaLoc,
                     tx0, ty0, tx1, ty1, tpxW, tpxH,
                     2.0f * uiScale, 0.0f,
@@ -1069,7 +1041,7 @@ void MenuSystem::Render(GLFWwindow* window)
                     LogicalToNdcRect(kVolumeTrackX0 + 0.5f * fillW, rowCy, fillW, 4.0f,
                                      fbW, fbH, uiScale, fx0, fy0, fx1, fy1, fpxW, fpxH);
                     DrawRoundedRect(
-                        m_PanelProgram, m_VAO, m_VBO,
+                        m_PanelProgram, m_Quad,
                         m_PanelRectSizeLoc, m_PanelRadiusLoc, m_PanelFillLoc, m_PanelBorderLoc, m_PanelBorderWidthLoc, m_PanelAlphaLoc,
                         fx0, fy0, fx1, fy1, fpxW, fpxH,
                         2.0f * uiScale, 0.0f,
@@ -1085,7 +1057,7 @@ void MenuSystem::Render(GLFWwindow* window)
                 LogicalToNdcRect(kVolumeTrackX0 + fillW, rowCy, knobD, knobD,
                                  fbW, fbH, uiScale, kx0, ky0, kx1, ky1, kpxW, kpxH);
                 DrawRoundedRect(
-                    m_PanelProgram, m_VAO, m_VBO,
+                    m_PanelProgram, m_Quad,
                     m_PanelRectSizeLoc, m_PanelRadiusLoc, m_PanelFillLoc, m_PanelBorderLoc, m_PanelBorderWidthLoc, m_PanelAlphaLoc,
                     kx0, ky0, kx1, ky1, kpxW, kpxH,
                     0.5f * knobD * uiScale, 1.0f * uiScale,
@@ -1121,7 +1093,7 @@ void MenuSystem::Render(GLFWwindow* window)
             gfx::SetBlendMode(gfx::BlendMode::Alpha);
 
             DrawRoundedRect(
-                m_PanelProgram, m_VAO, m_VBO,
+                m_PanelProgram, m_Quad,
                 m_PanelRectSizeLoc, m_PanelRadiusLoc, m_PanelFillLoc, m_PanelBorderLoc, m_PanelBorderWidthLoc, m_PanelAlphaLoc,
                 r.x0, r.y0, r.x1, r.y1, pxW, pxH,
                 6.0f * uiScale, 1.0f * uiScale,
@@ -1143,7 +1115,7 @@ void MenuSystem::Render(GLFWwindow* window)
             gfx::SetBlendMode(gfx::BlendMode::Alpha);
 
             DrawRoundedRect(
-                m_PanelProgram, m_VAO, m_VBO,
+                m_PanelProgram, m_Quad,
                 m_PanelRectSizeLoc, m_PanelRadiusLoc, m_PanelFillLoc, m_PanelBorderLoc, m_PanelBorderWidthLoc, m_PanelAlphaLoc,
                 m_DropdownBoxRect.x0, m_DropdownBoxRect.y0, m_DropdownBoxRect.x1, m_DropdownBoxRect.y1,
                 dropW, dropH,
@@ -1167,7 +1139,7 @@ void MenuSystem::Render(GLFWwindow* window)
                 {
                     gfx::SetBlendMode(gfx::BlendMode::Alpha);
                     DrawRoundedRect(
-                        m_PanelProgram, m_VAO, m_VBO,
+                        m_PanelProgram, m_Quad,
                         m_PanelRectSizeLoc, m_PanelRadiusLoc, m_PanelFillLoc, m_PanelBorderLoc, m_PanelBorderWidthLoc, m_PanelAlphaLoc,
                         ir.x0, ir.y0, ir.x1, ir.y1, (236.0f - 8.0f) * uiScale, 32.0f * uiScale,
                         5.0f * uiScale, 0.0f,

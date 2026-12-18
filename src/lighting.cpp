@@ -29,6 +29,7 @@
 #include "scene.h"
 #include "gfx/object_uniforms.h"
 #include "gfx/render_state.h"
+#include "gfx/mesh.h"
 
 void TextRendering_PrintString(GLFWwindow* window, const std::string &str, float x, float y, float scale = 1.0f);
 float TextRendering_CharWidth(GLFWwindow* window);
@@ -58,8 +59,6 @@ Lighting::Lighting()
     , bus_blinker_light_count(0)
     , glare_gl_initialized(false)
     , glare_program_id(0)
-    , glare_vao(0)
-    , glare_vbo(0)
     , glare_loc_col(-1)
     , glare_loc_str(-1)
     , glare_loc_star(-1)
@@ -69,8 +68,6 @@ Lighting::Lighting()
     , sun_disc_program_id(0)
     , sun_occ_program_id(0)
     , sun_post_program_id(0)
-    , sun_vao(0)
-    , sun_vbo(0)
     , sun_depth_fbo(0)
     , sun_depth_tex(0)
     , sun_occ_fbo(0)
@@ -1095,17 +1092,7 @@ void Lighting::InitGlareResources()
     glare_loc_strk = glGetUniformLocation(glare_program_id, "u_streak");
     glare_loc_mode = glGetUniformLocation(glare_program_id, "u_mode");
 
-    glGenVertexArrays(1, &glare_vao);
-    glGenBuffers(1, &glare_vbo);
-    glBindVertexArray(glare_vao);
-    glBindBuffer(GL_ARRAY_BUFFER, glare_vbo);
-    glBufferData(GL_ARRAY_BUFFER, 24 * sizeof(float), NULL, GL_DYNAMIC_DRAW);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), reinterpret_cast<void*>(0));
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), reinterpret_cast<void*>(2 * sizeof(float)));
-    glEnableVertexAttribArray(1);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glBindVertexArray(0);
+    glare_quad = gfx::CreateDynamicQuad(gfx::QuadLayout::Vec2Vec2);
 }
 
 void Lighting::DrawCameraLightGlare(
@@ -1256,12 +1243,8 @@ void Lighting::DrawCameraLightGlare(
             x1, y0,  1.0f, -1.0f,
             x1, y1,  1.0f,  1.0f
         };
-        glBindBuffer(GL_ARRAY_BUFFER, glare_vbo);
-        glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(quad), quad);
-        glBindBuffer(GL_ARRAY_BUFFER, 0);
-        glBindVertexArray(glare_vao);
-        glDrawArrays(GL_TRIANGLES, 0, 6);
-        glBindVertexArray(0);
+        gfx::UpdateDynamicQuad(glare_quad, quad);
+        gfx::DrawDynamicQuad(glare_quad);
     };
 
     glm::vec3 total_veil(0.0f);
@@ -1337,12 +1320,8 @@ void Lighting::DrawCameraLightGlare(
              1.0f, -1.0f,  1.0f, -1.0f,
              1.0f,  1.0f,  1.0f,  1.0f
         };
-        glBindBuffer(GL_ARRAY_BUFFER, glare_vbo);
-        glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(full_quad), full_quad);
-        glBindBuffer(GL_ARRAY_BUFFER, 0);
-        glBindVertexArray(glare_vao);
-        glDrawArrays(GL_TRIANGLES, 0, 6);
-        glBindVertexArray(0);
+        gfx::UpdateDynamicQuad(glare_quad, full_quad);
+        gfx::DrawDynamicQuad(glare_quad);
     }
 
     glUseProgram(0);
@@ -1434,8 +1413,7 @@ void Lighting::Destroy()
 {
     DestroySunFramebuffers();
     lighting_ubo.Destroy();
-    if (sun_vbo != 0) { glDeleteBuffers(1, &sun_vbo); sun_vbo = 0; }
-    if (sun_vao != 0) { glDeleteVertexArrays(1, &sun_vao); sun_vao = 0; }
+    gfx::DestroyDynamicQuad(sun_quad);
     if (sun_disc_program_id != 0) { glDeleteProgram(sun_disc_program_id); sun_disc_program_id = 0; }
     if (sun_occ_program_id != 0)  { glDeleteProgram(sun_occ_program_id);  sun_occ_program_id  = 0; }
     if (sun_post_program_id != 0) { glDeleteProgram(sun_post_program_id); sun_post_program_id = 0; }
@@ -1645,17 +1623,7 @@ void Lighting::InitSunResources()
     sun_occ_program_id  = link_prog(vs_quad, fs_occ);
     sun_post_program_id = link_prog(vs_quad, fs_post);
 
-    glGenVertexArrays(1, &sun_vao);
-    glGenBuffers(1, &sun_vbo);
-    glBindVertexArray(sun_vao);
-    glBindBuffer(GL_ARRAY_BUFFER, sun_vbo);
-    glBufferData(GL_ARRAY_BUFFER, 24 * sizeof(float), NULL, GL_DYNAMIC_DRAW);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), reinterpret_cast<void*>(0));
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), reinterpret_cast<void*>(2 * sizeof(float)));
-    glEnableVertexAttribArray(1);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glBindVertexArray(0);
+    sun_quad = gfx::CreateDynamicQuad(gfx::QuadLayout::Vec2Vec2);
 }
 
 bool Lighting::ProjectSunToScreen(
@@ -1732,12 +1700,8 @@ void Lighting::DrawSunSkyDisc(const glm::mat4& view, const glm::mat4& projection
     glUniform3fv(glGetUniformLocation(sun_disc_program_id, "u_sun_color"), 1, glm::value_ptr(sun_col));
     glUniform1f(glGetUniformLocation(sun_disc_program_id, "u_strength"), strength);
 
-    glBindBuffer(GL_ARRAY_BUFFER, sun_vbo);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(quad), quad);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glBindVertexArray(sun_vao);
-    glDrawArrays(GL_TRIANGLES, 0, 6);
-    glBindVertexArray(0);
+    gfx::UpdateDynamicQuad(sun_quad, quad);
+    gfx::DrawDynamicQuad(sun_quad);
     glUseProgram(0);
 
     gfx::SetBlendMode(gfx::BlendMode::Opaque);
@@ -1825,9 +1789,7 @@ void Lighting::DrawSunPostEffects(GLFWwindow* window, const glm::mat4& view, con
     gfx::SetDepthWrite(false);
     gfx::SetBlendMode(gfx::BlendMode::Opaque);
 
-    glBindBuffer(GL_ARRAY_BUFFER, sun_vbo);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(full_quad), full_quad);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    gfx::UpdateDynamicQuad(sun_quad, full_quad);
 
     // 1. Passada de oclusão em 1/4 de resolução
     glBindFramebuffer(GL_FRAMEBUFFER, sun_occ_fbo);
@@ -1844,8 +1806,7 @@ void Lighting::DrawSunPostEffects(GLFWwindow* window, const glm::mat4& view, con
     glUniform1f(glGetUniformLocation(sun_occ_program_id, "u_aspect"), aspect);
     glUniform1f(glGetUniformLocation(sun_occ_program_id, "u_strength"), strength);
 
-    glBindVertexArray(sun_vao);
-    glDrawArrays(GL_TRIANGLES, 0, 6);
+    gfx::DrawDynamicQuad(sun_quad);
 
     // 2. Passada aditiva final (God Rays + Lens Flare solar) sobre o framebuffer 0
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -1862,8 +1823,7 @@ void Lighting::DrawSunPostEffects(GLFWwindow* window, const glm::mat4& view, con
     glUniform3fv(glGetUniformLocation(sun_post_program_id, "u_sun_color"), 1, glm::value_ptr(sun_col));
     glUniform1f(glGetUniformLocation(sun_post_program_id, "u_strength"), strength);
 
-    glDrawArrays(GL_TRIANGLES, 0, 6);
-    glBindVertexArray(0);
+    gfx::DrawDynamicQuad(sun_quad);
     glUseProgram(0);
 
     gfx::SetBlendMode(gfx::BlendMode::Opaque);

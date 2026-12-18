@@ -22,6 +22,8 @@
 
 #include <glad/glad.h>
 
+#include "gfx/mesh.h"
+
 struct GLFWwindow;
 
 enum class MenuScreen
@@ -110,8 +112,7 @@ private:
     GLuint m_PanelProgram;
     GLuint m_TexProgram;
     GLuint m_BlurProgram;
-    GLuint m_VAO;
-    GLuint m_VBO;
+    gfx::DynamicQuad m_Quad; // Quad (x, y, u, v) dos painéis, fundo e blur
     GLuint m_BgTexture;
 
     GLuint m_BlurFbo[2];

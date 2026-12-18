@@ -9,6 +9,7 @@
 
 #include "scene.h"
 #include "gfx/render_state.h"
+#include "gfx/mesh.h"
 
 AntiAliasing g_AntiAliasing;
 
@@ -27,7 +28,6 @@ AntiAliasing::AntiAliasing()
     , m_FxaaProgram(0)
     , m_SceneTexUniform(-1)
     , m_InvResUniform(-1)
-    , m_EmptyVao(0)
     , m_FxaaFbo(0)
     , m_FxaaColorTex(0)
     , m_FxaaDepthRbo(0)
@@ -46,8 +46,9 @@ void AntiAliasing::Init(int width, int height)
     glGetIntegerv(GL_MAX_SAMPLES, &max_s);
     m_MaxSamples = std::max(1, static_cast<int>(max_s));
 
-    if (m_EmptyVao == 0)
-        glGenVertexArrays(1, &m_EmptyVao);
+    // Triângulo de tela cheia gerado no vertex shader a partir de gl_VertexID: malha sem atributos
+    if (!m_FullscreenTriangle)
+        m_FullscreenTriangle = gfx::CreateMesh(gfx::MeshDesc());
 
     ReloadShaders();
     m_Initialized = true;
@@ -279,9 +280,7 @@ void AntiAliasing::EndScenePass() const
         glUniform1i(m_SceneTexUniform, static_cast<GLint>(kFxaaTextureUnit));
         glUniform2f(m_InvResUniform, 1.0f / static_cast<float>(m_Width), 1.0f / static_cast<float>(m_Height));
 
-        glBindVertexArray(m_EmptyVao);
-        glDrawArrays(GL_TRIANGLES, 0, 3);
-        glBindVertexArray(0);
+        gfx::Draw(m_FullscreenTriangle, 3);
         glUseProgram(0);
 
         gfx::SetDepthTest(true);
@@ -300,11 +299,7 @@ void AntiAliasing::Destroy()
 {
     DestroyFramebuffers();
 
-    if (m_EmptyVao != 0)
-    {
-        glDeleteVertexArrays(1, &m_EmptyVao);
-        m_EmptyVao = 0;
-    }
+    gfx::DestroyMesh(m_FullscreenTriangle);
     if (m_FxaaProgram != 0)
     {
         glDeleteProgram(m_FxaaProgram);

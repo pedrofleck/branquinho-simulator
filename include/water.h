@@ -20,6 +20,7 @@
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
+#include "gfx/mesh.h"
 #include "gfx/uniform_buffer.h"
 
 class Camera;
@@ -187,10 +188,10 @@ private:
     GLint  m_RefractionDepthUniform;
 
     // Geometria da superfície
-    GLuint  m_Vao;
-    GLuint  m_Vbo;
-    GLuint  m_Ebo;
-    GLsizei m_IndexCount;
+    gfx::MeshHandle   m_Mesh;
+    gfx::BufferHandle m_Vbo;
+    gfx::BufferHandle m_Ebo;
+    GLsizei           m_IndexCount;
 
     // Texturas procedurais tileáveis
     GLuint m_NormalMapTex;

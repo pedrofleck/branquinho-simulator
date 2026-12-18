@@ -16,6 +16,8 @@
 #include <glm/vec4.hpp>
 #include <tiny_obj_loader.h>
 
+#include "gfx/mesh.h"
+
 // Identificadores de objetos passados ao Fragment Shader
 #define SPHERE          0
 #define BUNNY           1
@@ -77,8 +79,7 @@ struct SceneObject
     std::string  name;
     size_t       first_index;
     size_t       num_indices;
-    GLenum       rendering_mode;
-    GLuint       vertex_array_object_id;
+    gfx::MeshHandle mesh;            // Malha compartilhada pelos objetos do mesmo .obj (intervalos do mesmo index buffer)
     glm::vec3    bbox_min;
     glm::vec3    bbox_max;
     std::vector<SceneSubMesh> submeshes; // Triângulos agrupados por material (cobrem todo o objeto)

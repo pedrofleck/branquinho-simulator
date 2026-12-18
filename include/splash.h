@@ -4,6 +4,8 @@
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
 
+#include "gfx/mesh.h"
+
 // Tela de abertura (Splash Screen) escalável com a resolução:
 // Fundo branco, logo do INF (centro-esquerda), logo da UFRGS (centro-direita)
 // e título da disciplina abaixo.
@@ -35,8 +37,7 @@ private:
     SplashTexture m_LoadingBg;
 
     GLuint m_Program       = 0;
-    GLuint m_VAO           = 0;
-    GLuint m_VBO           = 0;
+    gfx::DynamicQuad m_Quad; // Quad (x, y, u, v) dos logos, texto e barra de progresso
     GLint  m_TexUniform    = -1;
     GLint  m_AlphaUniform  = -1;
     GLint  m_UseTexUniform = -1;

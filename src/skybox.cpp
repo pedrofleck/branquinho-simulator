@@ -61,8 +61,6 @@ const float kCubeVertices[] = {
 
 Skybox::Skybox()
     : m_Program(0)
-    , m_Vao(0)
-    , m_Vbo(0)
 {
     for (int i = 0; i < LAYER_COUNT; ++i)
     {
@@ -192,15 +190,12 @@ bool Skybox::Init(const char* sky_dir)
         return false;
     }
 
-    glGenVertexArrays(1, &m_Vao);
-    glGenBuffers(1, &m_Vbo);
-    glBindVertexArray(m_Vao);
-    glBindBuffer(GL_ARRAY_BUFFER, m_Vbo);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(kCubeVertices), kCubeVertices, GL_STATIC_DRAW);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), reinterpret_cast<void*>(0));
-    glEnableVertexAttribArray(0);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glBindVertexArray(0);
+    m_Vbo = gfx::CreateBuffer(sizeof(kCubeVertices), kCubeVertices, gfx::BufferUsage::Static);
+    gfx::MeshDesc desc;
+    desc.topology = gfx::Topology::Triangles;
+    desc.bindings.push_back({ 0, 3 * sizeof(float), false, m_Vbo });
+    desc.attributes.push_back({ 0, 0, gfx::VertexFormat::Float3, 0 });
+    m_Mesh = gfx::CreateMesh(desc);
 
     const std::string dir = sky_dir ? std::string(sky_dir) : std::string("../../data/sky/");
     LoadHdrLayer(LAYER_DAY,    (dir + "day_partialy_clouded.hdr").c_str(), 0.45f);
@@ -222,8 +217,8 @@ void Skybox::Destroy()
         }
         m_Layers[i].loaded = false;
     }
-    if (m_Vbo != 0)     { glDeleteBuffers(1, &m_Vbo);         m_Vbo = 0; }
-    if (m_Vao != 0)     { glDeleteVertexArrays(1, &m_Vao);    m_Vao = 0; }
+    gfx::DestroyMesh(m_Mesh);
+    gfx::DestroyBuffer(m_Vbo);
     if (m_Program != 0) { glDeleteProgram(m_Program);         m_Program = 0; }
     m_SkyUbo.Destroy();
 }
@@ -235,7 +230,7 @@ bool Skybox::ReloadShaders()
 
 bool Skybox::IsReady() const
 {
-    return m_Program != 0 && m_Vao != 0;
+    return m_Program != 0 && static_cast<bool>(m_Mesh);
 }
 
 void Skybox::Draw(
@@ -328,9 +323,7 @@ void Skybox::Draw(
         }
     }
 
-    glBindVertexArray(m_Vao);
-    glDrawArrays(GL_TRIANGLES, 0, 36);
-    glBindVertexArray(0);
+    gfx::Draw(m_Mesh, 36);
     glUseProgram(0);
     glActiveTexture(GL_TEXTURE0);
 

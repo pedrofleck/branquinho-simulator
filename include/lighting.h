@@ -21,6 +21,7 @@
 #include <glm/vec4.hpp>
 #include <glm/mat4x4.hpp>
 
+#include "gfx/mesh.h"
 #include "gfx/uniform_buffer.h"
 
 struct GLFWwindow;
@@ -223,8 +224,7 @@ private:
 
     bool   glare_gl_initialized;
     GLuint glare_program_id;
-    GLuint glare_vao;
-    GLuint glare_vbo;
+    gfx::DynamicQuad glare_quad; // (x, y) + (u, v) do glare de faróis e postes
     GLint  glare_loc_col;
     GLint  glare_loc_str;
     GLint  glare_loc_star;
@@ -236,8 +236,7 @@ private:
     GLuint sun_disc_program_id;
     GLuint sun_occ_program_id;
     GLuint sun_post_program_id;
-    GLuint sun_vao;
-    GLuint sun_vbo;
+    gfx::DynamicQuad sun_quad;   // (x, y) + (u, v) do disco solar, oclusão e god rays
     GLuint sun_depth_fbo;
     GLuint sun_depth_tex;
     GLuint sun_occ_fbo;

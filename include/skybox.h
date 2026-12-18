@@ -13,6 +13,7 @@
 #include <glad/glad.h>
 #include <glm/mat4x4.hpp>
 
+#include "gfx/mesh.h"
 #include "gfx/uniform_buffer.h"
 
 class Lighting;
@@ -55,8 +56,8 @@ public:
 
 private:
     GLuint   m_Program;
-    GLuint   m_Vao;
-    GLuint   m_Vbo;
+    gfx::MeshHandle   m_Mesh;
+    gfx::BufferHandle m_Vbo;
     SkyLayer m_Layers[LAYER_COUNT];
 
     GLint m_LocTex[LAYER_COUNT];

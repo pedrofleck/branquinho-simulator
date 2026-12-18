@@ -24,6 +24,7 @@
 #include "dejavufont.h"
 #include "palatinofont.h"
 #include "gfx/render_state.h"
+#include "gfx/mesh.h"
 
 GLuint CreateGpuProgram(GLuint vertex_shader_id, GLuint fragment_shader_id); // Função definida em main.cpp
 
@@ -127,15 +128,13 @@ void TextRendering_LoadShader(const GLchar* const shader_string, GLuint shader_i
     delete [] log;
 }
 
-GLuint textVAO;
-GLuint textVBO;
+gfx::DynamicQuad textQuad;   // Quad (x, y, s, t) de cada string
 GLuint textprogram_id;
 GLuint texttexture_id;
 GLuint palatino_texture_id = 0;
 GLint  textcolor_uniform = -1;
 
-GLuint badgeVAO = 0;
-GLuint badgeVBO = 0;
+gfx::DynamicQuad badgeQuad;  // Quad dos ícones circulares (badges)
 GLuint badgeprogram_id = 0;
 GLint  badge_fill_uniform = -1;
 GLint  badge_border_uniform = -1;
@@ -144,8 +143,6 @@ void TextRendering_Init()
 {
     GLuint sampler;
 
-    glGenBuffers(1, &textVBO);
-    glGenVertexArrays(1, &textVAO);
     glGenTextures(1, &texttexture_id);
     glGenSamplers(1, &sampler);
     glSamplerParameteri(sampler, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -182,12 +179,7 @@ void TextRendering_Init()
     glBindSampler(textureunit, sampler);
     glCheckError();
 
-    glBindVertexArray(textVAO);
-
-    glBindBuffer(GL_ARRAY_BUFFER, textVBO);
-    glBufferData(GL_ARRAY_BUFFER, 24 * sizeof(float), NULL, GL_DYNAMIC_DRAW);
-    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, 0);
-    glEnableVertexAttribArray(0);
+    textQuad = gfx::CreateDynamicQuad(gfx::QuadLayout::Vec4);
     glCheckError();
 
     glUseProgram(textprogram_id);
@@ -197,20 +189,8 @@ void TextRendering_Init()
     glUseProgram(0);
     glCheckError();
 
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glBindVertexArray(0);
-    glCheckError();
-
-    // Inicializa VAO/VBO e shaders para os ícones circulares (badges)
-    glGenBuffers(1, &badgeVBO);
-    glGenVertexArrays(1, &badgeVAO);
-    glBindVertexArray(badgeVAO);
-    glBindBuffer(GL_ARRAY_BUFFER, badgeVBO);
-    glBufferData(GL_ARRAY_BUFFER, 24 * sizeof(float), NULL, GL_DYNAMIC_DRAW);
-    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, 0);
-    glEnableVertexAttribArray(0);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glBindVertexArray(0);
+    // Quad e shaders para os ícones circulares (badges)
+    badgeQuad = gfx::CreateDynamicQuad(gfx::QuadLayout::Vec4);
 
     GLuint badgevertexshader_id = glCreateShader(GL_VERTEX_SHADER);
     TextRendering_LoadShader(badgevertexshader_source, badgevertexshader_id);
@@ -240,16 +220,11 @@ static void DrawGlyphQuad(float x0, float y0, float x1, float y1, float s0, floa
 
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
     gfx::SetDepthCompare(gfx::CompareOp::Always);
-    glBindBuffer(GL_ARRAY_BUFFER, textVBO);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, 24 * sizeof(float), data);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    static_assert(sizeof(data) == 24 * sizeof(float), "quad de texto deve ter 6 vértices (x, y, s, t)");
+    gfx::UpdateDynamicQuad(textQuad, &data[0].x);
 
     glUseProgram(textprogram_id);
-    glBindVertexArray(textVAO);
-
-    glDrawArrays(GL_TRIANGLES, 0, 6);
-
-    glBindVertexArray(0);
+    gfx::DrawDynamicQuad(textQuad);
     glUseProgram(0);
     gfx::SetDepthCompare(gfx::CompareOp::Less);
 
@@ -477,18 +452,15 @@ void TextRendering_DrawCircleIndicator(
     gfx::SetDepthCompare(gfx::CompareOp::Always);
     gfx::SetDepthWrite(false);
 
-    glBindBuffer(GL_ARRAY_BUFFER, badgeVBO);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(quad), quad);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    static_assert(sizeof(quad) == 24 * sizeof(float), "badge quad deve ter 6 vértices (x, y, u, v)");
+    gfx::UpdateDynamicQuad(badgeQuad, &quad[0].x);
 
     glUseProgram(badgeprogram_id);
     if (badge_fill_uniform >= 0)
         glUniform4f(badge_fill_uniform, r, g, b, alpha);
     if (badge_border_uniform >= 0)
         glUniform4f(badge_border_uniform, 1.0f, 1.0f, 1.0f, std::min(1.0f, alpha + 0.25f));
-    glBindVertexArray(badgeVAO);
-    glDrawArrays(GL_TRIANGLES, 0, 6);
-    glBindVertexArray(0);
+    gfx::DrawDynamicQuad(badgeQuad);
     glUseProgram(0);
 
     gfx::SetDepthWrite(true);
@@ -537,18 +509,15 @@ void TextRendering_DrawPassengerBadge(
     gfx::SetDepthCompare(gfx::CompareOp::Always);
     gfx::SetDepthWrite(false);
 
-    glBindBuffer(GL_ARRAY_BUFFER, badgeVBO);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(quad), quad);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    static_assert(sizeof(quad) == 24 * sizeof(float), "badge quad deve ter 6 vértices (x, y, u, v)");
+    gfx::UpdateDynamicQuad(badgeQuad, &quad[0].x);
 
     glUseProgram(badgeprogram_id);
     if (badge_fill_uniform >= 0)
         glUniform4f(badge_fill_uniform, r, g, b, alpha);
     if (badge_border_uniform >= 0)
         glUniform4f(badge_border_uniform, 1.0f, 1.0f, 1.0f, std::min(1.0f, alpha + 0.25f));
-    glBindVertexArray(badgeVAO);
-    glDrawArrays(GL_TRIANGLES, 0, 6);
-    glBindVertexArray(0);
+    gfx::DrawDynamicQuad(badgeQuad);
     glUseProgram(0);
 
     // Mede a bounding box exata dos glifos para centralizar o número dentro do círculo

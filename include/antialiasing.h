@@ -10,6 +10,8 @@
 
 #include <glad/glad.h>
 
+#include "gfx/mesh.h"
+
 enum class AAMode
 {
     FXAA = 0,
@@ -55,7 +57,7 @@ private:
     GLuint m_FxaaProgram;
     GLint  m_SceneTexUniform;
     GLint  m_InvResUniform;
-    GLuint m_EmptyVao;
+    gfx::MeshHandle m_FullscreenTriangle;
 
     GLuint m_FxaaFbo;
     GLuint m_FxaaColorTex;

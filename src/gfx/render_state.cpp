@@ -86,6 +86,11 @@ void SetColorWrite(bool enabled)
     glColorMask(v, v, v, v);
 }
 
+void SetLineWidth(float width)
+{
+    glLineWidth(width);
+}
+
 bool IsDepthTestEnabled()
 {
     return glIsEnabled(GL_DEPTH_TEST) == GL_TRUE;

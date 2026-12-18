@@ -16,6 +16,7 @@
 
 #include "scene.h"
 #include "gfx/render_state.h"
+#include "gfx/mesh.h"
 
 namespace
 {
@@ -142,7 +143,7 @@ bool LoadPremultipliedRGBA(const char* primaryPath, const char* fallbackPath,
     return true;
 }
 
-void DrawQuadLogical(GLuint texId, GLuint vbo, float cx, float cy, float lw, float lh,
+void DrawQuadLogical(GLuint texId, const gfx::DynamicQuad& quad, float cx, float cy, float lw, float lh,
                      int fbW, int fbH, float scale)
 {
     if (texId == 0 || fbW <= 0 || fbH <= 0)
@@ -168,14 +169,11 @@ void DrawQuadLogical(GLuint texId, GLuint vbo, float cx, float cy, float lw, flo
     glBindSampler(kSplashTextureUnit, 0);
     glBindTexture(GL_TEXTURE_2D, texId);
 
-    glBindBuffer(GL_ARRAY_BUFFER, vbo);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(verts), verts);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-
-    glDrawArrays(GL_TRIANGLES, 0, 6);
+    gfx::UpdateDynamicQuad(quad, verts);
+    gfx::DrawDynamicQuad(quad);
 }
 
-void DrawColorQuadLogical(GLuint vbo, GLint useTexUniform, GLint colorUniform,
+void DrawColorQuadLogical(const gfx::DynamicQuad& quad, GLint useTexUniform, GLint colorUniform,
                           float cx, float cy, float lw, float lh,
                           int fbW, int fbH, float scale,
                           float r, float g, float b, float a)
@@ -201,11 +199,8 @@ void DrawColorQuadLogical(GLuint vbo, GLint useTexUniform, GLint colorUniform,
     glUniform1i(useTexUniform, 0);
     glUniform4f(colorUniform, r, g, b, a);
 
-    glBindBuffer(GL_ARRAY_BUFFER, vbo);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(verts), verts);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-
-    glDrawArrays(GL_TRIANGLES, 0, 6);
+    gfx::UpdateDynamicQuad(quad, verts);
+    gfx::DrawDynamicQuad(quad);
 }
 
 } // namespace
@@ -235,16 +230,7 @@ bool SplashScreen::Init()
     m_UseTexUniform = glGetUniformLocation(m_Program, "uUseTexture");
     m_ColorUniform = glGetUniformLocation(m_Program, "uColor");
 
-    glGenVertexArrays(1, &m_VAO);
-    glGenBuffers(1, &m_VBO);
-
-    glBindVertexArray(m_VAO);
-    glBindBuffer(GL_ARRAY_BUFFER, m_VBO);
-    glBufferData(GL_ARRAY_BUFFER, 24 * sizeof(float), NULL, GL_DYNAMIC_DRAW);
-    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)0);
-    glEnableVertexAttribArray(0);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glBindVertexArray(0);
+    m_Quad = gfx::CreateDynamicQuad(gfx::QuadLayout::Vec4);
 
     bool okInf = LoadPremultipliedRGBA(
         "../../data/splash/inf_logo.png",
@@ -306,7 +292,6 @@ void SplashScreen::Render(GLFWwindow* window, float alpha)
     glUniform1i(m_TexUniform, static_cast<GLint>(kSplashTextureUnit));
     glUniform1f(m_AlphaUniform, alpha);
     glUniform1i(m_UseTexUniform, 1);
-    glBindVertexArray(m_VAO);
 
     // Canvas lógico de referência 1280x720 centrado em (0, 0)
     const float scale = std::min(static_cast<float>(fbW) / 1280.0f,
@@ -326,8 +311,8 @@ void SplashScreen::Render(GLFWwindow* window, float alpha)
     const float infCx   = -totalW * 0.5f + infW * 0.5f;
     const float ufrgsCx =  totalW * 0.5f - ufrgsW * 0.5f;
 
-    DrawQuadLogical(m_InfLogo.id,   m_VBO, infCx,   logosY, infW,   infH,   fbW, fbH, scale);
-    DrawQuadLogical(m_UfrgsLogo.id, m_VBO, ufrgsCx, logosY, ufrgsW, ufrgsH, fbW, fbH, scale);
+    DrawQuadLogical(m_InfLogo.id,   m_Quad, infCx,   logosY, infW,   infH,   fbW, fbH, scale);
+    DrawQuadLogical(m_UfrgsLogo.id, m_Quad, ufrgsCx, logosY, ufrgsW, ufrgsH, fbW, fbH, scale);
 
     const float titleAspect = static_cast<float>(m_TitleText.width) / static_cast<float>(m_TitleText.height);
     float titleH = 34.0f;
@@ -339,9 +324,8 @@ void SplashScreen::Render(GLFWwindow* window, float alpha)
         titleH *= k;
     }
 
-    DrawQuadLogical(m_TitleText.id, m_VBO, 0.0f, -86.0f, titleW, titleH, fbW, fbH, scale);
+    DrawQuadLogical(m_TitleText.id, m_Quad, 0.0f, -86.0f, titleW, titleH, fbW, fbH, scale);
 
-    glBindVertexArray(0);
     glUseProgram(0);
     gfx::SetBlendMode(gfx::BlendMode::Opaque);
 }
@@ -379,13 +363,12 @@ void SplashScreen::RenderLoading(GLFWwindow* window, float progress, float alpha
     glUseProgram(m_Program);
     glUniform1i(m_TexUniform, static_cast<GLint>(kSplashTextureUnit));
     glUniform1f(m_AlphaUniform, alpha);
-    glBindVertexArray(m_VAO);
 
     // Imagem de fundo escalada preservando proporção (cover)
     const float bgScale = std::max(static_cast<float>(fbW) / static_cast<float>(m_LoadingBg.width),
                                    static_cast<float>(fbH) / static_cast<float>(m_LoadingBg.height));
     glUniform1i(m_UseTexUniform, 1);
-    DrawQuadLogical(m_LoadingBg.id, m_VBO, 0.0f, 0.0f,
+    DrawQuadLogical(m_LoadingBg.id, m_Quad, 0.0f, 0.0f,
                     static_cast<float>(m_LoadingBg.width),
                     static_cast<float>(m_LoadingBg.height),
                     fbW, fbH, bgScale);
@@ -398,12 +381,12 @@ void SplashScreen::RenderLoading(GLFWwindow* window, float progress, float alpha
     const float barCy = -268.0f;
 
     // Borda externa sutil
-    DrawColorQuadLogical(m_VBO, m_UseTexUniform, m_ColorUniform,
+    DrawColorQuadLogical(m_Quad, m_UseTexUniform, m_ColorUniform,
                          0.0f, barCy, barW + 4.0f, barH + 4.0f,
                          fbW, fbH, uiScale, 1.0f, 1.0f, 1.0f, 0.30f);
 
     // Trilho de fundo
-    DrawColorQuadLogical(m_VBO, m_UseTexUniform, m_ColorUniform,
+    DrawColorQuadLogical(m_Quad, m_UseTexUniform, m_ColorUniform,
                          0.0f, barCy, barW, barH,
                          fbW, fbH, uiScale, 0.06f, 0.09f, 0.15f, 0.82f);
 
@@ -412,12 +395,11 @@ void SplashScreen::RenderLoading(GLFWwindow* window, float progress, float alpha
     {
         const float fillW  = barW * progress;
         const float fillCx = -barW * 0.5f + fillW * 0.5f;
-        DrawColorQuadLogical(m_VBO, m_UseTexUniform, m_ColorUniform,
+        DrawColorQuadLogical(m_Quad, m_UseTexUniform, m_ColorUniform,
                              fillCx, barCy, fillW, barH,
                              fbW, fbH, uiScale, 0.97f, 0.98f, 0.99f, 1.0f);
     }
 
-    glBindVertexArray(0);
     glUseProgram(0);
     gfx::SetBlendMode(gfx::BlendMode::Opaque);
 }
@@ -451,16 +433,7 @@ void SplashScreen::Destroy()
         glDeleteTextures(1, &m_LoadingBg.id);
         m_LoadingBg = SplashTexture{};
     }
-    if (m_VBO != 0)
-    {
-        glDeleteBuffers(1, &m_VBO);
-        m_VBO = 0;
-    }
-    if (m_VAO != 0)
-    {
-        glDeleteVertexArrays(1, &m_VAO);
-        m_VAO = 0;
-    }
+    gfx::DestroyDynamicQuad(m_Quad);
     if (m_Program != 0)
     {
         glDeleteProgram(m_Program);
