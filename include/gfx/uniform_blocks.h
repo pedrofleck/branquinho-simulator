@@ -34,11 +34,13 @@ enum UniformBlockBinding : unsigned int
     kLightingBlockBinding = 0,
     kCameraBlockBinding   = 1,
     kSceneBlockBinding    = 2,
+    kWaterBlockBinding    = 3,
 };
 
 constexpr const char* kLightingBlockName = "LightingBlock";
 constexpr const char* kCameraBlockName   = "CameraBlock";
 constexpr const char* kSceneBlockName    = "SceneBlock";
+constexpr const char* kWaterBlockName    = "WaterBlock";
 constexpr int         kMaxPointLights    = 24; // = MAX_POINT_LIGHTS em lighting_block.glsl
 
 // Espelha "struct PointLight" de src/shaders/include/lighting_block.glsl.
@@ -115,6 +117,65 @@ static_assert(offsetof(SceneBlock, tree_outer_fade) == 8 &&
               offsetof(SceneBlock, has_satellite_texture) == 28 &&
               offsetof(SceneBlock, sidewalk_style) == 44 &&
               sizeof(SceneBlock) == 48, "layout std140 de SceneBlock");
+
+constexpr int kMaxWaterRipples = 32; // = MAX_WATER_RIPPLES em water_block.glsl e Water::kMaxRipples
+constexpr int kMaxWaterWakes   = 64; // = MAX_WATER_WAKES em water_block.glsl e Water::kMaxWakePoints
+
+// Espelha "uniform WaterBlock" de src/shaders/include/water_block.glsl.
+// Estado da superfície da água (water.cpp) lido pelos shaders de vértice e de
+// fragmento da água. Os nomes u_* são os dos antigos uniforms avulsos.
+struct WaterBlock
+{
+    float        u_Time;
+    float        u_WaterPlaneY;
+    float        u_NearPlane;            // Distâncias positivas da câmera principal
+    float        u_FarPlane;
+    std::int32_t u_HasPlanarReflection;
+    std::int32_t u_HasRefraction;
+    std::int32_t u_IsPerspective;
+    float        u_WaveAmplitude;
+    glm::vec3    u_ShallowColor;
+    float        u_FakeDepthSlope;
+    glm::vec3    u_DeepColor;
+    float        u_FakeDepthMax;
+    glm::vec3    u_Extinction;
+    float        u_SoftEdgeDepth;
+    glm::vec3    u_FoamColor;
+    float        u_FoamDepth;
+    glm::vec2    u_FlowSpeed1;
+    glm::vec2    u_FlowSpeed2;
+    float        u_NormalStrength;
+    float        u_RefractionDistortion;
+    float        u_ReflectionDistortion;
+    float        u_FlowTiling1;
+    float        u_FlowTiling2;
+    float        u_FresnelF0;
+    float        u_FresnelPower;
+    float        u_FresnelStrength;
+    float        u_ReflectionDarken;
+    float        u_SpecularShininess;
+    float        u_SpecularIntensity;
+    float        u_CausticIntensity;
+    float        u_CausticScale;
+    float        u_CausticSpeed;
+    float        u_CausticDepthFalloff;
+    float        u_FoamIntensity;
+    float        u_FoamScale;
+    float        u_WaveFrequency;
+    float        u_WaveSpeed;
+    float        _pad0;
+    glm::vec4    u_Ripples[kMaxWaterRipples];  // (x, z, instante inicial, força)
+    glm::vec4    u_WakePoints[kMaxWaterWakes]; // esteira dos patos: (x, z, instante inicial, força)
+};
+
+static_assert(offsetof(WaterBlock, u_HasPlanarReflection) == 16 &&
+              offsetof(WaterBlock, u_ShallowColor) == 32 &&
+              offsetof(WaterBlock, u_FoamColor) == 80 &&
+              offsetof(WaterBlock, u_FlowSpeed1) == 96 &&
+              offsetof(WaterBlock, u_NormalStrength) == 112 &&
+              offsetof(WaterBlock, u_Ripples) == 192 &&
+              offsetof(WaterBlock, u_WakePoints) == 192 + 16 * kMaxWaterRipples &&
+              sizeof(WaterBlock) == 192 + 16 * (kMaxWaterRipples + kMaxWaterWakes), "layout std140 de WaterBlock");
 
 } // namespace gfx
 

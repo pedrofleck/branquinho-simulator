@@ -6147,6 +6147,7 @@ GLuint CreateGpuProgram(GLuint vertex_shader_id, GLuint fragment_shader_id)
         { gfx::kLightingBlockName, gfx::kLightingBlockBinding },
         { gfx::kCameraBlockName,   gfx::kCameraBlockBinding   },
         { gfx::kSceneBlockName,    gfx::kSceneBlockBinding    },
+        { gfx::kWaterBlockName,    gfx::kWaterBlockBinding    },
     };
     for (const auto& block : kSharedBlocks)
     {

@@ -12,6 +12,8 @@
 
 #include "water.h"
 
+#include <cstring>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -22,6 +24,7 @@
 
 #include "bus.h"
 #include "camera.h"
+#include "gfx/uniform_blocks.h"
 #include "gfx/uniform_buffer.h"
 #include "lighting.h"
 #include "matrices.h"
@@ -268,45 +271,6 @@ Water::Water()
     , m_ReflectionTexUniform(-1)
     , m_RefractionColorUniform(-1)
     , m_RefractionDepthUniform(-1)
-    , m_TimeUniform(-1)
-    , m_WaterPlaneYUniform(-1)
-    , m_HasPlanarReflUniform(-1)
-    , m_HasRefractionUniform(-1)
-    , m_NearPlaneUniform(-1)
-    , m_FarPlaneUniform(-1)
-    , m_IsPerspectiveUniform(-1)
-    , m_ShallowColorUniform(-1)
-    , m_DeepColorUniform(-1)
-    , m_ExtinctionUniform(-1)
-    , m_FakeDepthSlopeUniform(-1)
-    , m_FakeDepthMaxUniform(-1)
-    , m_SoftEdgeDepthUniform(-1)
-    , m_NormalStrengthUniform(-1)
-    , m_RefractDistortUniform(-1)
-    , m_ReflectDistortUniform(-1)
-    , m_FlowTiling1Uniform(-1)
-    , m_FlowTiling2Uniform(-1)
-    , m_FlowSpeed1Uniform(-1)
-    , m_FlowSpeed2Uniform(-1)
-    , m_FresnelF0Uniform(-1)
-    , m_FresnelPowerUniform(-1)
-    , m_FresnelStrengthUniform(-1)
-    , m_ReflectionDarkenUniform(-1)
-    , m_SpecShininessUniform(-1)
-    , m_SpecIntensityUniform(-1)
-    , m_CausticIntensityUniform(-1)
-    , m_CausticScaleUniform(-1)
-    , m_CausticSpeedUniform(-1)
-    , m_CausticFalloffUniform(-1)
-    , m_FoamDepthUniform(-1)
-    , m_FoamIntensityUniform(-1)
-    , m_FoamScaleUniform(-1)
-    , m_FoamColorUniform(-1)
-    , m_WaveAmplitudeUniform(-1)
-    , m_WaveFrequencyUniform(-1)
-    , m_WaveSpeedUniform(-1)
-    , m_RipplesUniform(-1)
-    , m_WakePointsUniform(-1)
     , m_Vao(0)
     , m_Vbo(0)
     , m_Ebo(0)
@@ -363,45 +327,6 @@ void Water::ReloadShaders()
     m_ReflectionTexUniform    = glGetUniformLocation(m_ProgramID, "u_ReflectionTex");
     m_RefractionColorUniform  = glGetUniformLocation(m_ProgramID, "u_RefractionColorTex");
     m_RefractionDepthUniform  = glGetUniformLocation(m_ProgramID, "u_RefractionDepthTex");
-    m_TimeUniform             = glGetUniformLocation(m_ProgramID, "u_Time");
-    m_WaterPlaneYUniform      = glGetUniformLocation(m_ProgramID, "u_WaterPlaneY");
-    m_HasPlanarReflUniform    = glGetUniformLocation(m_ProgramID, "u_HasPlanarReflection");
-    m_HasRefractionUniform    = glGetUniformLocation(m_ProgramID, "u_HasRefraction");
-    m_NearPlaneUniform        = glGetUniformLocation(m_ProgramID, "u_NearPlane");
-    m_FarPlaneUniform         = glGetUniformLocation(m_ProgramID, "u_FarPlane");
-    m_IsPerspectiveUniform    = glGetUniformLocation(m_ProgramID, "u_IsPerspective");
-    m_ShallowColorUniform     = glGetUniformLocation(m_ProgramID, "u_ShallowColor");
-    m_DeepColorUniform        = glGetUniformLocation(m_ProgramID, "u_DeepColor");
-    m_ExtinctionUniform       = glGetUniformLocation(m_ProgramID, "u_Extinction");
-    m_FakeDepthSlopeUniform   = glGetUniformLocation(m_ProgramID, "u_FakeDepthSlope");
-    m_FakeDepthMaxUniform     = glGetUniformLocation(m_ProgramID, "u_FakeDepthMax");
-    m_SoftEdgeDepthUniform    = glGetUniformLocation(m_ProgramID, "u_SoftEdgeDepth");
-    m_NormalStrengthUniform   = glGetUniformLocation(m_ProgramID, "u_NormalStrength");
-    m_RefractDistortUniform   = glGetUniformLocation(m_ProgramID, "u_RefractionDistortion");
-    m_ReflectDistortUniform   = glGetUniformLocation(m_ProgramID, "u_ReflectionDistortion");
-    m_FlowTiling1Uniform      = glGetUniformLocation(m_ProgramID, "u_FlowTiling1");
-    m_FlowTiling2Uniform      = glGetUniformLocation(m_ProgramID, "u_FlowTiling2");
-    m_FlowSpeed1Uniform       = glGetUniformLocation(m_ProgramID, "u_FlowSpeed1");
-    m_FlowSpeed2Uniform       = glGetUniformLocation(m_ProgramID, "u_FlowSpeed2");
-    m_FresnelF0Uniform        = glGetUniformLocation(m_ProgramID, "u_FresnelF0");
-    m_FresnelPowerUniform     = glGetUniformLocation(m_ProgramID, "u_FresnelPower");
-    m_FresnelStrengthUniform  = glGetUniformLocation(m_ProgramID, "u_FresnelStrength");
-    m_ReflectionDarkenUniform = glGetUniformLocation(m_ProgramID, "u_ReflectionDarken");
-    m_SpecShininessUniform    = glGetUniformLocation(m_ProgramID, "u_SpecularShininess");
-    m_SpecIntensityUniform    = glGetUniformLocation(m_ProgramID, "u_SpecularIntensity");
-    m_CausticIntensityUniform = glGetUniformLocation(m_ProgramID, "u_CausticIntensity");
-    m_CausticScaleUniform     = glGetUniformLocation(m_ProgramID, "u_CausticScale");
-    m_CausticSpeedUniform     = glGetUniformLocation(m_ProgramID, "u_CausticSpeed");
-    m_CausticFalloffUniform   = glGetUniformLocation(m_ProgramID, "u_CausticDepthFalloff");
-    m_FoamDepthUniform        = glGetUniformLocation(m_ProgramID, "u_FoamDepth");
-    m_FoamIntensityUniform    = glGetUniformLocation(m_ProgramID, "u_FoamIntensity");
-    m_FoamScaleUniform        = glGetUniformLocation(m_ProgramID, "u_FoamScale");
-    m_FoamColorUniform        = glGetUniformLocation(m_ProgramID, "u_FoamColor");
-    m_WaveAmplitudeUniform    = glGetUniformLocation(m_ProgramID, "u_WaveAmplitude");
-    m_WaveFrequencyUniform    = glGetUniformLocation(m_ProgramID, "u_WaveFrequency");
-    m_WaveSpeedUniform        = glGetUniformLocation(m_ProgramID, "u_WaveSpeed");
-    m_RipplesUniform          = glGetUniformLocation(m_ProgramID, "u_Ripples[0]");
-    m_WakePointsUniform       = glGetUniformLocation(m_ProgramID, "u_WakePoints[0]");
 }
 
 void Water::Resize(int fb_width, int fb_height)
@@ -729,53 +654,58 @@ void Water::Draw(
     gfx::UploadCameraBlock(view, projection, camera_pos);
     lighting.UploadUniformBlock(fog_enabled, focus_pos);
 
-    glUniform1f(m_TimeUniform,          m_Time);
-    glUniform1f(m_WaterPlaneYUniform,   m_WaterPlaneY);
-    glUniform1i(m_HasPlanarReflUniform, (config.enable_planar_reflection && m_HasValidReflection && m_ReflectionColorTex != 0) ? 1 : 0);
-    if (m_HasRefractionUniform >= 0)
-        glUniform1i(m_HasRefractionUniform, (config.enable_refraction && m_RefractionColorTex != 0 && m_RefractionDepthTex != 0) ? 1 : 0);
-    glUniform1f(m_NearPlaneUniform,     std::fabs(near_plane));
-    glUniform1f(m_FarPlaneUniform,      std::fabs(far_plane));
-    glUniform1i(m_IsPerspectiveUniform, is_perspective ? 1 : 0);
+    // Estado da água em um único bloco std140 (gfx::WaterBlock / water_block.glsl)
+    gfx::WaterBlock wb = {};
+    wb.u_Time                = m_Time;
+    wb.u_WaterPlaneY         = m_WaterPlaneY;
+    wb.u_NearPlane           = std::fabs(near_plane);
+    wb.u_FarPlane            = std::fabs(far_plane);
+    wb.u_HasPlanarReflection = (config.enable_planar_reflection && m_HasValidReflection && m_ReflectionColorTex != 0) ? 1 : 0;
+    wb.u_HasRefraction       = (config.enable_refraction && m_RefractionColorTex != 0 && m_RefractionDepthTex != 0) ? 1 : 0;
+    wb.u_IsPerspective       = is_perspective ? 1 : 0;
 
-    glUniform3fv(m_ShallowColorUniform,     1, glm::value_ptr(config.shallow_color));
-    glUniform3fv(m_DeepColorUniform,        1, glm::value_ptr(config.deep_color));
-    glUniform3fv(m_ExtinctionUniform,       1, glm::value_ptr(config.extinction));
-    glUniform1f(m_FakeDepthSlopeUniform,    config.fake_depth_slope);
-    glUniform1f(m_FakeDepthMaxUniform,      config.fake_depth_max);
-    glUniform1f(m_SoftEdgeDepthUniform,     config.soft_edge_depth);
+    wb.u_ShallowColor        = config.shallow_color;
+    wb.u_DeepColor           = config.deep_color;
+    wb.u_Extinction          = config.extinction;
+    wb.u_FakeDepthSlope      = config.fake_depth_slope;
+    wb.u_FakeDepthMax        = config.fake_depth_max;
+    wb.u_SoftEdgeDepth       = config.soft_edge_depth;
 
-    glUniform1f(m_NormalStrengthUniform,    config.normal_strength);
-    glUniform1f(m_RefractDistortUniform,    config.refraction_distortion);
-    glUniform1f(m_ReflectDistortUniform,    config.reflection_distortion);
-    glUniform1f(m_FlowTiling1Uniform,       config.flow_tiling_1);
-    glUniform1f(m_FlowTiling2Uniform,       config.flow_tiling_2);
-    glUniform2fv(m_FlowSpeed1Uniform,       1, glm::value_ptr(config.flow_speed_1));
-    glUniform2fv(m_FlowSpeed2Uniform,       1, glm::value_ptr(config.flow_speed_2));
+    wb.u_NormalStrength       = config.normal_strength;
+    wb.u_RefractionDistortion = config.refraction_distortion;
+    wb.u_ReflectionDistortion = config.reflection_distortion;
+    wb.u_FlowTiling1          = config.flow_tiling_1;
+    wb.u_FlowTiling2          = config.flow_tiling_2;
+    wb.u_FlowSpeed1           = config.flow_speed_1;
+    wb.u_FlowSpeed2           = config.flow_speed_2;
 
-    glUniform1f(m_FresnelF0Uniform,         config.fresnel_f0);
-    glUniform1f(m_FresnelPowerUniform,      config.fresnel_power);
-    glUniform1f(m_FresnelStrengthUniform,   config.fresnel_strength);
-    glUniform1f(m_ReflectionDarkenUniform,  config.reflection_darken);
-    glUniform1f(m_SpecShininessUniform,     config.specular_shininess);
-    glUniform1f(m_SpecIntensityUniform,     config.specular_intensity);
+    wb.u_FresnelF0           = config.fresnel_f0;
+    wb.u_FresnelPower        = config.fresnel_power;
+    wb.u_FresnelStrength     = config.fresnel_strength;
+    wb.u_ReflectionDarken    = config.reflection_darken;
+    wb.u_SpecularShininess   = config.specular_shininess;
+    wb.u_SpecularIntensity   = config.specular_intensity;
 
-    glUniform1f(m_CausticIntensityUniform,  config.caustic_intensity);
-    glUniform1f(m_CausticScaleUniform,      config.caustic_scale);
-    glUniform1f(m_CausticSpeedUniform,      config.caustic_speed);
-    glUniform1f(m_CausticFalloffUniform,    config.caustic_depth_falloff);
+    wb.u_CausticIntensity    = config.caustic_intensity;
+    wb.u_CausticScale        = config.caustic_scale;
+    wb.u_CausticSpeed        = config.caustic_speed;
+    wb.u_CausticDepthFalloff = config.caustic_depth_falloff;
 
-    glUniform1f(m_FoamDepthUniform,         config.foam_depth);
-    glUniform1f(m_FoamIntensityUniform,     config.foam_intensity);
-    glUniform1f(m_FoamScaleUniform,         config.foam_scale);
-    glUniform3fv(m_FoamColorUniform,        1, glm::value_ptr(config.foam_color));
+    wb.u_FoamDepth           = config.foam_depth;
+    wb.u_FoamIntensity       = config.foam_intensity;
+    wb.u_FoamScale           = config.foam_scale;
+    wb.u_FoamColor           = config.foam_color;
 
-    glUniform1f(m_WaveAmplitudeUniform,     config.wave_amplitude);
-    glUniform1f(m_WaveFrequencyUniform,     config.wave_frequency);
-    glUniform1f(m_WaveSpeedUniform,         config.wave_speed);
+    wb.u_WaveAmplitude       = config.wave_amplitude;
+    wb.u_WaveFrequency       = config.wave_frequency;
+    wb.u_WaveSpeed           = config.wave_speed;
 
-    glUniform4fv(m_RipplesUniform, kMaxRipples, glm::value_ptr(m_Ripples[0]));
-    glUniform4fv(m_WakePointsUniform, kMaxWakePoints, glm::value_ptr(m_WakePoints[0]));
+    static_assert(kMaxRipples == gfx::kMaxWaterRipples && kMaxWakePoints == gfx::kMaxWaterWakes,
+                  "tamanhos de ripples/esteiras divergem de gfx::WaterBlock");
+    std::memcpy(wb.u_Ripples,    m_Ripples,    sizeof(wb.u_Ripples));
+    std::memcpy(wb.u_WakePoints, m_WakePoints, sizeof(wb.u_WakePoints));
+
+    m_WaterUbo.Upload(&wb, sizeof(wb), gfx::kWaterBlockBinding);
 
     // Liga texturas nas unidades dedicadas 9..13
     glActiveTexture(GL_TEXTURE0 + kUnitNormalMap);
@@ -1240,6 +1170,7 @@ void Water::Destroy()
     if (m_Vbo != 0) { glDeleteBuffers(1, &m_Vbo);           m_Vbo = 0; }
     if (m_Vao != 0) { glDeleteVertexArrays(1, &m_Vao);      m_Vao = 0; }
     if (m_ProgramID != 0) { glDeleteProgram(m_ProgramID);   m_ProgramID = 0; }
+    m_WaterUbo.Destroy();
 
     m_WaterMaskGrid.clear();
     m_IndexCount   = 0;

@@ -606,8 +606,4 @@ PROMPT: Leia o ROADMAP_VULKAN.md. Você vai dar início à implementação, come
 
 # Roadmap Vulkan: Fase 1 (UBO de iluminação compartilhado)
 
-PROMPT: Pode continuar com a fase 1
-
-PROMPT: Continue com a próxima fase
-
-PROMPT: Continue com o próximo passo
+PROMPT: Pode continuar com a implementação da fase 1

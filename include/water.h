@@ -20,6 +20,8 @@
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
+#include "gfx/uniform_buffer.h"
+
 class Camera;
 class Bus;
 class Lighting;
@@ -176,51 +178,13 @@ private:
 
     // Programa de shader e uniforms da água
     GLuint m_ProgramID;
+    mutable gfx::UniformBuffer m_WaterUbo; // gfx::WaterBlock (tempo, WaterConfig, ondas, ripples, esteiras)
     GLint  m_ModelUniform;
     GLint  m_NormalMapUniform;
     GLint  m_DetailMapUniform;
     GLint  m_ReflectionTexUniform;
     GLint  m_RefractionColorUniform;
     GLint  m_RefractionDepthUniform;
-    GLint  m_TimeUniform;
-    GLint  m_WaterPlaneYUniform;
-    GLint  m_HasPlanarReflUniform;
-    GLint  m_HasRefractionUniform;
-    GLint  m_NearPlaneUniform;
-    GLint  m_FarPlaneUniform;
-    GLint  m_IsPerspectiveUniform;
-    GLint  m_ShallowColorUniform;
-    GLint  m_DeepColorUniform;
-    GLint  m_ExtinctionUniform;
-    GLint  m_FakeDepthSlopeUniform;
-    GLint  m_FakeDepthMaxUniform;
-    GLint  m_SoftEdgeDepthUniform;
-    GLint  m_NormalStrengthUniform;
-    GLint  m_RefractDistortUniform;
-    GLint  m_ReflectDistortUniform;
-    GLint  m_FlowTiling1Uniform;
-    GLint  m_FlowTiling2Uniform;
-    GLint  m_FlowSpeed1Uniform;
-    GLint  m_FlowSpeed2Uniform;
-    GLint  m_FresnelF0Uniform;
-    GLint  m_FresnelPowerUniform;
-    GLint  m_FresnelStrengthUniform;
-    GLint  m_ReflectionDarkenUniform;
-    GLint  m_SpecShininessUniform;
-    GLint  m_SpecIntensityUniform;
-    GLint  m_CausticIntensityUniform;
-    GLint  m_CausticScaleUniform;
-    GLint  m_CausticSpeedUniform;
-    GLint  m_CausticFalloffUniform;
-    GLint  m_FoamDepthUniform;
-    GLint  m_FoamIntensityUniform;
-    GLint  m_FoamScaleUniform;
-    GLint  m_FoamColorUniform;
-    GLint  m_WaveAmplitudeUniform;
-    GLint  m_WaveFrequencyUniform;
-    GLint  m_WaveSpeedUniform;
-    GLint  m_RipplesUniform;
-    GLint  m_WakePointsUniform;
 
     // Geometria da superfície
     GLuint  m_Vao;

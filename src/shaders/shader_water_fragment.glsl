@@ -29,52 +29,8 @@ uniform sampler2D u_ReflectionTex;       // Unit 11: Reflexo planar (50% res, sR
 uniform sampler2D u_RefractionColorTex;  // Unit 12: Cena opaca submersa (sRGB)
 uniform sampler2D u_RefractionDepthTex;  // Unit 13: Depth buffer da cena opaca
 
-// Estado de tempo, câmera e projeção
-uniform float u_Time;
-uniform float u_WaterPlaneY;
-uniform int   u_HasPlanarReflection;
-uniform int   u_HasRefraction;
-uniform float u_NearPlane;
-uniform float u_FarPlane;
-uniform int   u_IsPerspective;
-
-// Parâmetros configuráveis de aparência (WaterConfig)
-uniform vec3  u_ShallowColor;
-uniform vec3  u_DeepColor;
-uniform vec3  u_Extinction;
-uniform float u_FakeDepthSlope;
-uniform float u_FakeDepthMax;
-uniform float u_SoftEdgeDepth;
-
-uniform float u_NormalStrength;
-uniform float u_RefractionDistortion;
-uniform float u_ReflectionDistortion;
-uniform float u_FlowTiling1;
-uniform float u_FlowTiling2;
-uniform vec2  u_FlowSpeed1;
-uniform vec2  u_FlowSpeed2;
-
-uniform float u_FresnelF0;
-uniform float u_FresnelPower;
-uniform float u_FresnelStrength;
-uniform float u_ReflectionDarken;
-uniform float u_SpecularShininess;
-uniform float u_SpecularIntensity;
-
-uniform float u_CausticIntensity;
-uniform float u_CausticScale;
-uniform float u_CausticSpeed;
-uniform float u_CausticDepthFalloff;
-
-uniform float u_FoamDepth;
-uniform float u_FoamIntensity;
-uniform float u_FoamScale;
-uniform vec3  u_FoamColor;
-
-#define MAX_WATER_RIPPLES 32 // igual a Water::kMaxRipples
-uniform vec4 u_Ripples[MAX_WATER_RIPPLES]; // (x, z, startTime, strength)
-#define MAX_WATER_WAKES 64 // igual a Water::kMaxWakePoints
-uniform vec4 u_WakePoints[MAX_WATER_WAKES]; // esteira dos patos: (x, z, startTime, strength)
+// Tempo, câmera, aparência (WaterConfig), ondas, ripples e esteiras (preenchido por Water::Draw)
+#include "include/water_block.glsl"
 
 // Iluminação solar, postes, faróis e névoa (mesmo bloco de shader_fragment.glsl)
 #include "include/lighting_block.glsl"

@@ -16,13 +16,8 @@ layout (location = 3) in vec2 in_water_meta; // x = peso de água [0..1], y = di
 uniform mat4 model;
 #include "include/camera_block.glsl"
 
-uniform float u_Time;
-uniform float u_WaveAmplitude;
-uniform float u_WaveFrequency;
-uniform float u_WaveSpeed;
-
-#define MAX_WATER_RIPPLES 32 // igual a Water::kMaxRipples
-uniform vec4 u_Ripples[MAX_WATER_RIPPLES]; // (x, z, startTime, strength)
+// Tempo, ondas e ripples (mesmo bloco do fragment shader da água)
+#include "include/water_block.glsl"
 
 out vec4 v_WorldPos;
 out vec3 v_BaseNormal;
