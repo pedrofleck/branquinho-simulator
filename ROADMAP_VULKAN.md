@@ -184,14 +184,24 @@ Ficou para a Fase 3: no backend Vulkan, `SetUniform` escreve no offset do membro
    - Janela e apresentação passaram para a camada: `gfx::ConfigureWindowHints`, `InitializeDevice(window)`, `Present`, `SetVsync` e `ShutdownDevice` substituem os hints de contexto, `glfwSwapBuffers` e `glfwSwapInterval` em `main.cpp`, `splash.cpp` e `menu.cpp`.
    - O Vulkan carrega o loader pelo volk e cria instância, GPU e device pelo vk-bootstrap (Vulkan 1.3, dynamic rendering, synchronization2, `shaderClipDistance`, anisotropia e 256 bytes de push constants). Ele também cria a swapchain (UNORM, como o framebuffer do OpenGL; FIFO com V-Sync, IMMEDIATE/MAILBOX sem) e mantém 2 quadros em voo. As validation layers ficam ligadas no Debug.
    - O jogo inteiro roda em Vulkan, mas por enquanto só limpa a janela: os demais módulos de `src/gfx/vulkan/` apenas registram os recursos.
-2. ⬜ **Recursos e UI.**
-   - Buffers e texturas reais (VMA + staging), UBOs por quadro em voo.
-   - Programas compilados em tempo de execução pelo glslang (mesmo `LoadShaderSource`, hot-reload na tecla `R`), com reflexão dos push constants para `SetUniform`.
-   - Cache de `VkPipeline` pela chave render state + layout de vértices + topologia + formatos do alvo, e descriptors por unidade de textura.
-   - Captura de quadros para comparar com o OpenGL.
-   - Primeiro alvo: splash, menu, texto e HUD.
-3. ⬜ **Cena 3D principal:** céu, terreno, árvores e impostores, props, ônibus e patos, com profundidade `[0, 1]` (projeções `_ZO`), MSAA e FXAA.
-4. ⬜ **Alvos offscreen:** reflexo e refração da água, retrovisores, oclusão e god rays do Sol, blur do menu e bake dos impostores.
+2. ✅ **Recursos, pipelines e draws: o jogo inteiro já renderiza em Vulkan.** As capturas batem com as do OpenGL dentro do ruído de animação: menu e menu de pausa praticamente idênticos, e menos de 1% dos pixels diferindo mais de 8 níveis nas cenas de dia, noite e vista lateral (`src/gfx/vulkan/`):
+   - **Memória:** VMA. Buffers estáticos e texturas vão por staging num command buffer de uploads enviado antes do quadro.
+   - **Buffers dinâmicos:** cópia na CPU com versões por quadro, para manter o "atualiza e desenha" do OpenGL. UBOs vão para a memória temporária do quadro.
+   - **Shaders:** compilados em tempo de execução pelo glslang (`gfx::CompileSpirvProgram`, o mesmo código do `shader_compiler`; o recarregamento na tecla `R` funciona). A reflexão monta os layouts dos sets 0/1 e os push constants; `SetUniform` escreve no offset do membro.
+   - **Pipelines:** cache de `VkPipeline` pela chave programa + layout de vértices + topologia + blend + máscara de cor + formatos do alvo. Cull, front face, profundidade, depth bias, linha, viewport e scissor são estados dinâmicos do Vulkan 1.3. Os descriptor sets são do quadro, com cache por conteúdo.
+   - **Profundidade:** `VK_EXT_depth_clip_control` mantém a faixa `[-1, 1]` do OpenGL, sem mudar as projeções (no lugar das variantes `_ZO` previstas antes). Toda profundidade usa `D32_SFLOAT`.
+   - **Orientação:** os alvos offscreen guardam as linhas como o OpenGL, com front face CW. A janela usa viewport com altura negativa. Os blits invertem Y quando necessário.
+   - **Equivalências com o OpenGL:**
+     - texturas sRGB viram anexo por uma view UNORM, como sem `GL_FRAMEBUFFER_SRGB`;
+     - `GenerateMipmaps` depois de `CreateTexture` sem `mipmaps` funciona como o `glGenerateMipmap`, e mips não geradas não são amostradas;
+     - atributos ausentes leem `(0, 0, 0, 1)`;
+     - unidades sem textura leem preto.
+   - **Captura:** `gfx::SaveScreenshotOnNextPresent(caminho)` nos dois backends, para as comparações.
+   - **Validation layers:** zero erros no carregamento, menu, jogo, pausa e recarregamento de shaders.
+3. ⬜ **Cópias de profundidade com MSAA e desempenho.**
+   - `BlitDepth` com origem multisample (refração da água e oclusão do Sol com MSAA ligado) ainda é ignorado, com aviso.
+   - Medir e otimizar: menos barreiras amplas (`ALL_COMMANDS`), cache de pipelines em disco e SPIR-V pré-compilado para não compilar os shaders a cada início.
+4. ⬜ **Revisão dos alvos offscreen:** reflexo e refração da água, retrovisores, oclusão e god rays do Sol e bake dos impostores, comparados cena a cena com o OpenGL.
 5. ⬜ **Paridade:**
    - editor de terreno (`UpdateTexture` em ring buffer de staging);
    - redimensionamento e tela cheia;

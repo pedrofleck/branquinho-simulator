@@ -2,10 +2,12 @@
 // gfx/vulkan/object_uniforms.cpp - Estado por objeto do programa principal (Vulkan)
 //
 // Os setters preenchem gfx::ObjectConstants na CPU; o bloco é enviado como
-// push constants a cada draw do programa principal (a partir do próximo passo).
+// push constants a cada draw do programa principal (pipeline.cpp).
 // ============================================================================
 
 #include "gfx/object_uniforms.h"
+
+#include "context.h"
 
 namespace gfx
 {
@@ -14,6 +16,14 @@ namespace
 {
 ObjectConstants s_Object = {};
 } // namespace
+
+namespace vk
+{
+const ObjectConstants& CurrentObjectConstants()
+{
+    return s_Object;
+}
+} // namespace vk
 
 void BindObjectUniformLocations(ProgramHandle)
 {

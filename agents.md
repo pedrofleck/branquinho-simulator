@@ -58,6 +58,9 @@ Contexto do projeto: Simulador do ônibus circular da UFRGS ("Branquinho") desen
   - `src/gfx/opengl/` implementa o OpenGL 3.3 e `src/gfx/vulkan/` implementa o Vulkan 1.3; `src/gfx/vulkan/context.h` é interno ao backend.
   - Partes comuns em `src/gfx/`: `shader_source.cpp`, `scene_uniforms.cpp` (CameraBlock/SceneBlock montados na CPU) e `mesh_common.cpp` (`Mat4Attributes`, `DynamicQuad`).
   - Ao mudar a API, implemente nos dois backends.
+  - **Vulkan:** a organização interna está no cabeçalho de `src/gfx/vulkan/context.h`. As convenções que reproduzem o OpenGL estão no `ROADMAP_VULKAN.md`, Fase 3, passo 2.
+    - O binding de cada sampler é fixo no shader (`TEXTURE_UNIT(u)`). Se o C++ passar outra unidade em `SetUniform`, o backend avisa no terminal.
+    - Use `gfx::SaveScreenshotOnNextPresent(caminho)` (PPM) para comparar quadros entre os backends.
   - Estado do Vulkan e próximos passos: seção "Fase 3" do `ROADMAP_VULKAN.md`.
 - `include/gfx/device.h` / `src/gfx/{opengl,vulkan}/device.cpp`: Janela, dispositivo e quadros.
   - Ciclo de vida: `ConfigureWindowHints()` (antes de `glfwCreateWindow`), `InitializeDevice(window)`, `Present(window)` (fim do quadro; substitui `glfwSwapBuffers`), `SetVsync` (substitui `glfwSwapInterval`) e `ShutdownDevice()` (antes de `glfwTerminate`).

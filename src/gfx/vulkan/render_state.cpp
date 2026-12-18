@@ -1,41 +1,35 @@
 // ============================================================================
 // gfx/vulkan/render_state.cpp - Estado de rasterização (backend Vulkan)
 //
-// O estado fica guardado na CPU: no Vulkan ele faz parte da chave do
-// VkPipeline do próximo draw (junto com o layout de vértices, a topologia e
-// os formatos do alvo), montado a partir do próximo passo da Fase 3.
+// O estado fica guardado na CPU e é aplicado em cada draw (pipeline.cpp):
+// blend e máscara de cor entram na chave do VkPipeline; cull, profundidade,
+// depth bias e largura de linha são estados dinâmicos.
 // ============================================================================
 
 #include "gfx/render_state.h"
+
+#include "context.h"
 
 namespace gfx
 {
 
 namespace
 {
-struct RenderState
-{
-    BlendMode blend         = BlendMode::Opaque;
-    bool      depth_test    = false;
-    bool      depth_write   = true;
-    CompareOp depth_compare = CompareOp::Less;
-    CullMode  cull          = CullMode::None;
-    bool      color_write   = true;
-    float     line_width    = 1.0f;
-    bool      depth_bias    = false;
-    float     bias_factor   = 0.0f;
-    float     bias_units    = 0.0f;
-    bool      clip_plane    = false;
-};
-
-RenderState s_State;
+vk::RenderStateDesc s_State;
 } // namespace
+
+namespace vk
+{
+const RenderStateDesc& CurrentRenderState()
+{
+    return s_State;
+}
+} // namespace vk
 
 void InitRenderState()
 {
-    // Mesmo ponto de partida do OpenGL: frente CCW, descarte da face traseira
-    s_State      = RenderState();
-    s_State.cull = CullMode::Back;
+    // Como o OpenGL: tudo desligado; quando o cull for ligado, descarta a face traseira (frente CCW)
+    s_State = vk::RenderStateDesc();
 }
 
 void SetBlendMode(BlendMode mode)          { s_State.blend = mode; }

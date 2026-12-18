@@ -62,7 +62,10 @@ set(GFX_VULKAN_SOURCES
   src/gfx/vulkan/mesh.cpp            # Buffers, malhas e draws
   src/gfx/vulkan/texture.cpp         # Texturas e samplers
   src/gfx/vulkan/render_target.cpp   # Alvos de renderização, clears e cópias
-  src/gfx/vulkan/program.cpp         # Programas de shader e push constants
+  src/gfx/vulkan/program.cpp         # Programas compilados pelo glslang em tempo de execução, push constants
+  src/gfx/vulkan/pipeline.cpp        # Cache de VkPipeline, descriptor sets e gravação dos draws
+  src/gfx/vulkan/vma.cpp             # Implementação do Vulkan Memory Allocator
+  src/gfx/spirv_compiler.cpp         # GLSL -> SPIR-V + reflexão (glslang), comum com tools/shader_compiler
 )
 
 cmake_minimum_required(VERSION 3.20)
@@ -185,7 +188,9 @@ endif()
 # =============================================================================
 option(BRANQUINHO_BUILD_SPIRV "Compila os shaders para SPIR-V (Vulkan) durante o build" ON)
 
-if(BRANQUINHO_BUILD_SPIRV)
+# O glslang também é usado pelo backend Vulkan em tempo de execução (compila os
+# shaders ao carregar o jogo e no recarregamento da tecla R).
+if(BRANQUINHO_BUILD_SPIRV OR BRANQUINHO_GFX_BACKEND STREQUAL "Vulkan")
   if(BRANQUINHO_USE_SYSTEM_DEPS)
     find_package(glslang CONFIG REQUIRED)
   else()
@@ -201,8 +206,11 @@ if(BRANQUINHO_BUILD_SPIRV)
     )
     FetchContent_MakeAvailable(glslang)
   endif()
+endif()
 
-  add_executable(shader_compiler tools/shader_compiler.cpp src/gfx/shader_source.cpp)
+if(BRANQUINHO_BUILD_SPIRV)
+
+  add_executable(shader_compiler tools/shader_compiler.cpp src/gfx/shader_source.cpp src/gfx/spirv_compiler.cpp)
   target_include_directories(shader_compiler PRIVATE ${PROJECT_SOURCE_DIR}/include)
   target_link_libraries(shader_compiler PRIVATE
     glslang::glslang
@@ -281,12 +289,14 @@ endif()
 # importação) e vk-bootstrap (instância, seleção da GPU e swapchain) são baixados
 # com versões fixas. O SDK (LunarG no Windows; vulkan-validationlayers no Linux)
 # só é necessário para as validation layers, ligadas automaticamente no Debug.
+# O Vulkan Memory Allocator (VMA) gerencia a memória das imagens e buffers.
 # =============================================================================
 if(BRANQUINHO_GFX_BACKEND STREQUAL "Vulkan")
   if(BRANQUINHO_USE_SYSTEM_DEPS)
     find_package(VulkanHeaders CONFIG REQUIRED)
     find_package(volk CONFIG REQUIRED)
     find_package(vk-bootstrap CONFIG REQUIRED)
+    find_package(VulkanMemoryAllocator CONFIG REQUIRED)
   else()
     # Vulkan-Headers 1.4.370 (Apache-2.0 / MIT)
     FetchContent_Declare(VulkanHeaders
@@ -310,7 +320,14 @@ if(BRANQUINHO_GFX_BACKEND STREQUAL "Vulkan")
       URL      https://github.com/charles-lunarg/vk-bootstrap/archive/refs/tags/v1.4.370.zip
       URL_HASH SHA256=aa76ee389189aa9b8fd203e2daf9106b4c9057b55387e2a7a8ce2a02056ed7da
     )
-    FetchContent_MakeAvailable(volk vk-bootstrap)
+
+    # Vulkan Memory Allocator 3.5.0 (MIT), só headers
+    set(VMA_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(VulkanMemoryAllocator
+      URL      https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/archive/refs/tags/v3.5.0.zip
+      URL_HASH SHA256=9674db0a02fa45a55894c1d277d8474a4e0064459dc8b44afbbe83ce0a0dda46
+    )
+    FetchContent_MakeAvailable(volk vk-bootstrap VulkanMemoryAllocator)
   endif()
 endif()
 
@@ -336,7 +353,9 @@ target_link_libraries(${EXECUTABLE_NAME} PRIVATE
 if(BRANQUINHO_GFX_BACKEND STREQUAL "Vulkan")
   # VK_NO_PROTOTYPES: as funções vêm do volk (volkLoadInstance/volkLoadDevice).
   target_compile_definitions(${EXECUTABLE_NAME} PRIVATE VK_NO_PROTOTYPES)
-  target_link_libraries(${EXECUTABLE_NAME} PRIVATE Vulkan::Headers volk::volk vk-bootstrap::vk-bootstrap)
+  target_link_libraries(${EXECUTABLE_NAME} PRIVATE
+    Vulkan::Headers volk::volk vk-bootstrap::vk-bootstrap GPUOpen::VulkanMemoryAllocator
+    glslang::glslang glslang::SPIRV glslang::glslang-default-resource-limits)
 else()
   target_link_libraries(${EXECUTABLE_NAME} PRIVATE OpenGL::GL)
 endif()

@@ -57,6 +57,10 @@ void Present(GLFWwindow* window);
 // Sincronização vertical (V-Sync) dos próximos quadros.
 void SetVsync(bool enabled);
 
+// Grava o próximo quadro apresentado na janela em um arquivo PPM (RGB, 8 bits),
+// para capturas de tela e comparações entre os backends.
+void SaveScreenshotOnNextPresent(const std::string& path);
+
 DeviceInfo GetDeviceInfo();
 
 // Bloqueia até a GPU terminar todo o trabalho enviado (pré-aquecimento, encerramento).
