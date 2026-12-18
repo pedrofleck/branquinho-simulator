@@ -7,7 +7,7 @@
 // mudar algo aqui, mude lá também.
 // ============================================================================
 
-layout(std140) uniform CameraBlock
+UNIFORM_BLOCK(1) CameraBlock
 {
     mat4 view;            // Matriz View: coordenadas do mundo -> coordenadas da câmera
     mat4 projection;      // Matriz Projection: coordenadas da câmera -> clip space

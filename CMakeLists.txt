@@ -37,6 +37,7 @@ set(SOURCES
   src/gfx/render_target.cpp  # Alvos de renderização (framebuffers), clears e cópias entre alvos
   src/gfx/program.cpp        # Programas de shader (arquivo com #include ou embutidos) e uniforms avulsos
   src/gfx/device.cpp         # Informações do dispositivo gráfico e sincronização
+  src/gfx/shader_source.cpp  # Leitura dos shaders de arquivo (#include e #version por backend)
 
   # Utilitários
   src/textrendering.cpp # Renderização de texto e métricas de desempenho (FPS) no HUD
@@ -132,6 +133,94 @@ else()
   add_library(glm_headers INTERFACE)
   target_include_directories(glm_headers SYSTEM INTERFACE ${glm_SOURCE_DIR})
   add_library(glm::glm ALIAS glm_headers)
+endif()
+
+# =============================================================================
+# Shaders -> SPIR-V (Fase 2 do ROADMAP_VULKAN.md)
+#
+# Os shaders de src/shaders/ têm um único fonte para OpenGL 3.3 e Vulkan. O alvo
+# "shaders" (parte do build padrão) compila cada par vertex/fragment para SPIR-V
+# com o glslang em build/<preset>/shaders/ e confere as interfaces (locations,
+# set/binding dos blocos e samplers, push constants) contra os headers C++.
+# O jogo em OpenGL não usa esses arquivos; o build falha se um shader deixar de
+# compilar para Vulkan. O glslang 16.7.0 (BSD/MIT/Apache-2.0) é baixado e
+# compilado na primeira configuração (alguns minutos); com
+# BRANQUINHO_USE_SYSTEM_DEPS=ON usa o pacote do sistema (ex.: glslang-dev).
+# =============================================================================
+option(BRANQUINHO_BUILD_SPIRV "Compila os shaders para SPIR-V (Vulkan) durante o build" ON)
+
+if(BRANQUINHO_BUILD_SPIRV)
+  if(BRANQUINHO_USE_SYSTEM_DEPS)
+    find_package(glslang CONFIG REQUIRED)
+  else()
+    set(ENABLE_OPT               OFF CACHE BOOL "" FORCE) # sem spirv-opt (dispensa o SPIRV-Tools)
+    set(ENABLE_HLSL              OFF CACHE BOOL "" FORCE)
+    set(ENABLE_GLSLANG_BINARIES  OFF CACHE BOOL "" FORCE)
+    set(GLSLANG_TESTS            OFF CACHE BOOL "" FORCE)
+    set(GLSLANG_ENABLE_INSTALL   OFF CACHE BOOL "" FORCE)
+    set(BUILD_EXTERNAL           OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(glslang
+      URL      https://github.com/KhronosGroup/glslang/archive/refs/tags/16.7.0.zip
+      URL_HASH SHA256=f16362de0b23b8e9f5fa14f68847fdb0f70184c125347b291bbfaedcc70e7ff3
+    )
+    FetchContent_MakeAvailable(glslang)
+  endif()
+
+  add_executable(shader_compiler tools/shader_compiler.cpp src/gfx/shader_source.cpp)
+  target_include_directories(shader_compiler PRIVATE ${PROJECT_SOURCE_DIR}/include)
+  target_link_libraries(shader_compiler PRIVATE
+    glslang::glslang
+    glslang::SPIRV
+    glslang::glslang-default-resource-limits
+    glm::glm
+  )
+  # Ferramenta de build: fica em build/<preset>/tools, fora de bin/.
+  set_target_properties(shader_compiler PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tools)
+  foreach(config Debug Release RelWithDebInfo MinSizeRel)
+    string(TOUPPER ${config} config_upper)
+    set_target_properties(shader_compiler PROPERTIES RUNTIME_OUTPUT_DIRECTORY_${config_upper} ${CMAKE_BINARY_DIR}/tools)
+  endforeach()
+  if(MINGW)
+    target_link_options(shader_compiler PRIVATE -static)
+  endif()
+
+  # nome  vertex  fragment
+  set(SHADER_PROGRAMS
+    scene          shader_vertex.glsl               shader_fragment.glsl
+    water          shader_water_vertex.glsl         shader_water_fragment.glsl
+    skybox         shader_skybox_vertex.glsl        shader_skybox_fragment.glsl
+    smoke          shader_smoke_vertex.glsl         shader_smoke_fragment.glsl
+    tree_impostor  shader_tree_impostor_vertex.glsl shader_tree_impostor_fragment.glsl
+    fxaa           shader_fxaa_vertex.glsl          shader_fxaa_fragment.glsl
+  )
+
+  set(SHADER_DIR ${PROJECT_SOURCE_DIR}/src/shaders)
+  set(SPIRV_DIR  ${CMAKE_BINARY_DIR}/shaders)
+  file(GLOB SHADER_SOURCES CONFIGURE_DEPENDS ${SHADER_DIR}/*.glsl ${SHADER_DIR}/include/*.glsl)
+
+  set(SPIRV_OUTPUTS)
+  set(SPIRV_ARGS)
+  list(LENGTH SHADER_PROGRAMS shader_list_length)
+  math(EXPR shader_last "${shader_list_length} - 1")
+  foreach(i RANGE 0 ${shader_last} 3)
+    math(EXPR i_vs "${i} + 1")
+    math(EXPR i_fs "${i} + 2")
+    list(GET SHADER_PROGRAMS ${i}    shader_name)
+    list(GET SHADER_PROGRAMS ${i_vs} shader_vs)
+    list(GET SHADER_PROGRAMS ${i_fs} shader_fs)
+    list(APPEND SPIRV_ARGS ${shader_name} ${SHADER_DIR}/${shader_vs} ${SHADER_DIR}/${shader_fs})
+    list(APPEND SPIRV_OUTPUTS ${SPIRV_DIR}/${shader_name}.vert.spv ${SPIRV_DIR}/${shader_name}.frag.spv)
+  endforeach()
+
+  add_custom_command(
+    OUTPUT  ${SPIRV_OUTPUTS}
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${SPIRV_DIR}
+    COMMAND shader_compiler ${SPIRV_DIR} ${SPIRV_ARGS}
+    DEPENDS shader_compiler ${SHADER_SOURCES}
+    COMMENT "Compilando shaders para SPIR-V (Vulkan)"
+    VERBATIM
+  )
+  add_custom_target(shaders ALL DEPENDS ${SPIRV_OUTPUTS})
 endif()
 
 # Vulkan ainda não é usado pelo jogo (backend planejado no ROADMAP_VULKAN.md);

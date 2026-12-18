@@ -1,16 +1,17 @@
 #version 330 core
+#include "include/backend.glsl"
 
-in vec3 v_dir;
+IO_LOCATION(0) in vec3 v_dir;
 
-uniform sampler2D u_tex_day;
-uniform sampler2D u_tex_sunset;
-uniform sampler2D u_tex_dusk;
-uniform sampler2D u_tex_stars;
+TEXTURE_UNIT(20) sampler2D u_tex_day;
+TEXTURE_UNIT(21) sampler2D u_tex_sunset;
+TEXTURE_UNIT(22) sampler2D u_tex_dusk;
+TEXTURE_UNIT(23) sampler2D u_tex_stars;
 
 // Pesos das camadas, Sol, estrelas, tempo e névoa (preenchido por Skybox::Draw)
 #include "include/sky_block.glsl"
 
-out vec4 FragColor;
+layout(location = 0) out vec4 FragColor;
 
 const float M_PI = 3.14159265359;
 

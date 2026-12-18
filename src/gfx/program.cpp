@@ -6,12 +6,12 @@
 
 #include <cstdio>
 #include <cstdlib>
-#include <fstream>
 #include <string>
 #include <vector>
 #include <glad/glad.h>
 #include <glm/gtc/type_ptr.hpp>
 
+#include "gfx/shader_source.h"
 #include "gfx/uniform_blocks.h"
 
 namespace gfx
@@ -27,62 +27,6 @@ GLuint Native(ProgramHandle h)
 {
     return (h.id != 0 && h.id < s_Programs.size()) ? s_Programs[h.id] : 0;
 }
-
-// Lê um arquivo de shader expandindo diretivas #include "caminho" (relativas ao
-// diretório do arquivo que inclui). Diretivas #line mantêm os números de linha
-// dos logs de compilação corretos dentro de cada arquivo. A sintaxe é a mesma
-// aceita pelo glslc (GL_GOOGLE_include_directive), para o futuro porte a SPIR-V.
-bool ReadShaderSourceWithIncludes(const std::string& path, std::string& out, int depth)
-{
-    if (depth > 8)
-    {
-        fprintf(stderr, "ERROR: #include aninhado demais (ciclo?) em \"%s\".\n", path.c_str());
-        return false;
-    }
-
-    std::ifstream file(path, std::ios::in | std::ios::binary);
-    if (!file.is_open())
-        return false;
-
-    const size_t slash = path.find_last_of("/\\");
-    const std::string dir = (slash == std::string::npos) ? std::string() : path.substr(0, slash + 1);
-
-    std::string line;
-    int line_number = 0;
-    while (std::getline(file, line))
-    {
-        ++line_number;
-        if (!line.empty() && line.back() == '\r')
-            line.pop_back();
-
-        const size_t first = line.find_first_not_of(" \t");
-        if (first != std::string::npos && line.compare(first, 8, "#include") == 0)
-        {
-            const size_t q0 = line.find('"', first + 8);
-            const size_t q1 = (q0 == std::string::npos) ? std::string::npos : line.find('"', q0 + 1);
-            if (q1 == std::string::npos)
-            {
-                fprintf(stderr, "ERROR: #include malformado em \"%s\":%d.\n", path.c_str(), line_number);
-                return false;
-            }
-            const std::string inc_path = dir + line.substr(q0 + 1, q1 - q0 - 1);
-            out += "#line 1\n";
-            if (!ReadShaderSourceWithIncludes(inc_path, out, depth + 1))
-            {
-                fprintf(stderr, "ERROR: Cannot open included file \"%s\" (from \"%s\":%d).\n",
-                        inc_path.c_str(), path.c_str(), line_number);
-                return false;
-            }
-            out += "#line " + std::to_string(line_number + 1) + "\n";
-            continue;
-        }
-
-        out += line;
-        out += '\n';
-    }
-    return true;
-}
-
 
 // Compila um estágio e imprime o log (avisos inclusive). Retorna 0 em caso de erro.
 GLuint CompileStage(GLenum type, const std::string& source, const char* name)
@@ -182,11 +126,8 @@ ProgramHandle Link(GLuint vs, GLuint fs, const char* name)
 std::string ReadShaderFileOrExit(const char* path)
 {
     std::string source;
-    if (!ReadShaderSourceWithIncludes(path, source, 0))
-    {
-        fprintf(stderr, "ERROR: Cannot open file \"%s\".\n", path);
+    if (!LoadShaderSource(path, ShaderTarget::OpenGL33, source))
         std::exit(EXIT_FAILURE);
-    }
     return source;
 }
 } // namespace

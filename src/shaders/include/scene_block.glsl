@@ -6,7 +6,7 @@
 // (include/gfx/uniform_blocks.h): ao mudar algo aqui, mude lá também.
 // ============================================================================
 
-layout(std140) uniform SceneBlock
+UNIFORM_BLOCK(2) SceneBlock
 {
     vec2 tree_lod_fade;         // (start_m, end_m) para crossfade 3D -> impostor 2D
     vec2 tree_outer_fade;       // (inner_m, outer_m) para dissolução na borda do raio

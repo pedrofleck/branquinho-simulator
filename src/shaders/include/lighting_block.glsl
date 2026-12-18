@@ -26,7 +26,7 @@ struct PointLight
 
 #define MAX_POINT_LIGHTS 24
 
-layout(std140) uniform LightingBlock
+UNIFORM_BLOCK(0) LightingBlock
 {
     vec4       sun_direction;      // Vetor unitário l que aponta para o Sol (World coordinates)
     vec3       sun_color;          // Cor e intensidade da luz solar direta

@@ -607,3 +607,9 @@ PROMPT: Leia o ROADMAP_VULKAN.md. Você vai dar início à implementação, come
 # Roadmap Vulkan: Fase 1 (UBO de iluminação compartilhado)
 
 PROMPT: Pode continuar com a implementação da fase 1
+
+---
+
+# Roadmap Vulkan: Fase 2 (shaders para SPIR-V)
+
+PROMPT: Continue com a fase 2

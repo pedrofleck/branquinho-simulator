@@ -1,4 +1,5 @@
 #version 330 core
+#include "include/backend.glsl"
 
 layout (location = 0) in vec2 aQuad;
 layout (location = 1) in vec4 aPosScale; // xyz = base no terreno, w = final_scale
@@ -6,11 +7,11 @@ layout (location = 2) in vec4 aDimLayer; // x = half_w, y = y_min, z = y_max, w 
 
 #include "include/camera_block.glsl"
 
-out vec2  v_uv;
-out float v_layer;
-out vec3  v_world_pos;
-out float v_height_norm;
-out vec3  v_normal;
+IO_LOCATION(0) out vec2  v_uv;
+IO_LOCATION(1) out float v_layer;
+IO_LOCATION(2) out vec3  v_world_pos;
+IO_LOCATION(3) out float v_height_norm;
+IO_LOCATION(4) out vec3  v_normal;
 
 void main()
 {

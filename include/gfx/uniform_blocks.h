@@ -28,7 +28,9 @@ namespace gfx
 {
 
 // Pontos de ligação (binding points) dos blocos. Em OpenGL 3.3 o shader não
-// declara o binding: CreateGpuProgram() liga cada bloco pelo nome.
+// declara o binding: gfx::CreateProgramFromFiles liga cada bloco pelo nome. No
+// Vulkan o mesmo número é o binding do set 0, escrito no shader como
+// UNIFORM_BLOCK(n) (src/shaders/include/backend.glsl; o shader_compiler confere).
 enum UniformBlockBinding : unsigned int
 {
     kLightingBlockBinding = 0,

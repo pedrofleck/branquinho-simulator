@@ -1,4 +1,5 @@
 #version 330 core
+#include "include/backend.glsl"
 
 // ============================================================================
 // shader_water_vertex.glsl - Vertex Shader da superfície de água
@@ -13,18 +14,26 @@ layout (location = 1) in vec3 in_normal;
 layout (location = 2) in vec2 in_uv;
 layout (location = 3) in vec2 in_water_meta; // x = peso de água [0..1], y = distância à margem (m)
 
+// Matriz Model da malha da água (push constant no Vulkan)
+#ifdef VULKAN
+layout(push_constant) uniform WaterConstants
+{
+    mat4 model;
+};
+#else
 uniform mat4 model;
+#endif
 #include "include/camera_block.glsl"
 
 // Tempo, ondas e ripples (mesmo bloco do fragment shader da água)
 #include "include/water_block.glsl"
 
-out vec4 v_WorldPos;
-out vec3 v_BaseNormal;
-out vec4 v_ClipPos;
-out vec2 v_TerrainUV;
-out float v_WaterMask;
-out float v_ShoreDist;
+IO_LOCATION(0) out vec4 v_WorldPos;
+IO_LOCATION(1) out vec3 v_BaseNormal;
+IO_LOCATION(2) out vec4 v_ClipPos;
+IO_LOCATION(3) out vec2 v_TerrainUV;
+IO_LOCATION(4) out float v_WaterMask;
+IO_LOCATION(5) out float v_ShoreDist;
 
 void main()
 {

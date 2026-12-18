@@ -154,6 +154,25 @@ Os 6 programas de shader em `src/shaders/`:
 - O pré-processador de `#include` de `LoadShader` (`src/scene.cpp`) passa a reescrever a linha `#version` conforme o backend (`330 core` no OpenGL, `450` no Vulkan, com `GL_GOOGLE_include_directive` habilitado para o `glslc`).
 - No OpenGL os samplers continuam recebendo a unidade de textura por `glUniform1i` e os blocos são ligados pelo nome em `CreateGpuProgram`.
 
+**Já feito (shaders de arquivo):** os 6 pares de `src/shaders/` compilam para OpenGL 3.3 e para Vulkan a partir do mesmo fonte.
+- `gfx::LoadShaderSource` (`src/gfx/shader_source.cpp`, sem dependência do OpenGL) expande os `#include` e troca o `#version` pelo do alvo (`330 core` / `450`).
+- `src/shaders/include/backend.glsl` define as macros que só valem no Vulkan:
+  - `IO_LOCATION(n)` nas variáveis entre estágios;
+  - `UNIFORM_BLOCK(b)`: blocos no set 0, com binding igual ao binding point de `gfx/uniform_blocks.h`;
+  - `TEXTURE_UNIT(u)`: samplers no set 1, com binding igual à unidade de textura do OpenGL;
+  - `VERTEX_INDEX`.
+- Os uniforms avulsos viraram push constants sob `#ifdef VULKAN`, com os mesmos nomes:
+  - `ObjectConstants` (180 bytes, `src/shaders/include/object_constants.glsl`, espelhado por `gfx::ObjectConstants`), estado por objeto do programa principal;
+  - `WaterConstants` (`model` da água);
+  - `FxaaConstants` (`u_inv_resolution`).
+
+  Push constants acima de 128 bytes exigem GPU com `maxPushConstantsSize >= 256`, o que vale para as GPUs desktop atuais.
+- O alvo CMake `shaders` (parte do build padrão) usa `tools/shader_compiler.cpp`, sobre o glslang 16.7.0 baixado pelo CMake:
+  - compila e liga cada par para SPIR-V 1.6 / Vulkan 1.3 em `build/<preset>/shaders/<nome>.{vert,frag}.spv`;
+  - confere por reflexão os bindings e tamanhos dos blocos, as unidades dos samplers e os offsets de `ObjectConstants` contra os headers C++.
+
+**Falta:** levar os shaders embutidos no código (UI, texto, splash, menu, efeitos do Sol, glare, marcador de parada, overlay do editor, bake dos impostores) para arquivos em `src/shaders/` com as mesmas regras, para que entrem no alvo `shaders`. A compilação em tempo de execução para o hot-reload da tecla `R` no Vulkan vai reutilizar `LoadShaderSource` com o glslang na Fase 3.
+
 ---
 
 ### Fase 3 — Implementar o Backend Vulkan 1.3 com Paridade 1:1 (3 a 5 semanas)

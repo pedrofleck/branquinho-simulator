@@ -1,4 +1,5 @@
 #version 330 core
+#include "include/backend.glsl"
 
 // ============================================================================
 // shader_water_fragment.glsl - Água estilo Star Fox Adventures (Paleta Escura)
@@ -15,19 +16,19 @@
 //   5. Anéis expansivos de ripples reativos (até 32 eventos simultâneos).
 // ============================================================================
 
-in vec4 v_WorldPos;
-in vec3 v_BaseNormal;
-in vec4 v_ClipPos;
-in vec2 v_TerrainUV;
-in float v_WaterMask;
-in float v_ShoreDist;
+IO_LOCATION(0) in vec4 v_WorldPos;
+IO_LOCATION(1) in vec3 v_BaseNormal;
+IO_LOCATION(2) in vec4 v_ClipPos;
+IO_LOCATION(3) in vec2 v_TerrainUV;
+IO_LOCATION(4) in float v_WaterMask;
+IO_LOCATION(5) in float v_ShoreDist;
 
 // Texturas dedicadas da água (Unidades 9..13, livres de terreno 0..8 / FXAA 14 / material 15)
-uniform sampler2D u_WaterNormalMap;      // Unit 9:  RGB = normal tangente tileável
-uniform sampler2D u_WaterDetailMap;      // Unit 10: RG = DuDv, B = cáusticas, A = ruído fBm orgânico
-uniform sampler2D u_ReflectionTex;       // Unit 11: Reflexo planar (50% res, sRGB)
-uniform sampler2D u_RefractionColorTex;  // Unit 12: Cena opaca submersa (sRGB)
-uniform sampler2D u_RefractionDepthTex;  // Unit 13: Depth buffer da cena opaca
+TEXTURE_UNIT(9)  sampler2D u_WaterNormalMap;      // Unit 9:  RGB = normal tangente tileável
+TEXTURE_UNIT(10) sampler2D u_WaterDetailMap;      // Unit 10: RG = DuDv, B = cáusticas, A = ruído fBm orgânico
+TEXTURE_UNIT(11) sampler2D u_ReflectionTex;       // Unit 11: Reflexo planar (50% res, sRGB)
+TEXTURE_UNIT(12) sampler2D u_RefractionColorTex;  // Unit 12: Cena opaca submersa (sRGB)
+TEXTURE_UNIT(13) sampler2D u_RefractionDepthTex;  // Unit 13: Depth buffer da cena opaca
 
 // Tempo, câmera, aparência (WaterConfig), ondas, ripples e esteiras (preenchido por Water::Draw)
 #include "include/water_block.glsl"
@@ -50,7 +51,7 @@ const float HEADLIGHT_INTENSITY       = 4.5;
 const float HEADLIGHT_SPILL_INTENSITY = 0.18;
 const float HEADLIGHT_SPILL_COS       = 0.45;
 
-out vec4 color;
+layout(location = 0) out vec4 color;
 
 float LinearizeDepth(float depth_sample)
 {

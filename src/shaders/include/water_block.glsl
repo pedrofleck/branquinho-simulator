@@ -9,7 +9,7 @@
 #define MAX_WATER_RIPPLES 32 // igual a Water::kMaxRipples
 #define MAX_WATER_WAKES   64 // igual a Water::kMaxWakePoints
 
-layout(std140) uniform WaterBlock
+UNIFORM_BLOCK(3) WaterBlock
 {
     // Estado de tempo, câmera e projeção
     float u_Time;

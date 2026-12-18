@@ -1,13 +1,14 @@
 #version 330 core
+#include "include/backend.glsl"
 
-in vec2  v_uv;
-in float v_layer;
-in vec3  v_world_pos;
-in float v_height_norm;
-in vec3  v_normal;
+IO_LOCATION(0) in vec2  v_uv;
+IO_LOCATION(1) in float v_layer;
+IO_LOCATION(2) in vec3  v_world_pos;
+IO_LOCATION(3) in float v_height_norm;
+IO_LOCATION(4) in vec3  v_normal;
 
-uniform sampler2DArray TreeImpostorAtlas;
-uniform sampler2D      TerrainMacroAlbedo;
+TEXTURE_UNIT(19) sampler2DArray TreeImpostorAtlas;
+TEXTURE_UNIT(5)  sampler2D      TerrainMacroAlbedo;
 
 // Sol, luz ambiente e névoa (mesmo bloco de shader_fragment.glsl)
 #include "include/lighting_block.glsl"
@@ -16,7 +17,7 @@ uniform sampler2D      TerrainMacroAlbedo;
 // Fade das árvores (tree_lod_fade, tree_outer_fade, tree_fade_center)
 #include "include/scene_block.glsl"
 
-out vec4 color;
+layout(location = 0) out vec4 color;
 
 float TreeBayer4(vec2 p)
 {
