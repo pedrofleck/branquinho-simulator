@@ -619,3 +619,5 @@ PROMPT: Continue com a fase 2
 # Roadmap Vulkan: Fase 3 (backend Vulkan 1.3)
 
 PROMPT: Ok, o SDK está instalado, continue para a fase 3
+
+PROMPT: No editor F5, o círculo/pincel que pinta as ruas não está posicionado corretamente. Ele segue o cursor mas está com um offset, parece que está mais para baixo e para a direita do cursor real do Windows

@@ -141,6 +141,7 @@ private:
     bool       cursor_valid;
     glm::vec4  cursor_hit;
     double     cursor_x, cursor_y;
+    GLFWwindow* window = nullptr;   // Janela do jogo (para o tamanho no raio do cursor)
     bool       right_dragging;
     bool       shift_held;
     bool       camera_is_free;

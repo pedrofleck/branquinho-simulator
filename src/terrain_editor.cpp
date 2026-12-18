@@ -435,6 +435,7 @@ TerrainEditor::TerrainEditor()
     , cursor_valid(false)
     , cursor_hit(0.0f, 0.0f, 0.0f, 1.0f)
     , cursor_x(0.0), cursor_y(0.0)
+    , window(nullptr)
     , right_dragging(false)
     , shift_held(false)
     , camera_is_free(false)
@@ -637,10 +638,11 @@ bool TerrainEditor::UpdateCursorHit(const Camera& camera)
         cursor_valid = false;
         return false;
     }
+    // Tamanho da janela em que o cursor é medido. (Não usar glfwGetCurrentContext():
+    // no backend Vulkan não há contexto e o raio sairia com o tamanho padrão.)
     int win_w = 1280, win_h = 720;
-    GLFWwindow* win = glfwGetCurrentContext();
-    if (win)
-        glfwGetWindowSize(win, &win_w, &win_h);
+    if (window)
+        glfwGetWindowSize(window, &win_w, &win_h);
 
     glm::vec4 ray_orig(0.0f), ray_dir(0.0f);
     Collisions::BuildCameraRay(
@@ -655,6 +657,7 @@ bool TerrainEditor::UpdateCursorHit(const Camera& camera)
 
 void TerrainEditor::Update(GLFWwindow* window, double deltaT, const Camera& camera)
 {
+    this->window = window;
     if (status_timer > 0.0)
         status_timer = std::max(0.0, status_timer - deltaT);
 
@@ -2273,6 +2276,7 @@ bool TerrainEditor::OnMouseButton(GLFWwindow* window, int button, int action, in
         return false;
     cursor_x = xpos;
     cursor_y = ypos;
+    this->window = window;
 
     int win_w = 1280, win_h = 720;
     if (window)
