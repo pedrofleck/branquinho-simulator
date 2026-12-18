@@ -213,7 +213,13 @@ Ficou para a Fase 3: no backend Vulkan, `SetUniform` escreve no offset do membro
      | Shaders | (driver) | 160 ms sem cache, 3 ms com cache |
 
      As barreiras amplas (`ALL_COMMANDS`) não pesam hoje; ficam para quando houver gargalo de GPU.
-4. ⬜ **Revisão dos alvos offscreen:** reflexo e refração da água, retrovisores, oclusão e god rays do Sol e bake dos impostores, comparados cena a cena com o OpenGL.
+4. ⬜ **Verificação cena a cena:** reflexo e refração da água, retrovisores, oclusão e god rays do Sol, bake dos impostores, editores F4/F5 e troca de modo de vídeo, comparados com o OpenGL. Já corrigido nesta etapa:
+   - **Pincel do editor F5 deslocado:** o editor usava `glfwGetCurrentContext()`, que é nulo no Vulkan, para obter o tamanho da janela.
+   - **Engasgo de alguns segundos depois de redimensionar a janela:** os alvos recriados a cada evento só eram liberados quando um quadro terminasse. Agora imagens que a GPU nunca usou, ou cujo último quadro já terminou, são destruídas na hora.
+   - **Troca de resolução em tela cheia que voltava ao modo nativo** (também no OpenGL): o "fullscreen exclusive" automático do driver restaurava o modo antigo.
+     - **Vulkan:** a swapchain usa `VK_EXT_full_screen_exclusive` com `DISALLOWED`, e o modo do monitor fica só com a GLFW.
+     - **OpenGL:** não há API para desligar esse comportamento, então `ApplyVideoMode` passa pelo modo janela antes de trocar. Esse contorno sai junto com o backend OpenGL.
+     - **Futuro:** o modelo dos jogos atuais é tela cheia sem bordas na resolução nativa, com escala de renderização em vez de troca de modo de vídeo.
 5. ⬜ **Paridade:**
    - editor de terreno (`UpdateTexture` em ring buffer de staging);
    - redimensionamento e tela cheia;

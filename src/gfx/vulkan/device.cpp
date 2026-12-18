@@ -31,6 +31,17 @@
 
 #include "context.h"
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <vulkan/vulkan_win32.h> // VK_EXT_full_screen_exclusive
+#endif
+
 namespace gfx
 {
 
@@ -168,6 +179,7 @@ struct DeviceState
     vk::Image                window_depth;
     bool                     swapchain_dirty = false;
     bool                     vsync           = true;
+    bool                     full_screen_exclusive_ext = false; // VK_EXT_full_screen_exclusive (Windows)
 
     Frame         frames[vk::kFramesInFlight];
     std::uint32_t frame_slot      = 0;
@@ -270,6 +282,15 @@ bool CreateSwapchain(int width, int height)
                                   VK_IMAGE_USAGE_TRANSFER_SRC_BIT)
            .set_desired_min_image_count(vkb::SwapchainBuilder::TRIPLE_BUFFERING)
            .set_old_swapchain(s.swapchain);
+#ifdef _WIN32
+    // Sem "fullscreen exclusive" automático do driver: ao destruir a swapchain antiga ele
+    // restauraria o modo de vídeo em que ela foi criada, desfazendo a troca de resolução
+    // feita pela GLFW (glfwSetWindowMonitor). Assim o modo do monitor fica com o jogo, como no OpenGL.
+    VkSurfaceFullScreenExclusiveInfoEXT exclusive{ VK_STRUCTURE_TYPE_SURFACE_FULL_SCREEN_EXCLUSIVE_INFO_EXT };
+    exclusive.fullScreenExclusive = VK_FULL_SCREEN_EXCLUSIVE_DISALLOWED_EXT;
+    if (s.full_screen_exclusive_ext)
+        builder.add_pNext(&exclusive);
+#endif
     if (s.vsync)
     {
         builder.set_desired_present_mode(VK_PRESENT_MODE_FIFO_KHR);
@@ -758,6 +779,13 @@ bool InitializeDevice(GLFWwindow* window)
     instance_builder.set_app_name("Branquinho Simulator")
                     .set_engine_name("Branquinho")
                     .require_api_version(1, 3, 0);
+    bool surface_caps2 = false;
+    if (auto system = vkb::SystemInfo::get_system_info(vkGetInstanceProcAddr))
+    {
+        surface_caps2 = system->is_extension_available(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
+        if (surface_caps2)
+            instance_builder.enable_extension(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
+    }
     if (WantValidation())
     {
         auto system = vkb::SystemInfo::get_system_info(vkGetInstanceProcAddr);
@@ -844,6 +872,12 @@ bool InitializeDevice(GLFWwindow* window)
                                physical.enable_extension_features_if_present(clip_control);
     if (!s.ctx.depth_clip_control)
         fprintf(stderr, "WARNING: Vulkan: GPU sem VK_EXT_depth_clip_control; a cena 3D terá a profundidade cortada.\n");
+#ifdef _WIN32
+    s.full_screen_exclusive_ext = surface_caps2 &&
+                                  physical.enable_extension_if_present(VK_EXT_FULL_SCREEN_EXCLUSIVE_EXTENSION_NAME);
+#else
+    (void)surface_caps2;
+#endif
 
     // 5. Device e fila (gráficos + apresentação)
     vkb::DeviceBuilder device_builder(physical);
@@ -918,6 +952,10 @@ bool InitializeDevice(GLFWwindow* window)
 
     s.initialized = true;
     vk::InitTextures();
+#ifdef _WIN32
+    if (!s.full_screen_exclusive_ext)
+        fprintf(stderr, "WARNING: Vulkan: sem VK_EXT_full_screen_exclusive; trocar a resolução em tela cheia pode não ter efeito.\n");
+#endif
     printf("Vulkan: %s (%s), validation layers %s, depth_clip_control %s\n", s.ctx.properties.deviceName,
            s.driver_info.c_str(), s.ctx.validation ? "ativas" : "desligadas",
            s.ctx.depth_clip_control ? "sim" : "não");

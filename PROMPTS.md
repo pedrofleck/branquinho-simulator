@@ -623,3 +623,5 @@ PROMPT: Ok, o SDK está instalado, continue para a fase 3
 PROMPT: No editor F5, o círculo/pincel que pinta as ruas não está posicionado corretamente. Ele segue o cursor mas está com um offset, parece que está mais para baixo e para a direita do cursor real do Windows
 
 PROMPT: Redimensionar a janela funciona mas causa bastante stutter por uns segundos, depois volta ao normal. Sabe o que pode ser a causa?
+
+PROMPT: A troca de resolução não está funcionando corretamente, e eu acho que ela já não funcionava em OpenGL. No modo tela cheia, quando seleciono outra resolução nas configurações, a tela pisca preto e depois volta mas com a resolução nativa do monitor. Para usar de fato a resolução que foi selecionada, eu preciso sair do modo tela cheia e voltar, e só então o jogo fica com a resolução selecionada em tela cheia.

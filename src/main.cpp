@@ -1088,6 +1088,13 @@ void ApplyVideoMode(GLFWwindow* window, int width, int height, bool fullscreen)
     if (fullscreen)
     {
         int targetRefresh = FindBestRefreshRate(monitor, width, height, mode ? mode->refreshRate : GLFW_DONT_CARE);
+        // OpenGL: com a janela já em tela cheia, o "fullscreen exclusive" automático do driver
+        // restaura o modo antigo logo depois da troca, e não há API para desligá-lo. Passar pelo
+        // modo janela antes faz o driver soltar o monitor. (No Vulkan a swapchain é criada com
+        // VK_EXT_full_screen_exclusive DISALLOWED e isso não é necessário; sai junto com o OpenGL.)
+        if (gfx::GetBackend() == gfx::Backend::OpenGL &&
+            glfwGetWindowMonitor(window) != nullptr && mode && (mode->width != width || mode->height != height))
+            glfwSetWindowMonitor(window, nullptr, g_WindowedX, g_WindowedY, g_WindowedWidth, g_WindowedHeight, 0);
         glfwSetWindowMonitor(window, monitor, 0, 0, width, height, targetRefresh);
     }
     else
