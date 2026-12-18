@@ -374,6 +374,11 @@ void DestroyImage(Image& image)
 {
     if (image.image == VK_NULL_HANDLE)
         return;
+    if (image.last_use == 0 || (IsInitialized() && image.last_use <= CompletedFrame()))
+    {
+        DestroyImageNow(image);
+        return;
+    }
     Image copy = image;
     image = Image();
     DeferDestroy([copy]() mutable { DestroyImageNow(copy); });
@@ -381,6 +386,7 @@ void DestroyImage(Image& image)
 
 void TransitionImage(VkCommandBuffer cmd, Image& image, VkImageLayout new_layout, bool always)
 {
+    image.last_use = FrameNumber();
     if (image.layout == new_layout && !always)
         return;
     VkImageMemoryBarrier2 barrier{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2 };

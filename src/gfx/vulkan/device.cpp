@@ -608,6 +608,14 @@ std::uint64_t FrameNumber()
     return s.frame_number;
 }
 
+std::uint64_t CompletedFrame()
+{
+    for (const Frame& f : s.frames)
+        if (f.submitted_frame > s.completed_frame && vkGetFenceStatus(s.ctx.device, f.in_flight) == VK_SUCCESS)
+            s.completed_frame = f.submitted_frame;
+    return s.completed_frame;
+}
+
 VkCommandBuffer FrameCmd()
 {
     BeginFrame();

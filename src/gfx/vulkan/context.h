@@ -104,6 +104,7 @@ struct Image
     bool                  is_array    = false;
     bool                  top_down    = false;          // Imagem da janela (linha 0 = topo)
     VkImageLayout         layout      = VK_IMAGE_LAYOUT_UNDEFINED; // Layout de todas as sub-regiões
+    std::uint64_t         last_use    = 0;              // Último quadro com comandos sobre a imagem (0 = nunca)
     std::vector<VkImageView> layer_views;               // Anexos por camada (SetColorLayer)
 };
 
@@ -120,7 +121,9 @@ struct ImageCreateInfo
 };
 
 bool CreateImage(const ImageCreateInfo& info, Image& out);
-void DestroyImage(Image& image);                // Adiada até a GPU terminar o quadro atual
+// Destrói na hora se a GPU nunca usou a imagem ou já terminou o último quadro que a usou;
+// senão adia até lá (ex.: alvos recriados várias vezes no arrasto da janela não acumulam).
+void DestroyImage(Image& image);
 void DestroyImageNow(Image& image);             // Imediata (GPU ociosa)
 // Barreira + troca de layout (todas as sub-regiões). Sem mudança de layout a
 // barreira só é emitida com 'always' (ex.: duas passadas seguidas no mesmo anexo).
@@ -132,6 +135,7 @@ VkFormat ToVkFormat(TextureFormat format);
 // ------------------------------------------------------------- Quadro atual
 
 std::uint64_t   FrameNumber();          // Incrementa a cada gfx::Present
+std::uint64_t   CompletedFrame();       // Último quadro que a GPU terminou (consulta as fences)
 VkCommandBuffer FrameCmd();             // Começa o quadro se necessário
 void            DeferDestroy(std::function<void()> destroy); // Roda quando a GPU terminar o quadro atual
 

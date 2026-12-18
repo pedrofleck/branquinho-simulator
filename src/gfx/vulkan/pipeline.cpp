@@ -364,6 +364,7 @@ void RecordDraw(MeshHandle mesh, const DrawCall& call)
             EndPass();
             TransitionImage(cmd, *image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         }
+        image->last_use = FrameNumber();
         textures.push_back({ static_cast<std::uint32_t>(sampler.binding), image->view, vk_sampler });
     }
 
