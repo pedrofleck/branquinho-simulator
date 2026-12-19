@@ -86,7 +86,7 @@ g++ -O3 -Wall -static tools/terrain_psd_tool.cpp -Iinclude -lz -o tools/terrain_
 Caso queira revisar o que foi feito no código antes de você partir para a colisão e para a textura de satélite final, aqui está o resumo direto:
 
 ### 1. Altura e escala do terreno 16-bit (`vale.png` / `vale_processed.png`)
-- **Escala métrica real (QGIS SIRGAS 2000 / UTM 22S)**: a imagem `vale.png` tem `1930 × 1703` pixels e foi mapeada em **`1 pixel = 1.0 metro`** no OpenGL (`1930 m × 1703 m` centralizados na origem).
+- **Escala métrica real (QGIS SIRGAS 2000 / UTM 22S)**: a imagem `vale.png` tem `1930 × 1703` pixels e foi mapeada em **`1 pixel = 1.0 metro`** no jogo (`1930 m × 1703 m` centralizados na origem).
 - **Por que parecia baixo na escala 1:1**: os pixels de 16 bits em `vale.png` vão realmente do mínimo (`1`) ao máximo (`65535`), mapeando exatamente de `33.0 m` até `137.043 m` (`deltaH = 104.043 m`). Porém, o campus central ocupa a baixada (entre ~15% e 35% dessa altura), enquanto `137 m` é apenas o pico do Morro Santana; além disso, em perspectiva de monitor (`FOV = 60°`), 104 m de altura em ~2 km de largura parecem mais planos que ao vivo.
   - Se quiser **exagero vertical** (como no Google Earth ou Slowroads), basta multiplicar o 5º argumento (`104.043f`) em `BuildHeightmapAndAddToVirtualScene(...)` dentro de `src/main.cpp` por `1.5f` ou `2.0f`. A física do ônibus (`GetTerrainHeight(x, z)`) e as normais se ajustam sozinhas.
 

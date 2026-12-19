@@ -5,10 +5,10 @@
 
 ---
 
-## 1. Arquitetura Física e Métrica do Terreno (QGIS -> OpenGL)
+## 1. Arquitetura Física e Métrica do Terreno (QGIS -> jogo)
 
 - **Projeção original**: SIRGAS 2000 / UTM zone 22S (`EPSG:31982`).
-- **Escala espacial**: **1 unidade OpenGL = 1.0 metro** (`1 pixel` do heightmap = `1.0 m` em X e Z).
+- **Escala espacial**: **1 unidade do mundo = 1.0 metro** (`1 pixel` do heightmap = `1.0 m` em X e Z).
 - **Arquivos de elevação (16-bit grayscale, `0..65535`)**:
   - `data/vale.png` (`1930 x 1703`): recorte topográfico original do QGIS.
   - `data/vale_processed.png` (`1930 x 1703`): versão processada com nivelamento transversal de pistas e da bacia da Lagoa do Vale. Carregado por `BuildHeightmapAndAddToVirtualScene("../../data/vale_processed.png", ...)` em `src/main.cpp` (com fallback automático para `data/vale.png`).

@@ -1,5 +1,4 @@
-#version 330 core
-#include "include/backend.glsl"
+#version 450
 
 // ============================================================================
 // shader_vertex.glsl - Vertex Shader principal da cena
@@ -21,7 +20,7 @@ layout (location = 2) in vec2 texture_coefficients;
 layout (location = 3) in float terrain_zone;
 layout (location = 4) in mat4 instance_model;
 
-// Estado por objeto: model, use_instancing, material, ... (push constants no Vulkan)
+// Estado por objeto: model, use_instancing, material, ... (push constants)
 #include "include/object_constants.glsl"
 
 // view, projection, camera_position e clip_plane da passada atual
@@ -31,11 +30,11 @@ layout (location = 4) in mat4 instance_model;
 // ** Estes serão interpolados pelo rasterizador! ** gerando, assim, valores
 // para cada fragmento, os quais serão recebidos como entrada pelo Fragment
 // Shader. Veja o arquivo "shader_fragment.glsl".
-IO_LOCATION(0) out vec4 position_world;
-IO_LOCATION(1) out vec4 position_model;
-IO_LOCATION(2) out vec4 normal;
-IO_LOCATION(3) out vec2 texcoords;
-IO_LOCATION(4) out float v_terrain_zone;
+layout(location = 0) out vec4 position_world;
+layout(location = 1) out vec4 position_model;
+layout(location = 2) out vec4 normal;
+layout(location = 3) out vec2 texcoords;
+layout(location = 4) out float v_terrain_zone;
 
 void main()
 {

@@ -661,9 +661,4 @@ int GetMaxTextureSize()
     return vk::IsInitialized() ? static_cast<int>(vk::Ctx().properties.limits.maxImageDimension2D) : 4096;
 }
 
-std::uint32_t GetNativeTexture(TextureHandle)
-{
-    return 0; // Só existe no backend OpenGL
-}
-
 } // namespace gfx

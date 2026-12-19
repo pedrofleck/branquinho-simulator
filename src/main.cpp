@@ -5,7 +5,7 @@
 // INF01047 Computação Gráfica e Visualização I - Prof. Eduardo Gastal
 //
 // Responsável por orquestrar a execução da aplicação gráfica:
-//   1. Inicialização da janela com GLFW e carregamento de funções com GLAD;
+//   1. Inicialização da janela com GLFW e do dispositivo Vulkan (gfx::InitializeDevice);
 //   2. Registro de callbacks do sistema operacional (teclado, mouse, redimensionamento);
 //   3. Carregamento dos shaders de GPU, texturas e malhas poligonais dos objetos;
 //   4. Loop principal de renderização:
@@ -126,7 +126,7 @@ int main(int argc, char* argv[])
 
     glfwSetErrorCallback(ErrorCallback);
 
-    // Hints da API gráfica (contexto OpenGL 3.3 Core ou janela sem contexto no Vulkan)
+    // Hints da janela (sem contexto OpenGL: a superfície é do Vulkan)
     gfx::ConfigureWindowHints();
 
     // Obtém o monitor primário e seu modo de vídeo atual (desktop)
@@ -195,12 +195,9 @@ int main(int argc, char* argv[])
     glfwWindowHint(GLFW_BLUE_BITS, mode->blueBits);
     glfwWindowHint(GLFW_AUTO_ICONIFY, GLFW_FALSE);
 
-    const std::string window_title = (gfx::GetBackend() == gfx::Backend::OpenGL)
-        ? std::string("INF01047 - Branquinho Simulator")
-        : std::string("INF01047 - Branquinho Simulator (") + gfx::GetBackendName() + ")";
     GLFWwindow* window = glfwCreateWindow(
         g_WindowedWidth, g_WindowedHeight,
-        window_title.c_str(), NULL, NULL);
+        "INF01047 - Branquinho Simulator", NULL, NULL);
     if (!window)
     {
         glfwTerminate();
@@ -215,10 +212,10 @@ int main(int argc, char* argv[])
     glfwSetScrollCallback(window, ScrollCallback);
     glfwSetFramebufferSizeCallback(window, FramebufferSizeCallback);
 
-    // Cria o contexto/dispositivo da API gráfica para a janela
+    // Cria o dispositivo Vulkan e a swapchain da janela
     if (!gfx::InitializeDevice(window))
     {
-        fprintf(stderr, "ERROR: falha ao inicializar o backend gráfico %s.\n", gfx::GetBackendName());
+        fprintf(stderr, "ERROR: falha ao inicializar o Vulkan (ver mensagens acima).\n");
         glfwTerminate();
         std::exit(EXIT_FAILURE);
     }
@@ -268,7 +265,7 @@ int main(int argc, char* argv[])
     const double kCompleteHoldDuration = 0.25;
     const float  kMaxBarSpeed          = 1.6f;
 
-    // Fase 1: Splash inicial (INF + OpenGL em fundo branco, sem barra) por 3s enquanto carrega em segundo plano
+    // Fase 1: Splash inicial (logos INF e UFRGS em fundo branco, sem barra) por 5s enquanto carrega em segundo plano
     const double splash1Start = glfwGetTime();
     while (!glfwWindowShouldClose(window))
     {
@@ -570,7 +567,7 @@ int main(int argc, char* argv[])
     glfwSetWindowAttrib(window, GLFW_AUTO_ICONIFY, GLFW_TRUE);
 
     // ------------------------------------------------------------------------
-    // 3. Configuração de Estado Global do OpenGL
+    // 3. Configuração do estado global de renderização
     // ------------------------------------------------------------------------
 
     gfx::SetBlendMode(gfx::BlendMode::Opaque);
@@ -1088,11 +1085,11 @@ void ApplyVideoMode(GLFWwindow* window, int width, int height, bool fullscreen)
     if (fullscreen)
     {
         int targetRefresh = FindBestRefreshRate(monitor, width, height, mode ? mode->refreshRate : GLFW_DONT_CARE);
-        // OpenGL: com a janela já em tela cheia, o "fullscreen exclusive" automático do driver
-        // restaura o modo antigo logo depois da troca, e não há API para desligá-lo. Passar pelo
-        // modo janela antes faz o driver soltar o monitor. (No Vulkan a swapchain é criada com
-        // VK_EXT_full_screen_exclusive DISALLOWED e isso não é necessário; sai junto com o OpenGL.)
-        if (gfx::GetBackend() == gfx::Backend::OpenGL &&
+        // Com VK_EXT_full_screen_exclusive a swapchain é criada com DISALLOWED e o modo pode ser
+        // trocado direto (src/gfx/vulkan/device.cpp). Sem a extensão, o "fullscreen exclusive"
+        // automático do driver restauraria o modo antigo: passar antes pelo modo janela faz o
+        // driver soltar o monitor.
+        if (gfx::FullscreenModeChangeNeedsWindowedStep() &&
             glfwGetWindowMonitor(window) != nullptr && mode && (mode->width != width || mode->height != height))
             glfwSetWindowMonitor(window, nullptr, g_WindowedX, g_WindowedY, g_WindowedWidth, g_WindowedHeight, 0);
         glfwSetWindowMonitor(window, monitor, 0, 0, width, height, targetRefresh);

@@ -1,5 +1,4 @@
-#version 330 core
-#include "include/backend.glsl"
+#version 450
 
 // ============================================================================
 // shader_smoke_vertex.glsl - Vertex Shader para partículas de fumaça (Option A+C)
@@ -19,17 +18,17 @@ layout (location = 4) in vec4 inst_meta;        // x = rotação (rad), y = Y do
 
 #include "include/camera_block.glsl"
 
-IO_LOCATION(0) out vec3 v_world_pos;
-IO_LOCATION(1) out vec2 v_uv;
-IO_LOCATION(2) out vec2 v_local_xy;
-IO_LOCATION(3) out vec4 v_color_alpha;
-IO_LOCATION(4) out float v_ground_y;
-IO_LOCATION(5) out float v_age;
-IO_LOCATION(6) out float v_seed;
+layout(location = 0) out vec3 v_world_pos;
+layout(location = 1) out vec2 v_uv;
+layout(location = 2) out vec2 v_local_xy;
+layout(location = 3) out vec4 v_color_alpha;
+layout(location = 4) out float v_ground_y;
+layout(location = 5) out float v_age;
+layout(location = 6) out float v_seed;
 
-IO_LOCATION(7) flat out vec3 v_cam_right;
-IO_LOCATION(8) flat out vec3 v_cam_up;
-IO_LOCATION(9) flat out vec3 v_cam_forward;
+layout(location = 7) flat out vec3 v_cam_right;
+layout(location = 8) flat out vec3 v_cam_up;
+layout(location = 9) flat out vec3 v_cam_forward;
 
 void main()
 {

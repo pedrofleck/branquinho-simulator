@@ -1,5 +1,4 @@
-#version 330 core
-#include "include/backend.glsl"
+#version 450
 
 // ============================================================================
 // shader_screen_quad_vertex.glsl - Quad em NDC com UV separado
@@ -9,7 +8,7 @@
 layout (location = 0) in vec2 aPos;
 layout (location = 1) in vec2 aUv;
 
-IO_LOCATION(0) out vec2 v_uv;
+layout(location = 0) out vec2 v_uv;
 
 void main()
 {

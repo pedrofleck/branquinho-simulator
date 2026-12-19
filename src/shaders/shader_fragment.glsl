@@ -1,5 +1,4 @@
-#version 330 core
-#include "include/backend.glsl"
+#version 450
 
 // ============================================================================
 // shader_fragment.glsl - Fragment Shader Principal (Pipeline de Renderização)
@@ -55,14 +54,14 @@ const float TERRAIN_SPECULAR_SCALE      = 0.38;                 // Reduz brilho 
 // ----------------------------------------------------------------------------
 // Atributos de Entrada (Interpolados linearmente pelo rasterizador a partir dos vértices)
 // ----------------------------------------------------------------------------
-IO_LOCATION(0) in vec4 position_world;  // Posição do ponto no sistema de coordenadas do mundo (World)
-IO_LOCATION(2) in vec4 normal;          // Vetor normal à superfície no ponto atual (World)
-IO_LOCATION(1) in vec4 position_model;  // Posição local do vértice dentro do modelo OBJ original
-IO_LOCATION(3) in vec2 texcoords;       // Coordenadas de textura UV obtidas do arquivo OBJ
-IO_LOCATION(4) in float v_terrain_zone; // +1.0 = asfalto escuro com meio-fio, -1.0 = entorno com meio-fio, 0.0 = junção aberta
+layout(location = 0) in vec4 position_world;  // Posição do ponto no sistema de coordenadas do mundo (World)
+layout(location = 2) in vec4 normal;          // Vetor normal à superfície no ponto atual (World)
+layout(location = 1) in vec4 position_model;  // Posição local do vértice dentro do modelo OBJ original
+layout(location = 3) in vec2 texcoords;       // Coordenadas de textura UV obtidas do arquivo OBJ
+layout(location = 4) in float v_terrain_zone; // +1.0 = asfalto escuro com meio-fio, -1.0 = entorno com meio-fio, 0.0 = junção aberta
 
 // ----------------------------------------------------------------------------
-// Estado por objeto (push constants no Vulkan): model, object_id, bbox_min/max,
+// Estado por objeto (push constants): model, object_id, bbox_min/max,
 // material_* (Disney Principled BRDF, tabela em bus_materials.cpp / props.cpp),
 // use_material_texture, prop_tint/prop_alpha e mirror_uv_min/max
 // ----------------------------------------------------------------------------
@@ -102,19 +101,19 @@ IO_LOCATION(4) in float v_terrain_zone; // +1.0 = asfalto escuro com meio-fio, -
 // ----------------------------------------------------------------------------
 // Amostradores de Textura 2D (Unidades de textura ativas da GPU)
 // ----------------------------------------------------------------------------
-TEXTURE_UNIT(0)  sampler2D      TextureImage0;      // Unit 0: Textura difusa principal (tijolos)
-TEXTURE_UNIT(1)  sampler2D      TextureImage1;      // Unit 1: Textura secundária (detalhe rochoso)
-TEXTURE_UNIT(2)  sampler2D      TextureImage2;      // Unit 2: Ortofoto satelite_2012_low.png (alternada via F10)
-TEXTURE_UNIT(3)  sampler2D      TerrainSplat0;      // Unit 3: Splatmap 0 RGBA (R=Asfalto Prin, G=Asfalto Sec, B=Calçada, A=Grama)
-TEXTURE_UNIT(4)  sampler2D      TerrainSplat1;      // Unit 4: Splatmap 1 RGBA (R=Mata, G=Terra, B=Água, A=Prédio)
-TEXTURE_UNIT(5)  sampler2D      TerrainMacroAlbedo; // Unit 5: Macro Albedo (sutil variação cromática regional)
-TEXTURE_UNIT(6)  sampler2DArray TerrainMaterials;   // Unit 6: 8 texturas seamless placeholder (mat_0..mat_7)
-TEXTURE_UNIT(7)  sampler2D      TreeBarkTex;        // Unit 7: Textura placeholder de casca de tronco
-TEXTURE_UNIT(8)  sampler2D      TreeFoliageTex;     // Unit 8: Textura placeholder de folhagem de árvore
-TEXTURE_UNIT(16) sampler2DArray TerrainNormals;     // Unit 16: Normal Maps OpenGL lineares (mat_0..mat_7_nor)
-TEXTURE_UNIT(17) sampler2DArray TerrainARM;         // Unit 17: ARM lineares (R=AO, G=Roughness, B=Metallic)
-TEXTURE_UNIT(18) sampler2D      TreelineTex;        // Unit 18: Textura panorâmica RGBA da parede de mata fechada
-TEXTURE_UNIT(15) sampler2D      MaterialDiffuseTex; // Unit 15: textura difusa do material do .obj sendo desenhado (sRGB + alfa)
+layout(set = 1, binding = 0) uniform  sampler2D      TextureImage0;      // Unit 0: Textura difusa principal (tijolos)
+layout(set = 1, binding = 1) uniform  sampler2D      TextureImage1;      // Unit 1: Textura secundária (detalhe rochoso)
+layout(set = 1, binding = 2) uniform  sampler2D      TextureImage2;      // Unit 2: Ortofoto satelite_2012_low.png (alternada via F10)
+layout(set = 1, binding = 3) uniform  sampler2D      TerrainSplat0;      // Unit 3: Splatmap 0 RGBA (R=Asfalto Prin, G=Asfalto Sec, B=Calçada, A=Grama)
+layout(set = 1, binding = 4) uniform  sampler2D      TerrainSplat1;      // Unit 4: Splatmap 1 RGBA (R=Mata, G=Terra, B=Água, A=Prédio)
+layout(set = 1, binding = 5) uniform  sampler2D      TerrainMacroAlbedo; // Unit 5: Macro Albedo (sutil variação cromática regional)
+layout(set = 1, binding = 6) uniform  sampler2DArray TerrainMaterials;   // Unit 6: 8 texturas seamless placeholder (mat_0..mat_7)
+layout(set = 1, binding = 7) uniform  sampler2D      TreeBarkTex;        // Unit 7: Textura placeholder de casca de tronco
+layout(set = 1, binding = 8) uniform  sampler2D      TreeFoliageTex;     // Unit 8: Textura placeholder de folhagem de árvore
+layout(set = 1, binding = 16) uniform sampler2DArray TerrainNormals;     // Unit 16: Normal Maps lineares, convenção OpenGL (Y+) (mat_0..mat_7_nor)
+layout(set = 1, binding = 17) uniform sampler2DArray TerrainARM;         // Unit 17: ARM lineares (R=AO, G=Roughness, B=Metallic)
+layout(set = 1, binding = 18) uniform sampler2D      TreelineTex;        // Unit 18: Textura panorâmica RGBA da parede de mata fechada
+layout(set = 1, binding = 15) uniform sampler2D      MaterialDiffuseTex; // Unit 15: textura difusa do material do .obj sendo desenhado (sRGB + alfa)
 
 // Flags globais/da passada (satélite, splatmaps, PBR, água, calçada) e fade das árvores
 #include "include/scene_block.glsl"

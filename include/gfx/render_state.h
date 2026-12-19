@@ -1,13 +1,9 @@
 // ============================================================================
 // gfx/render_state.h - Estado fixo de rasterização (blend, depth, cull, cor)
 //
-// Todo o código do jogo altera esse estado por estas funções, e não por
-// glEnable/glBlendFunc/glDepthMask direto. Cada setter vale para os draws
-// seguintes até ser trocado, como no OpenGL.
-//
-// Backend OpenGL: cada setter emite a chamada GL correspondente na hora.
-// Backend Vulkan (futuro): o estado atual compõe a chave do VkPipeline usado
-// no próximo draw (com cache de pipelines), ou vira dynamic state do 1.3.
+// Cada setter vale para os draws seguintes até ser trocado. Blend e máscara de
+// cor entram na chave do VkPipeline do próximo draw (com cache de pipelines);
+// cull, profundidade, depth bias e largura de linha são dynamic state do 1.3.
 //
 // Convenções fixas do projeto (InitRenderState): frente das faces em sentido
 // anti-horário (CCW) e descarte das faces traseiras quando o cull está ligado.

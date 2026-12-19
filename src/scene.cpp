@@ -5657,7 +5657,6 @@ void LoadShadersFromFiles()
     gfx::DestroyProgram(g_GpuProgramID);
     g_GpuProgramID = gfx::CreateProgramFromFiles("../../src/shaders/shader_vertex.glsl",
                                                  "../../src/shaders/shader_fragment.glsl");
-    gfx::BindObjectUniformLocations(g_GpuProgramID);
 
     {
         std::ifstream cfg("../../data/terrain/sidewalk_config.txt");

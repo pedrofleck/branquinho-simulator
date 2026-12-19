@@ -1,5 +1,4 @@
-#version 330 core
-#include "include/backend.glsl"
+#version 450
 
 // ============================================================================
 // shader_water_fragment.glsl - Água estilo Star Fox Adventures (Paleta Escura)
@@ -16,19 +15,19 @@
 //   5. Anéis expansivos de ripples reativos (até 32 eventos simultâneos).
 // ============================================================================
 
-IO_LOCATION(0) in vec4 v_WorldPos;
-IO_LOCATION(1) in vec3 v_BaseNormal;
-IO_LOCATION(2) in vec4 v_ClipPos;
-IO_LOCATION(3) in vec2 v_TerrainUV;
-IO_LOCATION(4) in float v_WaterMask;
-IO_LOCATION(5) in float v_ShoreDist;
+layout(location = 0) in vec4 v_WorldPos;
+layout(location = 1) in vec3 v_BaseNormal;
+layout(location = 2) in vec4 v_ClipPos;
+layout(location = 3) in vec2 v_TerrainUV;
+layout(location = 4) in float v_WaterMask;
+layout(location = 5) in float v_ShoreDist;
 
 // Texturas dedicadas da água (Unidades 9..13, livres de terreno 0..8 / FXAA 14 / material 15)
-TEXTURE_UNIT(9)  sampler2D u_WaterNormalMap;      // Unit 9:  RGB = normal tangente tileável
-TEXTURE_UNIT(10) sampler2D u_WaterDetailMap;      // Unit 10: RG = DuDv, B = cáusticas, A = ruído fBm orgânico
-TEXTURE_UNIT(11) sampler2D u_ReflectionTex;       // Unit 11: Reflexo planar (50% res, sRGB)
-TEXTURE_UNIT(12) sampler2D u_RefractionColorTex;  // Unit 12: Cena opaca submersa (sRGB)
-TEXTURE_UNIT(13) sampler2D u_RefractionDepthTex;  // Unit 13: Depth buffer da cena opaca
+layout(set = 1, binding = 9) uniform  sampler2D u_WaterNormalMap;      // Unit 9:  RGB = normal tangente tileável
+layout(set = 1, binding = 10) uniform sampler2D u_WaterDetailMap;      // Unit 10: RG = DuDv, B = cáusticas, A = ruído fBm orgânico
+layout(set = 1, binding = 11) uniform sampler2D u_ReflectionTex;       // Unit 11: Reflexo planar (50% res, sRGB)
+layout(set = 1, binding = 12) uniform sampler2D u_RefractionColorTex;  // Unit 12: Cena opaca submersa (sRGB)
+layout(set = 1, binding = 13) uniform sampler2D u_RefractionDepthTex;  // Unit 13: Depth buffer da cena opaca
 
 // Tempo, câmera, aparência (WaterConfig), ondas, ripples e esteiras (preenchido por Water::Draw)
 #include "include/water_block.glsl"

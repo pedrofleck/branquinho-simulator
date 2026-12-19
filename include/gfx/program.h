@@ -7,16 +7,15 @@
 //   gfx::UseProgram(prog);
 //   gfx::SetUniform(u_alpha, 0.5f);           // vale para o programa em uso
 //
-// Todos os shaders ficam em arquivos de src/shaders/ (fonte único OpenGL 3.3 /
-// Vulkan, ver gfx/shader_source.h e src/shaders/include/backend.glsl) e entram
-// na validação SPIR-V do build (SHADER_PROGRAMS no CMakeLists.txt). Podem usar
-// #include "caminho" (relativo ao arquivo) e os blocos compartilhados de
-// gfx/uniform_blocks.h são ligados automaticamente.
+// Todos os shaders são GLSL 450 em arquivos de src/shaders/ (podem usar
+// #include "caminho", relativo ao arquivo) e entram na validação SPIR-V do
+// build (SHADER_PROGRAMS no CMakeLists.txt). O par é compilado pelo glslang ao
+// criar o programa (com cache em disco, ver src/gfx/vulkan/program.cpp).
 //
-// Backend OpenGL: programa GLSL 330 e glUniform*.
-// Backend Vulkan (futuro): o par de shaders vira módulos SPIR-V de um pipeline;
-// os uniforms avulsos de cada shader formam um bloco de push constants e
-// SetUniform escreve no offset do membro (obtido por reflexão do SPIR-V).
+// Os uniforms avulsos de cada programa formam um bloco de push constants:
+// GetUniformLocation devolve o membro e SetUniform escreve no offset dele
+// (obtido por reflexão do SPIR-V). Para samplers, o binding é fixo no shader
+// e SetUniform(loc, unidade) só confere se a unidade bate.
 // ============================================================================
 
 #ifndef _GFX_PROGRAM_H
@@ -66,9 +65,6 @@ void SetUniform(UniformLocation loc, const glm::vec3& value);
 void SetUniform(UniformLocation loc, const glm::vec4& value);
 void SetUniform(UniformLocation loc, const glm::mat3& value);
 void SetUniform(UniformLocation loc, const glm::mat4& value);
-
-// Identificador nativo (GLuint), usado internamente pela camada gfx.
-std::uint32_t   GetNativeProgram(ProgramHandle program);
 
 } // namespace gfx
 

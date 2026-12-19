@@ -1,5 +1,4 @@
-#version 330 core
-#include "include/backend.glsl"
+#version 450
 
 // ============================================================================
 // shader_ui_panel_fragment.glsl - Painel arredondado com borda (menus)
@@ -7,9 +6,8 @@
 // Retângulo arredondado por SDF com antialiasing por fwidth (MenuSystem).
 // ============================================================================
 
-IO_LOCATION(0) in vec2 v_uv;
+layout(location = 0) in vec2 v_uv;
 
-#ifdef VULKAN
 layout(push_constant) uniform UiPanelConstants
 {
     vec4  uFillColor;
@@ -19,14 +17,6 @@ layout(push_constant) uniform UiPanelConstants
     float uBorderWidth;
     float uAlpha;
 };
-#else
-uniform vec4  uFillColor;
-uniform vec4  uBorderColor;
-uniform vec2  uRectSize;
-uniform float uRadius;
-uniform float uBorderWidth;
-uniform float uAlpha;
-#endif
 
 layout(location = 0) out vec4 fragColor;
 

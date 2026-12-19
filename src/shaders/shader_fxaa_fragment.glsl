@@ -1,20 +1,15 @@
-#version 330 core
-#include "include/backend.glsl"
+#version 450
 
-IO_LOCATION(0) in vec2 v_texcoord;
+layout(location = 0) in vec2 v_texcoord;
 layout(location = 0) out vec4 frag_color;
 
-TEXTURE_UNIT(14) sampler2D u_scene_tex;
+layout(set = 1, binding = 14) uniform sampler2D u_scene_tex;
 
-// 1 / resolução do alvo (push constant no Vulkan)
-#ifdef VULKAN
+// 1 / resolução do alvo (push constant)
 layout(push_constant) uniform FxaaConstants
 {
     vec2 u_inv_resolution;
 };
-#else
-uniform vec2 u_inv_resolution;
-#endif
 
 const float FXAA_SPAN_MAX   = 8.0;
 const float FXAA_REDUCE_MUL = 1.0 / 8.0;

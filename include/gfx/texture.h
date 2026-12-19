@@ -12,11 +12,8 @@
 // A amostragem (filtro, wrap, anisotropia) vem da própria textura, a menos que
 // um SamplerHandle seja passado em BindTexture.
 //
-// Backend OpenGL: as funções usam uma unidade reservada (kScratchTextureUnit)
-// para criar/atualizar texturas e a deixam ativa ao final, de modo que nenhuma
-// textura ligada a uma unidade da cena seja trocada por acidente.
-// Backend Vulkan (futuro): TextureHandle = VkImage + VkImageView (VMA),
-// SamplerHandle = VkSampler; as unidades viram bindings de descriptor set.
+// TextureHandle = VkImage + VkImageView (VMA), SamplerHandle = VkSampler (com
+// cache). Cada unidade é o binding de mesmo número do set 1 dos shaders.
 // ============================================================================
 
 #ifndef _GFX_TEXTURE_H
@@ -41,7 +38,7 @@ struct SamplerHandle
     explicit operator bool() const { return id != 0; }
 };
 
-// Unidade reservada para uploads (não use para amostragem).
+// Unidades a partir desta são reservadas (o shader_compiler rejeita samplers nelas).
 constexpr std::uint32_t kScratchTextureUnit = 47;
 
 enum class TextureType
@@ -128,9 +125,6 @@ void          BindTexture(std::uint32_t unit, TextureHandle tex, SamplerHandle s
 // Maior anisotropia suportada (0 = sem suporte a filtragem anisotrópica).
 float         GetMaxAnisotropy();
 int           GetMaxTextureSize();
-
-// Identificador nativo (GLuint), usado internamente por gfx/render_target.cpp.
-std::uint32_t GetNativeTexture(TextureHandle tex);
 
 } // namespace gfx
 

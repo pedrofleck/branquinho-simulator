@@ -1,18 +1,16 @@
-#version 330 core
-#include "include/backend.glsl"
+#version 450
 
 // ============================================================================
 // shader_tree_impostor_bake_fragment.glsl - Albedo com recorte de alfa e
 // oclusão vertical simples, gravado em sRGB no atlas de impostores
 // ============================================================================
 
-IO_LOCATION(0) in vec2  v_uv;
-IO_LOCATION(1) in float v_h_norm;
+layout(location = 0) in vec2  v_uv;
+layout(location = 1) in float v_h_norm;
 
-TEXTURE_UNIT(15) sampler2D MaterialDiffuseTex; // kMaterialTextureUnit (scene.h)
+layout(set = 1, binding = 15) uniform sampler2D MaterialDiffuseTex; // kMaterialTextureUnit (scene.h)
 
 // Push constants compartilhados pelos dois estágios (mesmo bloco nos dois arquivos)
-#ifdef VULKAN
 layout(push_constant) uniform ImpostorBakeConstants
 {
     mat4  u_mvp;
@@ -21,10 +19,6 @@ layout(push_constant) uniform ImpostorBakeConstants
     float u_y_max;
     int   use_tex;
 };
-#else
-uniform vec3 u_kd;
-uniform int  use_tex;
-#endif
 
 layout(location = 0) out vec4 FragColor;
 

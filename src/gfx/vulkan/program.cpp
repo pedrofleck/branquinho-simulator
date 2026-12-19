@@ -56,7 +56,7 @@ ProgramRecord* GetProgram(ProgramHandle h)
 std::string RequireFile(const char* path)
 {
     std::string source;
-    if (!LoadShaderSource(path, ShaderTarget::Vulkan, source))
+    if (!LoadShaderSource(path, source))
         std::exit(EXIT_FAILURE); // Como no OpenGL: arquivo de shader ausente encerra o jogo
     return source;
 }
@@ -343,11 +343,6 @@ void SetUniform(UniformLocation loc, const glm::mat3& value)
         for (int r = 0; r < 3; ++r)
             padded[c * 4 + r] = value[c][r];
     WritePush(loc, padded, 48);
-}
-
-std::uint32_t GetNativeProgram(ProgramHandle)
-{
-    return 0; // Só existe no backend OpenGL
 }
 
 } // namespace gfx

@@ -25,11 +25,6 @@ const ObjectConstants& CurrentObjectConstants()
 }
 } // namespace vk
 
-void BindObjectUniformLocations(ProgramHandle)
-{
-    // No Vulkan os offsets são fixos (gfx::ObjectConstants, conferidos pelo shader_compiler)
-}
-
 void SetModelMatrix(const glm::mat4& model)       { s_Object.model = model; }
 void SetObjectId(int object_id)                   { s_Object.object_id = object_id; }
 void SetInstancing(bool enabled)                  { s_Object.use_instancing = enabled ? 1 : 0; }

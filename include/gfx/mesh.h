@@ -13,15 +13,15 @@
 //   MeshHandle mesh = gfx::CreateMesh(desc);
 //   gfx::DrawIndexed(mesh, index_count);
 //
-// Backend OpenGL: um BufferHandle é um buffer object e um MeshHandle é um VAO.
-// Backend Vulkan (futuro): bindings e atributos viram o VkPipelineVertexInputState
-// (parte da chave do pipeline, junto com a topologia e o render state).
+// Vulkan (src/gfx/vulkan/mesh.cpp, pipeline.cpp): bindings e atributos viram o
+// VkPipelineVertexInputState (parte da chave do pipeline, junto com a topologia
+// e o render state). Buffers Static ficam na memória da GPU; Dynamic/Stream
+// guardam uma cópia na CPU e podem ser atualizados várias vezes por quadro
+// (cada draw vê o conteúdo do momento em que foi feito).
 //
-// Atenção para o Vulkan: no OpenGL um atributo que o shader declara mas a
-// malha não fornece recebe o valor padrão (0,0,0,1). Hoje isso acontece com
-// `terrain_zone` (location 3) nas treelines e com a matriz por instância
-// (locations 4-7) nas malhas não instanciadas; no Vulkan isso exigirá um buffer
-// neutro ou variantes de shader.
+// Um atributo que o shader declara e a malha não fornece lê (0,0,0,1) de um
+// buffer neutro: acontece com `terrain_zone` (location 3) nas treelines e com
+// a matriz por instância (locations 4-7) nas malhas não instanciadas.
 // ============================================================================
 
 #ifndef _GFX_MESH_H

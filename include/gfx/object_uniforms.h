@@ -5,13 +5,8 @@
 // tint do editor, bounding box, UVs do retrovisor) do par
 // shader_vertex.glsl / shader_fragment.glsl.
 //
-// Os módulos de jogo usam estes setters em vez de chamar glUniform direto.
-// Cada valor vale para os draws seguintes até ser trocado (como um uniform).
-//
-// Backend OpenGL: cada setter é um glUniform imediato no programa principal,
-// que precisa estar ativo (glUseProgram(g_GpuProgramID)). Setters de uniforms
-// que o shader não usa (location -1) são ignorados.
-// Backend Vulkan (futuro): os valores formam o bloco de push constants do draw
+// Cada valor vale para os draws seguintes até ser trocado. Os valores formam o
+// bloco de push constants enviado a cada draw do programa principal
 // (gfx::ObjectConstants abaixo = src/shaders/include/object_constants.glsl).
 // ============================================================================
 
@@ -24,7 +19,6 @@
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
-#include "gfx/program.h"
 
 namespace gfx
 {
@@ -60,9 +54,6 @@ static_assert(offsetof(ObjectConstants, bbox_min) == 64 &&
               offsetof(ObjectConstants, material_clearcoat_gloss) == 160 &&
               offsetof(ObjectConstants, use_material_texture) == 176 &&
               sizeof(ObjectConstants) == 180, "layout std430 de ObjectConstants");
-
-// Busca as locations no programa recém-linkado (chamar após cada (re)link).
-void BindObjectUniformLocations(ProgramHandle program);
 
 void SetModelMatrix(const glm::mat4& model);
 void SetObjectId(int object_id);                 // Constantes PLANE, BUS, PROP, ... de shader_fragment.glsl

@@ -1,24 +1,19 @@
-#version 330 core
-#include "include/backend.glsl"
+#version 450
 
 // ============================================================================
 // shader_stop_arrow_fragment.glsl - Seta da próxima parada (difuso + rim light)
 // ============================================================================
 
-IO_LOCATION(0) in vec3 v_normal_view;
-IO_LOCATION(1) in vec3 v_pos_view;
+layout(location = 0) in vec3 v_normal_view;
+layout(location = 1) in vec3 v_pos_view;
 
 // Push constants compartilhados pelos dois estágios (mesmo bloco nos dois arquivos)
-#ifdef VULKAN
 layout(push_constant) uniform StopArrowConstants
 {
     mat4 u_model;
     mat4 u_proj;
     vec3 u_color;
 };
-#else
-uniform vec3 u_color;
-#endif
 
 layout(location = 0) out vec4 FragColor;
 

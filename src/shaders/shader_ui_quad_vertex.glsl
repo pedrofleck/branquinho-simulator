@@ -1,5 +1,4 @@
-#version 330 core
-#include "include/backend.glsl"
+#version 450
 
 // ============================================================================
 // shader_ui_quad_vertex.glsl - Quad 2D de UI em NDC (gfx::QuadLayout::Vec4)
@@ -10,7 +9,7 @@
 
 layout (location = 0) in vec4 aPosUV; // xy = posição NDC, zw = UV
 
-IO_LOCATION(0) out vec2 v_uv;
+layout(location = 0) out vec2 v_uv;
 
 void main()
 {

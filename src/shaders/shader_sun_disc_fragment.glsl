@@ -1,22 +1,16 @@
-#version 330 core
-#include "include/backend.glsl"
+#version 450
 
 // ============================================================================
 // shader_sun_disc_fragment.glsl - Disco e coroa do Sol
 // ============================================================================
 
-IO_LOCATION(0) in vec2 v_uv;
+layout(location = 0) in vec2 v_uv;
 
-#ifdef VULKAN
 layout(push_constant) uniform SunDiscConstants
 {
     vec3  u_sun_color;
     float u_strength;
 };
-#else
-uniform vec3  u_sun_color;
-uniform float u_strength;
-#endif
 
 layout(location = 0) out vec4 FragColor;
 

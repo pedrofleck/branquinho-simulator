@@ -1,8 +1,8 @@
 // ============================================================================
-// gfx/scene_uniforms.cpp - Blocos CameraBlock e SceneBlock (comum aos backends)
+// gfx/scene_uniforms.cpp - Blocos CameraBlock e SceneBlock
 //
-// Monta os blocos na CPU e os envia por gfx::UniformBuffer, que cada backend
-// implementa (src/gfx/opengl/uniform_buffer.cpp, src/gfx/vulkan/...).
+// Monta os blocos na CPU e os envia por gfx::UniformBuffer
+// (src/gfx/vulkan/uniform_buffer.cpp).
 // ============================================================================
 
 #include "gfx/uniform_buffer.h"

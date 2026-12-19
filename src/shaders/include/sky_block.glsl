@@ -6,7 +6,7 @@
 // (include/gfx/uniform_blocks.h): ao mudar algo aqui, mude lá também.
 // ============================================================================
 
-UNIFORM_BLOCK(4) SkyBlock
+layout(std140, set = 0, binding = 4) uniform SkyBlock
 {
     mat4  u_view_rot;        // View da passada sem a translação
     mat4  u_projection;      // Projeção do céu (perspectiva de fallback com câmera ortográfica)

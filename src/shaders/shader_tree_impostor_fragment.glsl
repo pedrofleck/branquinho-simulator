@@ -1,14 +1,13 @@
-#version 330 core
-#include "include/backend.glsl"
+#version 450
 
-IO_LOCATION(0) in vec2  v_uv;
-IO_LOCATION(1) in float v_layer;
-IO_LOCATION(2) in vec3  v_world_pos;
-IO_LOCATION(3) in float v_height_norm;
-IO_LOCATION(4) in vec3  v_normal;
+layout(location = 0) in vec2  v_uv;
+layout(location = 1) in float v_layer;
+layout(location = 2) in vec3  v_world_pos;
+layout(location = 3) in float v_height_norm;
+layout(location = 4) in vec3  v_normal;
 
-TEXTURE_UNIT(19) sampler2DArray TreeImpostorAtlas;
-TEXTURE_UNIT(5)  sampler2D      TerrainMacroAlbedo;
+layout(set = 1, binding = 19) uniform sampler2DArray TreeImpostorAtlas;
+layout(set = 1, binding = 5) uniform  sampler2D      TerrainMacroAlbedo;
 
 // Sol, luz ambiente e névoa (mesmo bloco de shader_fragment.glsl)
 #include "include/lighting_block.glsl"

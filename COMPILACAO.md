@@ -1,6 +1,6 @@
 # Compilação e execução
 
-O projeto usa um único `CMakeLists.txt` na raiz do repositório (C++20). O backend gráfico padrão é o **Vulkan 1.3**; o OpenGL 3.3 Core continua disponível como alternativa (seção [Backend OpenGL](#backend-opengl-alternativo)) até ser removido.
+O projeto usa um único `CMakeLists.txt` na raiz do repositório (C++20). A API gráfica é o **Vulkan 1.3** (o backend OpenGL 3.3 usado na entrega da disciplina foi removido; ver [ROADMAP_VULKAN.md](ROADMAP_VULKAN.md)).
 
 As dependências são baixadas automaticamente pelo CMake (`FetchContent`, versões e hashes fixos) na primeira configuração, que portanto precisa de internet; elas ficam em `build/<preset>/_deps`:
 - GLFW 3.4 e GLM 1.0.1;
@@ -73,7 +73,7 @@ cmake --build build/msvc --config Release
 ## Solução de problemas
 
 - Extraia/clone o repositório em um caminho **sem espaços** (ex.: `C:\Dev\Repos\branquinho-simulator`), pois o GCC no Windows pode falhar com espaços nos diretórios.
-- Se o jogo não abrir ou travar na inicialização, atualize o driver da placa de vídeo (é necessário Vulkan 1.3, ou OpenGL 3.3 no backend alternativo). A mensagem no terminal diz qual recurso faltou.
+- Se o jogo não abrir ou travar na inicialização, atualize o driver da placa de vídeo (é necessário Vulkan 1.3). A mensagem no terminal diz qual recurso faltou.
 - Se um shader for alterado, a tecla **R** o recarrega sem recompilar o C++ (os shaders são lidos de `src/shaders/` em tempo de execução).
 
 ---
@@ -114,11 +114,11 @@ O VSCode funciona como no Windows: instale `ms-vscode.cpptools` e `ms-vscode.cma
 
 # Vulkan
 
-O jogo tem dois backends gráficos com a mesma camada `gfx::`, escolhidos na compilação pela opção `BRANQUINHO_GFX_BACKEND` (`Vulkan`, o padrão, ou `OpenGL`). Os presets sem prefixo (`mingw`, `linux` e as variantes `-debug`) usam o Vulkan.
+O jogo desenha pela camada `gfx::` (`include/gfx/`), implementada sobre o Vulkan 1.3 em `src/gfx/vulkan/`.
 
 - **Requisitos:**
   - GPU e driver com **Vulkan 1.3**, push constants de 256 bytes e os recursos `shaderClipDistance` e `samplerAnisotropy`. As GPUs desktop atuais de NVIDIA, AMD e Intel atendem a isso.
-  - A extensão `VK_EXT_depth_clip_control` é usada para a profundidade ficar igual à do OpenGL; sem ela, a cena 3D fica cortada.
+  - A extensão `VK_EXT_depth_clip_control` mantém a faixa de profundidade `[-1, 1]` usada pelas projeções do jogo; sem ela, a cena 3D fica cortada.
   - Para compilar não é preciso o Vulkan SDK: Vulkan-Headers, volk, vk-bootstrap, Vulkan Memory Allocator e glslang são baixados pelo CMake (versões fixas), e o loader (`vulkan-1.dll` / `libvulkan.so.1`) vem com o driver.
 - **Validation layers:**
   - Ficam ligadas automaticamente nos builds **Debug** quando estão instaladas: [Vulkan SDK](https://vulkan.lunarg.com/) no Windows; `vulkan-validationlayers` (e `vulkan-tools` para o `vulkaninfo`) no Linux.
@@ -127,21 +127,11 @@ O jogo tem dois backends gráficos com a mesma camada `gfx::`, escolhidos na com
 - **Cache:** os shaders compilados e o cache de pipelines do driver ficam em `bin/<Config>/shader_cache/`. A pasta pode ser apagada; ela é recriada no próximo início.
 - **Layers implícitas de terceiros:** programas como ReShade, OBS e overlays de GPU instalam layers implícitas. Se uma delas falhar ao carregar, o loader avisa no terminal; isso não vem do jogo.
 
-## Backend OpenGL (alternativo)
-
-O backend OpenGL 3.3 continua disponível para comparação e para máquinas sem Vulkan 1.3, até ser removido (ver [ROADMAP_VULKAN.md](ROADMAP_VULKAN.md)). Os presets são os mesmos com o prefixo `opengl-` (`opengl-mingw`, `opengl-mingw-debug`, `opengl-linux`, `opengl-linux-debug`, e os de build `build-opengl*`), com diretórios de build em `build/opengl*`. O executável fica em `bin/OpenGL-<Config>/main.exe` (`bin/Linux-OpenGL/main` no Linux):
-
-```powershell
-cmake --preset opengl-mingw
-cmake --build --preset build-opengl
-.\bin\OpenGL-RelWithDebInfo\main.exe
-```
-
 ---
 
 # macOS
 
-Não suportado oficialmente: o jogo usa OpenGL 3.3 e, futuramente, Vulkan, e nenhum dos dois foi testado no macOS.
+Não suportado: o jogo usa Vulkan 1.3 e não foi testado sobre o MoltenVK.
 
 ---
 

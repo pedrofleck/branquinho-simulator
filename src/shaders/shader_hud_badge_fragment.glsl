@@ -1,5 +1,4 @@
-#version 330 core
-#include "include/backend.glsl"
+#version 450
 
 // ============================================================================
 // shader_hud_badge_fragment.glsl - Ícone circular com borda do HUD
@@ -7,18 +6,13 @@
 // v_uv vai de -1 a 1 no quad; fora do círculo unitário é descartado.
 // ============================================================================
 
-IO_LOCATION(0) in vec2 v_uv;
+layout(location = 0) in vec2 v_uv;
 
-#ifdef VULKAN
 layout(push_constant) uniform HudBadgeConstants
 {
     vec4 fill_color;
     vec4 border_color;
 };
-#else
-uniform vec4 fill_color;
-uniform vec4 border_color;
-#endif
 
 layout(location = 0) out vec4 fragColor;
 
