@@ -745,16 +745,6 @@ VkDescriptorSet AllocateDescriptorSet(VkDescriptorSetLayout layout)
 
 // =============================================================== gfx:: ===
 
-Backend GetBackend()
-{
-    return Backend::Vulkan;
-}
-
-const char* GetBackendName()
-{
-    return "Vulkan";
-}
-
 void ConfigureWindowHints()
 {
     // Sem contexto OpenGL: a superfície Vulkan é criada sobre a janela
@@ -954,7 +944,7 @@ bool InitializeDevice(GLFWwindow* window)
     vk::InitTextures();
 #ifdef _WIN32
     if (!s.full_screen_exclusive_ext)
-        fprintf(stderr, "WARNING: Vulkan: sem VK_EXT_full_screen_exclusive; trocar a resolução em tela cheia pode não ter efeito.\n");
+        fprintf(stderr, "WARNING: Vulkan: sem VK_EXT_full_screen_exclusive; a troca de resolução em tela cheia passará pelo modo janela.\n");
 #endif
     printf("Vulkan: %s (%s), validation layers %s, depth_clip_control %s\n", s.ctx.properties.deviceName,
            s.driver_info.c_str(), s.ctx.validation ? "ativas" : "desligadas",
@@ -1173,6 +1163,15 @@ DeviceInfo GetDeviceInfo()
                             " (" + s.driver_info + ")";
     info.shading_language = "SPIR-V 1.6";
     return info;
+}
+
+bool FullscreenModeChangeNeedsWindowedStep()
+{
+#ifdef _WIN32
+    return s.initialized && !s.full_screen_exclusive_ext;
+#else
+    return false;
+#endif
 }
 
 void WaitIdle()

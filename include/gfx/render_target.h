@@ -11,14 +11,15 @@
 //   gfx::BindRenderTarget(gfx::RenderTargetHandle());   // volta para a janela
 //   gfx::BindTexture(unit, gfx::GetColorTexture(rt));
 //
-// O handle nulo representa a janela (framebuffer padrão / swapchain).
+// O handle nulo representa a janela (swapchain).
 // Anexos com samples > 1 não são amostráveis: use BlitColor/BlitDepth para
 // resolvê-los num alvo de 1 amostra.
 //
-// Backend OpenGL: framebuffer object + texturas/renderbuffers.
-// Backend Vulkan (futuro): BindRenderTarget = vkCmdEndRendering/vkCmdBeginRendering
-// (dynamic rendering do 1.3), Clear = vkCmdClearAttachments, Blit = vkCmdBlitImage /
-// vkCmdResolveImage, com as barreiras de layout inseridas pela camada.
+// Cada alvo vira uma passada de dynamic rendering (Vulkan 1.3), aberta no
+// primeiro draw ou Clear; Blit = vkCmdBlitImage / resolve, com as barreiras de
+// layout inseridas pela camada. As coordenadas (viewport, blits) seguem a
+// convenção do jogo: origem no canto inferior esquerdo e profundidade NDC em
+// [-1, 1] (VK_EXT_depth_clip_control), ver src/gfx/vulkan/context.h.
 // ============================================================================
 
 #ifndef _GFX_RENDER_TARGET_H

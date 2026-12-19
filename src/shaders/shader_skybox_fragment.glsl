@@ -1,12 +1,11 @@
-#version 330 core
-#include "include/backend.glsl"
+#version 450
 
-IO_LOCATION(0) in vec3 v_dir;
+layout(location = 0) in vec3 v_dir;
 
-TEXTURE_UNIT(20) sampler2D u_tex_day;
-TEXTURE_UNIT(21) sampler2D u_tex_sunset;
-TEXTURE_UNIT(22) sampler2D u_tex_dusk;
-TEXTURE_UNIT(23) sampler2D u_tex_stars;
+layout(set = 1, binding = 20) uniform sampler2D u_tex_day;
+layout(set = 1, binding = 21) uniform sampler2D u_tex_sunset;
+layout(set = 1, binding = 22) uniform sampler2D u_tex_dusk;
+layout(set = 1, binding = 23) uniform sampler2D u_tex_stars;
 
 // Pesos das camadas, Sol, estrelas, tempo e névoa (preenchido por Skybox::Draw)
 #include "include/sky_block.glsl"

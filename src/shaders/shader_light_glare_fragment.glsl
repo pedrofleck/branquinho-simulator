@@ -1,5 +1,4 @@
-#version 330 core
-#include "include/backend.glsl"
+#version 450
 
 // ============================================================================
 // shader_light_glare_fragment.glsl - Brilho de lente das luzes vistas pela
@@ -9,9 +8,8 @@
 //         2 = véu de tela cheia com vinheta.
 // ============================================================================
 
-IO_LOCATION(0) in vec2 v_uv;
+layout(location = 0) in vec2 v_uv;
 
-#ifdef VULKAN
 layout(push_constant) uniform LightGlareConstants
 {
     vec3  u_color;
@@ -20,13 +18,6 @@ layout(push_constant) uniform LightGlareConstants
     float u_streak;
     int   u_mode;
 };
-#else
-uniform vec3  u_color;
-uniform float u_strength;
-uniform float u_starburst;
-uniform float u_streak;
-uniform int   u_mode;
-#endif
 
 layout(location = 0) out vec4 FragColor;
 

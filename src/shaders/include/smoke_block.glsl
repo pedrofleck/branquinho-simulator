@@ -5,7 +5,7 @@
 // gfx::SmokeBlock (include/gfx/uniform_blocks.h): ao mudar algo aqui, mude lá.
 // ============================================================================
 
-UNIFORM_BLOCK(5) SmokeBlock
+layout(std140, set = 0, binding = 5) uniform SmokeBlock
 {
     mat4 bus_inv_model;  // Mundo -> espaço do modelo do ônibus
     vec3 bus_cabin_min;  // AABB da carroceria no espaço do modelo

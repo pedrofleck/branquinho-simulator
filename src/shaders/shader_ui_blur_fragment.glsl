@@ -1,5 +1,4 @@
-#version 330 core
-#include "include/backend.glsl"
+#version 450
 
 // ============================================================================
 // shader_ui_blur_fragment.glsl - Blur gaussiano separável (fundo do pause)
@@ -7,18 +6,14 @@
 // 9 taps com filtragem bilinear; uDir = (1/largura, 0) ou (0, 1/altura).
 // ============================================================================
 
-IO_LOCATION(0) in vec2 v_uv;
+layout(location = 0) in vec2 v_uv;
 
-TEXTURE_UNIT(29) sampler2D uTex; // kMenuTextureUnit (menu.cpp)
+layout(set = 1, binding = 29) uniform sampler2D uTex; // kMenuTextureUnit (menu.cpp)
 
-#ifdef VULKAN
 layout(push_constant) uniform UiBlurConstants
 {
     vec2 uDir;
 };
-#else
-uniform vec2 uDir;
-#endif
 
 layout(location = 0) out vec4 fragColor;
 

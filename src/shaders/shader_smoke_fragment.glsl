@@ -1,5 +1,4 @@
-#version 330 core
-#include "include/backend.glsl"
+#version 450
 
 // ============================================================================
 // shader_smoke_fragment.glsl - Fragment Shader para fumaça (Option A + C)
@@ -31,22 +30,22 @@ const float HEADLIGHT_SPILL_COS       = 0.45;
 
 // Câmera da passada (camera_position)
 #include "include/camera_block.glsl"
-TEXTURE_UNIT(15) sampler2D SmokeTex;
+layout(set = 1, binding = 15) uniform sampler2D SmokeTex;
 
 // Caixa da carroceria do ônibus (soft-fade contra o interior)
 #include "include/smoke_block.glsl"
 
-IO_LOCATION(0) in vec3 v_world_pos;
-IO_LOCATION(1) in vec2 v_uv;
-IO_LOCATION(2) in vec2 v_local_xy;
-IO_LOCATION(3) in vec4 v_color_alpha;
-IO_LOCATION(4) in float v_ground_y;
-IO_LOCATION(5) in float v_age;
-IO_LOCATION(6) in float v_seed;
+layout(location = 0) in vec3 v_world_pos;
+layout(location = 1) in vec2 v_uv;
+layout(location = 2) in vec2 v_local_xy;
+layout(location = 3) in vec4 v_color_alpha;
+layout(location = 4) in float v_ground_y;
+layout(location = 5) in float v_age;
+layout(location = 6) in float v_seed;
 
-IO_LOCATION(7) flat in vec3 v_cam_right;
-IO_LOCATION(8) flat in vec3 v_cam_up;
-IO_LOCATION(9) flat in vec3 v_cam_forward;
+layout(location = 7) flat in vec3 v_cam_right;
+layout(location = 8) flat in vec3 v_cam_up;
+layout(location = 9) flat in vec3 v_cam_forward;
 
 layout(location = 0) out vec4 color;
 

@@ -88,7 +88,7 @@ O jogo foi feito com muito trabalho manual, mas, contou com o uso de IAs generat
 * **Skybox dinâmica e ciclo de tempo:** Skybox mescla 4 mapas HDR equiretangulares, além de céu noturno procedural, com Lua e órbita solar contínuos baseados na posição geográfica real.
 
 * **Iluminação veicular:** Ônibus possui farol baixo/alto, lanternas trasieras, luzes de freio, ré, pisca(alerta) e letreiro iluminado.
-* **Anti-aliasing:** Opções de MSAA (2x, 4x e 8x, do OpenGL), FXAA (pós-processamento) e desligado.
+* **Anti-aliasing:** Opções de MSAA (2x, 4x e 8x), FXAA (pós-processamento) e desligado.
 
 * **Menu, splash screen e persistência de configurações:** Tela de abertura com barra de progresso, menu inicial, menu de pausa e menu de configurações funcionais com opções de qualidade gráfica e preferências.
 
@@ -179,7 +179,7 @@ cmake --build --preset build
 .\bin\RelWithDebInfo\main.exe
 ```
 
-O jogo usa **Vulkan 1.3**; o backend OpenGL 3.3 continua disponível pelos presets `opengl-*`. Para a versão de depuração, use os presets `mingw-debug` / `build-debug` (executável em `bin/Debug/`). O jogo ajusta o diretório de trabalho para a pasta do executável e carrega os shaders de `../../src/shaders` e os recursos de `../../data`, então pode ser iniciado de qualquer lugar. Mais opções de compilação em [COMPILACAO.md](COMPILACAO.md).
+O jogo usa **Vulkan 1.3** (a versão entregue na disciplina usava OpenGL 3.3, removido depois). Para a versão de depuração, use os presets `mingw-debug` / `build-debug` (executável em `bin/Debug/`). O jogo ajusta o diretório de trabalho para a pasta do executável e carrega os shaders de `../../src/shaders` e os recursos de `../../data`, então pode ser iniciado de qualquer lugar. Mais opções de compilação em [COMPILACAO.md](COMPILACAO.md).
 
 ## Edição Manual de Terreno (`terreno_editavel.psd`)
 
@@ -218,4 +218,4 @@ Veja mais em [docs/PROP_EDITOR_GUIDE.md](docs/PROP_EDITOR_GUIDE.md) e [docs/TERR
 * **Modelo e sons do ônibus (`data/branquinho_v2/`):** Mascarello Gran Midi 2005 (VW 17-230 EOD) adaptado de pacote comunitário do OMSI 2 para uso acadêmico, com identidade visual do circular "Branquinho" da UFRGS.
 * **Pato na represa (`data/duck/`):** modelo `duck.obj` com textura `mallard-hen.jpg`.
 * **Prédios e estruturas do Campus do Vale:** pórtico, RU6, IPH, LAMEF, prédio do Vale, paradas, ponte/barragem, guarda-peitos, cercas e letreiro UFRGS modelados pela dupla.
-* **Bibliotecas e código-base:** template da disciplina ([cgvis-base-trabalho-final](https://github.com/cgvis-inf-ufrgs/cgvis-base-trabalho-final)), `GLFW`, `GLAD`, `GLM`, `tiny_obj_loader`, `stb_image`, `miniaudio` (MIT-0 / domínio público) e fontes bitmap adaptadas de `freetype-gl`.
+* **Bibliotecas e código-base:** template da disciplina ([cgvis-base-trabalho-final](https://github.com/cgvis-inf-ufrgs/cgvis-base-trabalho-final)), `GLFW`, `GLM`, `volk`, `vk-bootstrap`, `Vulkan Memory Allocator`, `glslang`, `tiny_obj_loader`, `stb_image`, `miniaudio` (MIT-0 / domínio público) e fontes bitmap adaptadas de `freetype-gl`.

@@ -1,27 +1,20 @@
-#version 330 core
-#include "include/backend.glsl"
+#version 450
 
 // ============================================================================
 // shader_sun_occlusion_fragment.glsl - Máscara de céu visível em torno do Sol
 // (entrada dos god rays), a partir da profundidade da cena
 // ============================================================================
 
-IO_LOCATION(0) in vec2 v_uv;
+layout(location = 0) in vec2 v_uv;
 
-TEXTURE_UNIT(27) sampler2D u_depth_tex; // kSunDepthTexUnit (lighting.cpp)
+layout(set = 1, binding = 27) uniform sampler2D u_depth_tex; // kSunDepthTexUnit (lighting.cpp)
 
-#ifdef VULKAN
 layout(push_constant) uniform SunOcclusionConstants
 {
     vec2  u_sun_uv;
     float u_aspect;
     float u_strength;
 };
-#else
-uniform vec2  u_sun_uv;
-uniform float u_aspect;
-uniform float u_strength;
-#endif
 
 layout(location = 0) out vec4 FragColor;
 

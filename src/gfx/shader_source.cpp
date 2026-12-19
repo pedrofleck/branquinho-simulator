@@ -1,5 +1,5 @@
 // ============================================================================
-// gfx/shader_source.cpp - Leitura dos shaders de arquivo (#include e #version)
+// gfx/shader_source.cpp - Leitura dos shaders de arquivo (#include)
 // ============================================================================
 
 #include "gfx/shader_source.h"
@@ -22,8 +22,8 @@ bool StartsWithDirective(const std::string& line, const char* directive, size_t&
 }
 
 // A sintaxe do #include é a mesma do glslc (GL_GOOGLE_include_directive), mas a
-// expansão é feita aqui para os dois backends.
-bool ReadWithIncludes(const std::string& path, ShaderTarget target, std::string& out, int depth)
+// expansão é feita aqui (o glslang recebe um fonte único).
+bool ReadWithIncludes(const std::string& path, std::string& out, int depth)
 {
     if (depth > 8)
     {
@@ -54,9 +54,6 @@ bool ReadWithIncludes(const std::string& path, ShaderTarget target, std::string&
                 fprintf(stderr, "ERROR: #version em arquivo incluído \"%s\":%d.\n", path.c_str(), line_number);
                 return false;
             }
-            out += ShaderVersionLine(target);
-            out += '\n';
-            continue;
         }
 
         if (StartsWithDirective(line, "#include", first))
@@ -70,7 +67,7 @@ bool ReadWithIncludes(const std::string& path, ShaderTarget target, std::string&
             }
             const std::string inc_path = dir + line.substr(q0 + 1, q1 - q0 - 1);
             out += "#line 1\n";
-            if (!ReadWithIncludes(inc_path, target, out, depth + 1))
+            if (!ReadWithIncludes(inc_path, out, depth + 1))
             {
                 fprintf(stderr, "ERROR: Cannot open included file \"%s\" (from \"%s\":%d).\n",
                         inc_path.c_str(), path.c_str(), line_number);
@@ -87,15 +84,10 @@ bool ReadWithIncludes(const std::string& path, ShaderTarget target, std::string&
 }
 } // namespace
 
-const char* ShaderVersionLine(ShaderTarget target)
-{
-    return (target == ShaderTarget::Vulkan) ? "#version 450" : "#version 330 core";
-}
-
-bool LoadShaderSource(const std::string& path, ShaderTarget target, std::string& out)
+bool LoadShaderSource(const std::string& path, std::string& out)
 {
     out.clear();
-    if (!ReadWithIncludes(path, target, out, 0))
+    if (!ReadWithIncludes(path, out, 0))
     {
         fprintf(stderr, "ERROR: Cannot open file \"%s\".\n", path.c_str());
         return false;

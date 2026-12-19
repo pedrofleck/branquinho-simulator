@@ -1,5 +1,4 @@
-#version 330 core
-#include "include/backend.glsl"
+#version 450
 
 // ============================================================================
 // shader_tree_impostor_bake_vertex.glsl - Bake do atlas de impostores das
@@ -10,7 +9,6 @@ layout (location = 0) in vec4 aPos;
 layout (location = 2) in vec2 aUv;
 
 // Push constants compartilhados pelos dois estágios (mesmo bloco nos dois arquivos)
-#ifdef VULKAN
 layout(push_constant) uniform ImpostorBakeConstants
 {
     mat4  u_mvp;
@@ -19,14 +17,9 @@ layout(push_constant) uniform ImpostorBakeConstants
     float u_y_max;
     int   use_tex;
 };
-#else
-uniform mat4  u_mvp;
-uniform float u_y_min;
-uniform float u_y_max;
-#endif
 
-IO_LOCATION(0) out vec2  v_uv;
-IO_LOCATION(1) out float v_h_norm;
+layout(location = 0) out vec2  v_uv;
+layout(location = 1) out float v_h_norm;
 
 void main()
 {

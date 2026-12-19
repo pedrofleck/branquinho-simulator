@@ -110,7 +110,7 @@ private:
     int  m_WaterQuality;         // 0 = Baixa, 1 = Media (padrão), 2 = Alta
     int  m_ShadowQuality;        // 0 = Desligado (padrão), 1 = Baixo, 2 = Alto (placeholder)
 
-    // Recursos OpenGL
+    // Recursos de GPU
     gfx::ProgramHandle m_PanelProgram;
     gfx::ProgramHandle m_TexProgram;
     gfx::ProgramHandle m_BlurProgram;

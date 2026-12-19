@@ -1,16 +1,14 @@
-#version 330 core
-#include "include/backend.glsl"
+#version 450
 
 // ============================================================================
 // shader_ui_texture_fragment.glsl - Imagem do menu com tint, vinheta e
 // escurecimento à esquerda (fundo do menu inicial e cena borrada do pause)
 // ============================================================================
 
-IO_LOCATION(0) in vec2 v_uv;
+layout(location = 0) in vec2 v_uv;
 
-TEXTURE_UNIT(29) sampler2D uTex; // kMenuTextureUnit (menu.cpp)
+layout(set = 1, binding = 29) uniform sampler2D uTex; // kMenuTextureUnit (menu.cpp)
 
-#ifdef VULKAN
 layout(push_constant) uniform UiTextureConstants
 {
     vec4  uTint;
@@ -18,12 +16,6 @@ layout(push_constant) uniform UiTextureConstants
     float uLeftGradient;
     float uAlpha;
 };
-#else
-uniform vec4  uTint;
-uniform float uVignette;
-uniform float uLeftGradient;
-uniform float uAlpha;
-#endif
 
 layout(location = 0) out vec4 fragColor;
 

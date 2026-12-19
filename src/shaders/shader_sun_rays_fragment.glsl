@@ -1,16 +1,14 @@
-#version 330 core
-#include "include/backend.glsl"
+#version 450
 
 // ============================================================================
 // shader_sun_rays_fragment.glsl - God rays, starburst, fantasmas de lente e
 // véu solar a partir da máscara de oclusão (somado à tela com blend aditivo)
 // ============================================================================
 
-IO_LOCATION(0) in vec2 v_uv;
+layout(location = 0) in vec2 v_uv;
 
-TEXTURE_UNIT(28) sampler2D u_occ_tex; // kSunOccTexUnit (lighting.cpp)
+layout(set = 1, binding = 28) uniform sampler2D u_occ_tex; // kSunOccTexUnit (lighting.cpp)
 
-#ifdef VULKAN
 layout(push_constant) uniform SunRaysConstants
 {
     vec3  u_sun_color;
@@ -18,12 +16,6 @@ layout(push_constant) uniform SunRaysConstants
     vec2  u_sun_uv;
     float u_aspect;
 };
-#else
-uniform vec3  u_sun_color;
-uniform float u_strength;
-uniform vec2  u_sun_uv;
-uniform float u_aspect;
-#endif
 
 layout(location = 0) out vec4 FragColor;
 

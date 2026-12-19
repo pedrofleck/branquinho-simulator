@@ -10,7 +10,7 @@
 // layout. Os static_assert garantem que C++ e GLSL não divirjam: ao alterar um
 // bloco, altere os dois lados.
 //
-// Estes blocos são o ponto de partida dos descriptor sets do backend Vulkan
+// Estes blocos formam o set 0 dos descriptor sets do backend Vulkan
 // (ROADMAP_VULKAN.md, Fase 1).
 // ============================================================================
 
@@ -27,10 +27,8 @@
 namespace gfx
 {
 
-// Pontos de ligação (binding points) dos blocos. Em OpenGL 3.3 o shader não
-// declara o binding: gfx::CreateProgramFromFiles liga cada bloco pelo nome. No
-// Vulkan o mesmo número é o binding do set 0, escrito no shader como
-// UNIFORM_BLOCK(n) (src/shaders/include/backend.glsl; o shader_compiler confere).
+// Pontos de ligação (binding points) dos blocos: o binding do set 0 escrito no
+// shader como layout(std140, set = 0, binding = n) (o shader_compiler confere).
 enum UniformBlockBinding : unsigned int
 {
     kLightingBlockBinding = 0,

@@ -1,9 +1,9 @@
 // ============================================================================
 // gfx/uniform_buffer.h - Buffers de uniforms (UBOs) da GPU
 //
-// UniformBuffer encapsula um buffer OpenGL ligado a um binding point fixo
-// (gfx::UniformBlockBinding). É a peça que o backend Vulkan vai substituir por
-// um buffer por frame em voo + descriptor set.
+// UniformBuffer envia um bloco para um binding point fixo (gfx::UniformBlockBinding).
+// O conteúdo vale para os draws seguintes; cada versão vai para a memória
+// temporária do quadro (src/gfx/vulkan/uniform_buffer.cpp).
 //
 // UploadCameraBlock() preenche o CameraBlock (view, projection, posição da
 // câmera e plano de recorte) lido por todos os shaders que incluem

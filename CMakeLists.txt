@@ -8,7 +8,7 @@
 set(SOURCES
   # Módulos principais da aplicação
   src/main.cpp          # Ponto de entrada, loop principal (game loop) e callbacks GLFW
-  src/scene.cpp         # Gerenciamento de malhas OBJ, VAOs/VBOs, texturas e shaders
+  src/scene.cpp         # Malhas OBJ, terreno, árvores, texturas e programa principal da cena
   src/camera.cpp        # Câmera orbital (Look-At) e cálculo das matrizes View e Projection
   src/bus.cpp           # Entidade do ônibus Mascarello Gran Midi e composição da matriz Model
   src/bus_materials.cpp # Tabela de materiais do ônibus (cor, brilho, verniz e textura por material)
@@ -42,18 +42,7 @@ set(SOURCES
   src/miniaudio.c         # Saída de áudio multiplataforma e decodificação de .wav (miniaudio)
 )
 
-# Implementação de cada backend da camada gfx:: (mesma API em include/gfx/).
-set(GFX_OPENGL_SOURCES
-  src/gfx/opengl/device.cpp          # Contexto da GLFW, GLAD, apresentação e informações da GPU
-  src/gfx/opengl/uniform_buffer.cpp  # Uniform buffers (UBOs) ligados aos binding points
-  src/gfx/opengl/object_uniforms.cpp # Estado por objeto (model, material, tint) do programa principal
-  src/gfx/opengl/render_state.cpp    # Estado de rasterização (blend, depth, cull) usado por todo o jogo
-  src/gfx/opengl/mesh.cpp            # Buffers de GPU, malhas (layout de vértices) e chamadas de draw
-  src/gfx/opengl/texture.cpp         # Texturas, samplers e unidades de textura
-  src/gfx/opengl/render_target.cpp   # Alvos de renderização (framebuffers), clears e cópias entre alvos
-  src/gfx/opengl/program.cpp         # Programas de shader e uniforms avulsos
-  src/glad.c                         # Loader de ponteiros de funções da API OpenGL 3.3 Core Profile
-)
+# Backend Vulkan 1.3 da camada gfx:: (API em include/gfx/).
 set(GFX_VULKAN_SOURCES
   src/gfx/vulkan/device.cpp          # Instância, device, swapchain, quadros em voo e validation layers
   src/gfx/vulkan/uniform_buffer.cpp  # Uniform buffers (UBOs)
@@ -76,33 +65,15 @@ set(CMAKE_CXX_STANDARD          20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS        OFF)
 
-# Backend gráfico (ROADMAP_VULKAN.md, Fase 3). Os dois implementam a mesma API
-# gfx:: (include/gfx/). O Vulkan é o padrão; o OpenGL 3.3 continua disponível
-# (presets opengl-*) até ser removido.
-set(BRANQUINHO_GFX_BACKEND "Vulkan" CACHE STRING "Backend gráfico: Vulkan (padrão) ou OpenGL")
-set_property(CACHE BRANQUINHO_GFX_BACKEND PROPERTY STRINGS Vulkan OpenGL)
-if(BRANQUINHO_GFX_BACKEND STREQUAL "Vulkan")
-  list(APPEND SOURCES ${GFX_VULKAN_SOURCES})
-  set(BIN_PREFIX "")
-elseif(BRANQUINHO_GFX_BACKEND STREQUAL "OpenGL")
-  list(APPEND SOURCES ${GFX_OPENGL_SOURCES})
-  set(BIN_PREFIX "OpenGL-") # bin/OpenGL-<Config>/ (mesma profundidade de bin/<Config>/)
-else()
-  message(FATAL_ERROR "BRANQUINHO_GFX_BACKEND deve ser OpenGL ou Vulkan (recebido: ${BRANQUINHO_GFX_BACKEND})")
-endif()
-message(STATUS "Backend gráfico: ${BRANQUINHO_GFX_BACKEND}")
+list(APPEND SOURCES ${GFX_VULKAN_SOURCES})
 
 # O executável precisa ficar dois níveis abaixo da raiz (carrega ../../data e ../../src/shaders).
 if(WIN32)
-  set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_DEBUG          "${PROJECT_SOURCE_DIR}/bin/${BIN_PREFIX}Debug")
-  set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE        "${PROJECT_SOURCE_DIR}/bin/${BIN_PREFIX}Release")
-  set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${PROJECT_SOURCE_DIR}/bin/${BIN_PREFIX}RelWithDebInfo")
+  set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_DEBUG          "${PROJECT_SOURCE_DIR}/bin/Debug")
+  set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE        "${PROJECT_SOURCE_DIR}/bin/Release")
+  set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${PROJECT_SOURCE_DIR}/bin/RelWithDebInfo")
 elseif(UNIX)
-  if(BIN_PREFIX)
-    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/bin/Linux-OpenGL")
-  else()
-    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/bin/Linux")
-  endif()
+  set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/bin/Linux")
 endif()
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
@@ -130,7 +101,7 @@ endforeach()
 # Com -DBRANQUINHO_USE_SYSTEM_DEPS=ON são usados os pacotes instalados no sistema
 # (ex.: pacman/apt/vcpkg) via find_package.
 # =============================================================================
-option(BRANQUINHO_USE_SYSTEM_DEPS "Usa GLFW/GLM instalados no sistema em vez de baixá-los" OFF)
+option(BRANQUINHO_USE_SYSTEM_DEPS "Usa as dependências instaladas no sistema em vez de baixá-las" OFF)
 
 if(BRANQUINHO_USE_SYSTEM_DEPS)
   find_package(glfw3 3.4 CONFIG REQUIRED)
@@ -176,41 +147,34 @@ else()
 endif()
 
 # =============================================================================
-# Shaders -> SPIR-V (Fase 2 do ROADMAP_VULKAN.md)
-#
-# Os shaders de src/shaders/ têm um único fonte para OpenGL 3.3 e Vulkan. O alvo
-# "shaders" (parte do build padrão) compila cada par vertex/fragment para SPIR-V
-# com o glslang em build/<preset>/shaders/ e confere as interfaces (locations,
-# set/binding dos blocos e samplers, push constants) contra os headers C++.
-# O jogo em OpenGL não usa esses arquivos; o build falha se um shader deixar de
-# compilar para Vulkan. O glslang 16.7.0 (BSD/MIT/Apache-2.0) é baixado e
-# compilado na primeira configuração (alguns minutos); com
-# BRANQUINHO_USE_SYSTEM_DEPS=ON usa o pacote do sistema (ex.: glslang-dev).
+# glslang 16.7.0 (BSD/MIT/Apache-2.0): compila os shaders GLSL 450 de src/shaders/
+# para SPIR-V em tempo de execução (ao carregar o jogo e no recarregamento da
+# tecla R) e na validação do build abaixo. Baixado e compilado na primeira
+# configuração; com BRANQUINHO_USE_SYSTEM_DEPS=ON usa o pacote do sistema.
 # =============================================================================
-option(BRANQUINHO_BUILD_SPIRV "Compila os shaders para SPIR-V (Vulkan) durante o build" ON)
-
-# O glslang também é usado pelo backend Vulkan em tempo de execução (compila os
-# shaders ao carregar o jogo e no recarregamento da tecla R).
-if(BRANQUINHO_BUILD_SPIRV OR BRANQUINHO_GFX_BACKEND STREQUAL "Vulkan")
-  if(BRANQUINHO_USE_SYSTEM_DEPS)
-    find_package(glslang CONFIG REQUIRED)
-  else()
-    set(ENABLE_OPT               OFF CACHE BOOL "" FORCE) # sem spirv-opt (dispensa o SPIRV-Tools)
-    set(ENABLE_HLSL              OFF CACHE BOOL "" FORCE)
-    set(ENABLE_GLSLANG_BINARIES  OFF CACHE BOOL "" FORCE)
-    set(GLSLANG_TESTS            OFF CACHE BOOL "" FORCE)
-    set(GLSLANG_ENABLE_INSTALL   OFF CACHE BOOL "" FORCE)
-    set(BUILD_EXTERNAL           OFF CACHE BOOL "" FORCE)
-    FetchContent_Declare(glslang
-      URL      https://github.com/KhronosGroup/glslang/archive/refs/tags/16.7.0.zip
-      URL_HASH SHA256=f16362de0b23b8e9f5fa14f68847fdb0f70184c125347b291bbfaedcc70e7ff3
-    )
-    FetchContent_MakeAvailable(glslang)
-  endif()
+if(BRANQUINHO_USE_SYSTEM_DEPS)
+  find_package(glslang CONFIG REQUIRED)
+else()
+  set(ENABLE_OPT               OFF CACHE BOOL "" FORCE) # sem spirv-opt (dispensa o SPIRV-Tools)
+  set(ENABLE_HLSL              OFF CACHE BOOL "" FORCE)
+  set(ENABLE_GLSLANG_BINARIES  OFF CACHE BOOL "" FORCE)
+  set(GLSLANG_TESTS            OFF CACHE BOOL "" FORCE)
+  set(GLSLANG_ENABLE_INSTALL   OFF CACHE BOOL "" FORCE)
+  set(BUILD_EXTERNAL           OFF CACHE BOOL "" FORCE)
+  FetchContent_Declare(glslang
+    URL      https://github.com/KhronosGroup/glslang/archive/refs/tags/16.7.0.zip
+    URL_HASH SHA256=f16362de0b23b8e9f5fa14f68847fdb0f70184c125347b291bbfaedcc70e7ff3
+  )
+  FetchContent_MakeAvailable(glslang)
 endif()
 
-if(BRANQUINHO_BUILD_SPIRV)
+# Validação dos shaders no build: o alvo "shaders" (parte do build padrão) compila
+# cada par vertex/fragment para SPIR-V em build/<preset>/shaders/ e confere as
+# interfaces (locations, set/binding dos blocos e samplers, push constants)
+# contra os headers C++; o build falha se um shader deixar de compilar.
+option(BRANQUINHO_BUILD_SPIRV "Valida os shaders (compilação para SPIR-V) durante o build" ON)
 
+if(BRANQUINHO_BUILD_SPIRV)
   add_executable(shader_compiler tools/shader_compiler.cpp src/gfx/shader_source.cpp src/gfx/spirv_compiler.cpp)
   target_include_directories(shader_compiler PRIVATE ${PROJECT_SOURCE_DIR}/include)
   target_link_libraries(shader_compiler PRIVATE
@@ -283,7 +247,7 @@ if(BRANQUINHO_BUILD_SPIRV)
 endif()
 
 # =============================================================================
-# Dependências do backend Vulkan
+# Dependências do Vulkan
 #
 # Não é preciso o Vulkan SDK para compilar: Vulkan-Headers, volk (carrega a
 # vulkan-1.dll / libvulkan.so do driver em tempo de execução, sem biblioteca de
@@ -292,51 +256,46 @@ endif()
 # só é necessário para as validation layers, ligadas automaticamente no Debug.
 # O Vulkan Memory Allocator (VMA) gerencia a memória das imagens e buffers.
 # =============================================================================
-if(BRANQUINHO_GFX_BACKEND STREQUAL "Vulkan")
-  if(BRANQUINHO_USE_SYSTEM_DEPS)
-    find_package(VulkanHeaders CONFIG REQUIRED)
-    find_package(volk CONFIG REQUIRED)
-    find_package(vk-bootstrap CONFIG REQUIRED)
-    find_package(VulkanMemoryAllocator CONFIG REQUIRED)
-  else()
-    # Vulkan-Headers 1.4.370 (Apache-2.0 / MIT)
-    FetchContent_Declare(VulkanHeaders
-      URL      https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/vulkan-sdk-1.4.370.0.zip
-      URL_HASH SHA256=fb72bd3129c0c6618b69e997c9bbd2fb5482fe056933beee256575c2ebde72c8
-    )
-    FetchContent_MakeAvailable(VulkanHeaders)
+if(BRANQUINHO_USE_SYSTEM_DEPS)
+  find_package(VulkanHeaders CONFIG REQUIRED)
+  find_package(volk CONFIG REQUIRED)
+  find_package(vk-bootstrap CONFIG REQUIRED)
+  find_package(VulkanMemoryAllocator CONFIG REQUIRED)
+else()
+  # Vulkan-Headers 1.4.370 (Apache-2.0 / MIT)
+  FetchContent_Declare(VulkanHeaders
+    URL      https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/vulkan-sdk-1.4.370.0.zip
+    URL_HASH SHA256=fb72bd3129c0c6618b69e997c9bbd2fb5482fe056933beee256575c2ebde72c8
+  )
+  FetchContent_MakeAvailable(VulkanHeaders)
 
-    # volk 1.4.370 (MIT)
-    set(VOLK_PULL_IN_VULKAN ON  CACHE BOOL "" FORCE)
-    set(VOLK_INSTALL        OFF CACHE BOOL "" FORCE)
-    FetchContent_Declare(volk
-      URL      https://github.com/zeux/volk/archive/refs/tags/vulkan-sdk-1.4.370.0.zip
-      URL_HASH SHA256=0b30e9282d39ec23d70947cf7a138c5304057c6dabd876972ef2a4d093a66815
-    )
+  # volk 1.4.370 (MIT)
+  set(VOLK_PULL_IN_VULKAN ON  CACHE BOOL "" FORCE)
+  set(VOLK_INSTALL        OFF CACHE BOOL "" FORCE)
+  FetchContent_Declare(volk
+    URL      https://github.com/zeux/volk/archive/refs/tags/vulkan-sdk-1.4.370.0.zip
+    URL_HASH SHA256=0b30e9282d39ec23d70947cf7a138c5304057c6dabd876972ef2a4d093a66815
+  )
 
-    # vk-bootstrap 1.4.370 (MIT), sobre os mesmos Vulkan-Headers
-    set(VK_BOOTSTRAP_TEST    OFF CACHE BOOL "" FORCE)
-    set(VK_BOOTSTRAP_INSTALL OFF CACHE BOOL "" FORCE)
-    FetchContent_Declare(vk-bootstrap
-      URL      https://github.com/charles-lunarg/vk-bootstrap/archive/refs/tags/v1.4.370.zip
-      URL_HASH SHA256=aa76ee389189aa9b8fd203e2daf9106b4c9057b55387e2a7a8ce2a02056ed7da
-    )
+  # vk-bootstrap 1.4.370 (MIT), sobre os mesmos Vulkan-Headers
+  set(VK_BOOTSTRAP_TEST    OFF CACHE BOOL "" FORCE)
+  set(VK_BOOTSTRAP_INSTALL OFF CACHE BOOL "" FORCE)
+  FetchContent_Declare(vk-bootstrap
+    URL      https://github.com/charles-lunarg/vk-bootstrap/archive/refs/tags/v1.4.370.zip
+    URL_HASH SHA256=aa76ee389189aa9b8fd203e2daf9106b4c9057b55387e2a7a8ce2a02056ed7da
+  )
 
-    # Vulkan Memory Allocator 3.5.0 (MIT), só headers
-    set(VMA_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
-    FetchContent_Declare(VulkanMemoryAllocator
-      URL      https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/archive/refs/tags/v3.5.0.zip
-      URL_HASH SHA256=9674db0a02fa45a55894c1d277d8474a4e0064459dc8b44afbbe83ce0a0dda46
-    )
-    FetchContent_MakeAvailable(volk vk-bootstrap VulkanMemoryAllocator)
-  endif()
+  # Vulkan Memory Allocator 3.5.0 (MIT), só headers
+  set(VMA_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+  FetchContent_Declare(VulkanMemoryAllocator
+    URL      https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/archive/refs/tags/v3.5.0.zip
+    URL_HASH SHA256=9674db0a02fa45a55894c1d277d8474a4e0064459dc8b44afbbe83ce0a0dda46
+  )
+  FetchContent_MakeAvailable(volk vk-bootstrap VulkanMemoryAllocator)
 endif()
 
 set(THREADS_PREFER_PTHREAD_FLAG ON)
 find_package(Threads REQUIRED)
-if(BRANQUINHO_GFX_BACKEND STREQUAL "OpenGL")
-  find_package(OpenGL REQUIRED)
-endif()
 
 # =============================================================================
 # Executável
@@ -358,15 +317,11 @@ target_link_libraries(${EXECUTABLE_NAME} PRIVATE
   Threads::Threads
   ${CMAKE_DL_LIBS}
 )
-if(BRANQUINHO_GFX_BACKEND STREQUAL "Vulkan")
-  # VK_NO_PROTOTYPES: as funções vêm do volk (volkLoadInstance/volkLoadDevice).
-  target_compile_definitions(${EXECUTABLE_NAME} PRIVATE VK_NO_PROTOTYPES)
-  target_link_libraries(${EXECUTABLE_NAME} PRIVATE
-    Vulkan::Headers volk::volk vk-bootstrap::vk-bootstrap GPUOpen::VulkanMemoryAllocator
-    glslang::glslang glslang::SPIRV glslang::glslang-default-resource-limits)
-else()
-  target_link_libraries(${EXECUTABLE_NAME} PRIVATE OpenGL::GL)
-endif()
+# VK_NO_PROTOTYPES: as funções do Vulkan vêm do volk (volkLoadInstance/volkLoadDevice).
+target_compile_definitions(${EXECUTABLE_NAME} PRIVATE VK_NO_PROTOTYPES)
+target_link_libraries(${EXECUTABLE_NAME} PRIVATE
+  Vulkan::Headers volk::volk vk-bootstrap::vk-bootstrap GPUOpen::VulkanMemoryAllocator
+  glslang::glslang glslang::SPIRV glslang::glslang-default-resource-limits)
 
 # Embute a biblioteca padrão C++ e o runtime do GCC no executável. No Windows
 # isso evita carregar um libstdc++-6.dll incompatível de outro MinGW no PATH

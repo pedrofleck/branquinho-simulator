@@ -93,14 +93,14 @@ Manter exatamente a mesma assinatura pública das funções (`TextRendering_Prin
    - Aumentar o tamanho inicial do `textVBO` em `TextRendering_Init()` para comportar um lote de até `kMaxCharsPerBatch = 256` caracteres (`256 * 24 * sizeof(float)` ≈ `24 KB`).
    - Em `PrintStringRaw`, usar um `static std::vector<float> batch_verts` (ou array fixo na stack) e acumular os `6` vértices `(x, y, s, t)` de cada glifo encontrado.
 2. **Flush único por string (ou a cada 256 chars)**:
-   - Configurar o estado OpenGL **uma única vez** antes do draw (`glEnable(GL_BLEND)`, `glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)`, `glPolygonMode(GL_FRONT_AND_BACK, GL_FILL)`, `glDepthFunc(GL_ALWAYS)`, `glUseProgram(textprogram_id)`, `glBindVertexArray(textVAO)`).
+   - Configurar o estado de renderização **uma única vez** antes do draw (`gfx::SetBlendMode(gfx::BlendMode::Alpha)`, `gfx::SetDepthCompare(gfx::CompareOp::Always)`, `gfx::UseProgram` do programa de texto).
    - Fazer um único `glBufferSubData(GL_ARRAY_BUFFER, 0, batch_verts.size() * sizeof(float), batch_verts.data())`.
    - Chamar `glDrawArrays(GL_TRIANGLES, 0, char_count * 6)`.
    - Restaurar `glBindVertexArray(0)`, `glUseProgram(0)`, `glDepthFunc(GL_LESS)`, `glDisable(GL_BLEND)`.
 
 ### Arquivos envolvidos e ganho esperado
 - **Arquivos**: `src/textrendering.cpp` (apenas 1 arquivo, zero impacto no restante do código).
-- **Ganho esperado**: reduz ~20–50 draw calls por frase para **1 única draw call** por string, eliminando centenas de trocas de estado OpenGL quando menus, `F9` ou editores estão visíveis.
+- **Ganho esperado**: reduz ~20–50 draw calls por frase para **1 única draw call** por string, eliminando centenas de trocas de estado quando menus, `F9` ou editores estão visíveis.
 
 ---
 

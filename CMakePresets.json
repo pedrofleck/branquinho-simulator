@@ -3,13 +3,12 @@
   "configurePresets": [
     {
       "name": "mingw",
-      "displayName": "Vulkan (MinGW - RelWithDebInfo)",
+      "displayName": "MinGW - RelWithDebInfo",
       "generator": "MinGW Makefiles",
       "binaryDir": "${sourceDir}/build/vulkan",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
-        "CMAKE_EXPORT_COMPILE_COMMANDS": "TRUE",
-        "BRANQUINHO_GFX_BACKEND": "Vulkan"
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "TRUE"
       },
       "condition": {
         "type": "equals",
@@ -19,7 +18,7 @@
     },
     {
       "name": "mingw-debug",
-      "displayName": "Vulkan (MinGW - Debug)",
+      "displayName": "MinGW - Debug",
       "inherits": "mingw",
       "binaryDir": "${sourceDir}/build/vulkan-debug",
       "cacheVariables": {
@@ -28,13 +27,12 @@
     },
     {
       "name": "linux",
-      "displayName": "Vulkan (Linux - RelWithDebInfo)",
+      "displayName": "Linux - RelWithDebInfo",
       "generator": "Unix Makefiles",
       "binaryDir": "${sourceDir}/build/vulkan-linux",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
-        "CMAKE_EXPORT_COMPILE_COMMANDS": "TRUE",
-        "BRANQUINHO_GFX_BACKEND": "Vulkan"
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "TRUE"
       },
       "condition": {
         "type": "equals",
@@ -44,59 +42,9 @@
     },
     {
       "name": "linux-debug",
-      "displayName": "Vulkan (Linux - Debug)",
+      "displayName": "Linux - Debug",
       "inherits": "linux",
       "binaryDir": "${sourceDir}/build/vulkan-linux-debug",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug"
-      }
-    },
-    {
-      "name": "opengl-mingw",
-      "displayName": "OpenGL (MinGW - RelWithDebInfo)",
-      "generator": "MinGW Makefiles",
-      "binaryDir": "${sourceDir}/build/opengl",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
-        "CMAKE_EXPORT_COMPILE_COMMANDS": "TRUE",
-        "BRANQUINHO_GFX_BACKEND": "OpenGL"
-      },
-      "condition": {
-        "type": "equals",
-        "lhs": "${hostSystemName}",
-        "rhs": "Windows"
-      }
-    },
-    {
-      "name": "opengl-mingw-debug",
-      "displayName": "OpenGL (MinGW - Debug)",
-      "inherits": "opengl-mingw",
-      "binaryDir": "${sourceDir}/build/opengl-debug",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug"
-      }
-    },
-    {
-      "name": "opengl-linux",
-      "displayName": "OpenGL (Linux - RelWithDebInfo)",
-      "generator": "Unix Makefiles",
-      "binaryDir": "${sourceDir}/build/opengl-linux",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
-        "CMAKE_EXPORT_COMPILE_COMMANDS": "TRUE",
-        "BRANQUINHO_GFX_BACKEND": "OpenGL"
-      },
-      "condition": {
-        "type": "equals",
-        "lhs": "${hostSystemName}",
-        "rhs": "Linux"
-      }
-    },
-    {
-      "name": "opengl-linux-debug",
-      "displayName": "OpenGL (Linux - Debug)",
-      "inherits": "opengl-linux",
-      "binaryDir": "${sourceDir}/build/opengl-linux-debug",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug"
       }
@@ -105,7 +53,7 @@
   "buildPresets": [
     {
       "name": "build",
-      "displayName": "Build Vulkan",
+      "displayName": "Build",
       "configurePreset": "mingw",
       "environment": {
         "MAKEFLAGS": "-j$env{NUMBER_OF_PROCESSORS}"
@@ -113,7 +61,7 @@
     },
     {
       "name": "build-debug",
-      "displayName": "Build Vulkan (Debug)",
+      "displayName": "Build (Debug)",
       "configurePreset": "mingw-debug",
       "environment": {
         "MAKEFLAGS": "-j$env{NUMBER_OF_PROCESSORS}"
@@ -121,39 +69,13 @@
     },
     {
       "name": "build-linux",
-      "displayName": "Build Vulkan (Linux)",
+      "displayName": "Build (Linux)",
       "configurePreset": "linux"
     },
     {
       "name": "build-linux-debug",
-      "displayName": "Build Vulkan (Linux, Debug)",
+      "displayName": "Build (Linux, Debug)",
       "configurePreset": "linux-debug"
-    },
-    {
-      "name": "build-opengl",
-      "displayName": "Build OpenGL",
-      "configurePreset": "opengl-mingw",
-      "environment": {
-        "MAKEFLAGS": "-j$env{NUMBER_OF_PROCESSORS}"
-      }
-    },
-    {
-      "name": "build-opengl-debug",
-      "displayName": "Build OpenGL (Debug)",
-      "configurePreset": "opengl-mingw-debug",
-      "environment": {
-        "MAKEFLAGS": "-j$env{NUMBER_OF_PROCESSORS}"
-      }
-    },
-    {
-      "name": "build-opengl-linux",
-      "displayName": "Build OpenGL (Linux)",
-      "configurePreset": "opengl-linux"
-    },
-    {
-      "name": "build-opengl-linux-debug",
-      "displayName": "Build OpenGL (Linux, Debug)",
-      "configurePreset": "opengl-linux-debug"
     }
   ]
 }

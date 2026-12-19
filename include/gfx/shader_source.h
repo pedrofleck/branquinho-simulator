@@ -1,16 +1,13 @@
 // ============================================================================
-// gfx/shader_source.h - Leitura dos shaders de arquivo para cada backend
+// gfx/shader_source.h - Leitura dos shaders de arquivo (#include)
 //
-// Os shaders de src/shaders/ têm um único fonte para OpenGL e Vulkan
-// (ROADMAP_VULKAN.md, Fase 2). Ao carregar um arquivo:
-//   - diretivas #include "caminho" (relativas ao arquivo que inclui) são
-//     expandidas aqui, com #line para manter os números de linha dos logs;
-//   - a linha #version do arquivo principal é trocada pela do alvo:
-//     "#version 330 core" no OpenGL e "#version 450" no Vulkan (onde o
-//     glslang define a macro VULKAN; ver src/shaders/include/backend.glsl).
+// Os shaders de src/shaders/ são GLSL 450 para Vulkan. Ao carregar um arquivo,
+// as diretivas #include "caminho" (relativas ao arquivo que inclui) são
+// expandidas aqui, com #line para manter os números de linha dos logs. Um
+// #version só é aceito no arquivo principal.
 //
-// Não depende do OpenGL: é usado também pela ferramenta tools/shader_compiler.cpp,
-// que gera o SPIR-V durante o build.
+// Usado pelo backend Vulkan (via gfx::CompileSpirvProgram) e pela ferramenta
+// tools/shader_compiler.cpp, que valida os shaders durante o build.
 // ============================================================================
 
 #ifndef _GFX_SHADER_SOURCE_H
@@ -21,19 +18,9 @@
 namespace gfx
 {
 
-enum class ShaderTarget
-{
-    OpenGL33,
-    Vulkan,
-};
-
-// Linha #version usada para o alvo (sem a quebra de linha).
-const char* ShaderVersionLine(ShaderTarget target);
-
-// Lê o arquivo, expande os #include e ajusta o #version. Retorna false (e
-// imprime o motivo em stderr) se algum arquivo não puder ser aberto ou se um
-// #include estiver malformado.
-bool LoadShaderSource(const std::string& path, ShaderTarget target, std::string& out);
+// Lê o arquivo e expande os #include. Retorna false (e imprime o motivo em
+// stderr) se algum arquivo não puder ser aberto ou se um #include estiver malformado.
+bool LoadShaderSource(const std::string& path, std::string& out);
 
 } // namespace gfx
 

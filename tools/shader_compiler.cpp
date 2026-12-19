@@ -7,7 +7,7 @@
 //      caminho do backend Vulkan em tempo de execução: gfx::LoadShaderSource,
 //      #version 450, glslang com Vulkan 1.3 / SPIR-V 1.6), o que confere as
 //      interfaces entre estágios (location e tipo);
-//   3. confere por reflexão as regras de include/gfx e src/shaders/include/backend.glsl:
+//   3. confere por reflexão as regras de include/gfx (ver AGENTS.md):
 //      - blocos de uniforms no set 0, com o binding e o tamanho de
 //        gfx/uniform_blocks.h;
 //      - samplers no set 1, binding = unidade de textura (< 47, a unidade de

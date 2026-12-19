@@ -178,7 +178,7 @@ Ficou para a Fase 3: no backend Vulkan, `SetUniform` escreve no offset do membro
 
 ### Fase 3 — Implementar o Backend Vulkan 1.3 com Paridade 1:1 (3 a 5 semanas)
 
-**Andamento (por passos, cada um compilando e rodando nos dois backends):**
+**Andamento (por passos; até a remoção do OpenGL, cada um compilava e rodava nos dois backends):**
 1. ✅ **Estrutura e device.**
    - O backend é escolhido na compilação (`BRANQUINHO_GFX_BACKEND=OpenGL|Vulkan`, presets `vulkan-*`, executável em `bin/Vulkan-<Config>/`). Os dois implementam a mesma API `gfx::`, em `src/gfx/opengl/` e `src/gfx/vulkan/`; as partes comuns ficam em `src/gfx/` (`shader_source`, `scene_uniforms`, `mesh_common`).
    - Janela e apresentação passaram para a camada: `gfx::ConfigureWindowHints`, `InitializeDevice(window)`, `Present`, `SetVsync` e `ShutdownDevice` substituem os hints de contexto, `glfwSwapBuffers` e `glfwSwapInterval` em `main.cpp`, `splash.cpp` e `menu.cpp`.
@@ -217,24 +217,26 @@ Ficou para a Fase 3: no backend Vulkan, `SetUniform` escreve no offset do membro
    - **Por capturas automáticas comparadas com o OpenGL:** menus, dia, noite, vista lateral, lago com e sem MSAA e menu de pausa.
    - **Manualmente:** retrovisores, god rays e oclusão do Sol, faróis à noite, editores F4/F5, splash com fade, redimensionamento e troca de resolução.
 
-   Com a verificação concluída, **o Vulkan passou a ser o backend padrão**:
-   - presets `mingw`/`linux` (e `-debug`), executável em `bin/<Config>/`;
-   - o OpenGL continua nos presets `opengl-*`, com executável em `bin/OpenGL-<Config>/`.
+   Com a verificação concluída, **o Vulkan passou a ser o backend padrão** (presets `mingw`/`linux` e `-debug`, executável em `bin/<Config>/`), com o OpenGL ainda disponível nos presets `opengl-*`.
 
-   Falta só remover o OpenGL, depois de um período jogando no Vulkan.
+   ✅ **Depois disso, o backend OpenGL foi removido:**
+   - saíram `src/gfx/opengl/`, `glad`/`KHR`, a opção `BRANQUINHO_GFX_BACKEND`, os presets `opengl-*`, `gfx::GetBackend`/`GetBackendName` e as funções `GetNative*`;
+   - os shaders passaram a ser GLSL 450 puros: `include/backend.glsl` e suas macros (`IO_LOCATION`, `UNIFORM_BLOCK`, `TEXTURE_UNIT`, `VERTEX_INDEX`) e os ramos `#ifdef VULKAN` / `#else` deram lugar a `layout(location/set/binding)` e `layout(push_constant)` explícitos, e `gfx::LoadShaderSource` não troca mais o `#version`;
+   - o glslang passou a ser dependência obrigatória (compila os shaders em tempo de execução); o alvo `shaders` continua validando as interfaces no build;
+   - a API `gfx::` ainda segue o modelo do OpenGL (estado global, "atualiza e desenha", origem embaixo nos alvos offscreen); as convenções do passo 2 continuam valendo.
 
    Corrigido nesta etapa:
    - **Pincel do editor F5 deslocado:** o editor usava `glfwGetCurrentContext()`, que é nulo no Vulkan, para obter o tamanho da janela.
    - **Engasgo de alguns segundos depois de redimensionar a janela:** os alvos recriados a cada evento só eram liberados quando um quadro terminasse. Agora imagens que a GPU nunca usou, ou cujo último quadro já terminou, são destruídas na hora.
    - **Troca de resolução em tela cheia que voltava ao modo nativo** (também no OpenGL): o "fullscreen exclusive" automático do driver restaurava o modo antigo.
      - **Vulkan:** a swapchain usa `VK_EXT_full_screen_exclusive` com `DISALLOWED`, e o modo do monitor fica só com a GLFW.
-     - **OpenGL:** não há API para desligar esse comportamento, então `ApplyVideoMode` passa pelo modo janela antes de trocar. Esse contorno sai junto com o backend OpenGL.
+     - **OpenGL** e **Vulkan sem a extensão:** não há como desligar esse comportamento, então `ApplyVideoMode` passa pelo modo janela antes de trocar (`gfx::FullscreenModeChangeNeedsWindowedStep`).
      - **Futuro:** o modelo dos jogos atuais é tela cheia sem bordas na resolução nativa, com escala de renderização em vez de troca de modo de vídeo.
 5. ⬜ **Paridade:**
    - editor de terreno (`UpdateTexture` em ring buffer de staging);
    - redimensionamento e tela cheia;
    - zero erros de validação;
-   - comparação de capturas OpenGL × Vulkan em todos os cenários.
+   - capturas de referência de todos os cenários (feitas com o OpenGL antes da remoção, ou com versões anteriores do Vulkan).
 
 Com a camada `gfx::` isolada e os shaders em SPIR-V, o backend Vulkan entra em um grafo explícito de passadas por frame:
 

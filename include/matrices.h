@@ -15,8 +15,8 @@
 //     multiplica sobre M).
 //   - Matrix_Perspective/Matrix_Orthographic recebem near/far NEGATIVOS (z da
 //     câmera, que olha para -Z), enquanto o GLM espera distâncias positivas.
-//   - As projeções usam profundidade NDC em [-1, 1] (OpenGL). Quando o backend
-//     Vulkan entrar, use as variantes _ZO do GLM em vez de mudar estas funções.
+//   - As projeções usam profundidade NDC em [-1, 1], como no OpenGL; o Vulkan
+//     mantém essa faixa com VK_EXT_depth_clip_control (src/gfx/vulkan/pipeline.cpp).
 // ============================================================================
 
 #include <cmath>

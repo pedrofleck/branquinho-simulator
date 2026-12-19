@@ -1,5 +1,4 @@
-#version 330 core
-#include "include/backend.glsl"
+#version 450
 
 // ============================================================================
 // shader_stop_marker_fragment.glsl - Marcador da parada
@@ -7,10 +6,9 @@
 // u_mode: 0 = cilindro de luz com raios verticais, 1 = anel luminoso no chão.
 // ============================================================================
 
-IO_LOCATION(0) in vec2 v_uv;
+layout(location = 0) in vec2 v_uv;
 
 // Push constants compartilhados pelos dois estágios (mesmo bloco nos dois arquivos)
-#ifdef VULKAN
 layout(push_constant) uniform StopMarkerConstants
 {
     mat4  u_mvp;
@@ -18,11 +16,6 @@ layout(push_constant) uniform StopMarkerConstants
     float u_alpha;
     int   u_mode;
 };
-#else
-uniform float u_time;
-uniform float u_alpha;
-uniform int   u_mode;
-#endif
 
 layout(location = 0) out vec4 FragColor;
 

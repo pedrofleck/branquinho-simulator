@@ -142,8 +142,8 @@ bool CompileSpirvProgram(const std::string& vertex_path, const std::string& frag
 
     StageSource vs_source{ std::string(), vertex_path };
     StageSource fs_source{ std::string(), fragment_path };
-    if (!LoadShaderSource(vertex_path, ShaderTarget::Vulkan, vs_source.text) ||
-        !LoadShaderSource(fragment_path, ShaderTarget::Vulkan, fs_source.text))
+    if (!LoadShaderSource(vertex_path, vs_source.text) ||
+        !LoadShaderSource(fragment_path, fs_source.text))
         return false;
 
     const EShMessages messages = static_cast<EShMessages>(EShMsgSpvRules | EShMsgVulkanRules);
