@@ -72,11 +72,20 @@ Bus::Bus(){
     tachometer_angle  = 0.0f;
     gauges_initialized = false;
     turn = 0;
-    air_resistance = 0.002f;
-    rolling_resistance = 0.5f;
-    engine_power = 2.0f;
-    engine_specific_power = 15.0f; // ~220 kW / 15 t, típico de um ônibus urbano
-    engine_max_accel      = 4.0f;  // sobe rampas de até ~20° em baixa velocidade
+    // Resistências por massa: ar = ½ρ·Cd·A/m (Cd ~0,65, A ~7,5 m², 11,5 t) e rolamento
+    // (pneus + perdas na transmissão, Crr ~0,015)
+    air_resistance     = 0.0004f;
+    rolling_resistance = 0.15f;
+
+    throttle_position     = 0.0f;
+    throttle_rise_rate    = 4.0f;  // fundo em 0,25 s
+    throttle_release_rate = 6.0f;
+    engine_cranking       = false;
+    engine_rpm            = 0.0f;
+    engine_load           = 0.0f;
+    transmission_gear     = 1;
+    transmission_neutral  = true;
+    clutch_engagement     = 0.0f;
 
     // Physics
     speed = 0.0f;
@@ -490,6 +499,12 @@ void Bus::ApplyPhysicsState(float dt)
     const glm::vec3 fwd = R * glm::vec3(forward_local);
     speed = glm::dot(st.linear_velocity, fwd);
 
+    engine_rpm           = st.engine_rpm;
+    engine_load          = st.engine_load;
+    transmission_gear    = st.gear;
+    transmission_neutral = st.neutral;
+    clutch_engagement    = st.clutch;
+
     float* offsets[4] = { &wheel_offset_fl, &wheel_offset_fr, &wheel_offset_rl, &wheel_offset_rr };
     for (int i = 0; i < 4; ++i)
         *offsets[i] = (st.attach_height - st.suspension_length[i]) / scale.y;
@@ -570,6 +585,10 @@ void Bus::UpdatePos(double deltaT){
     handbrake_active  = handbrake_engaged || keySpace;
     is_burnout_active = engine_on && throttle_active && handbrake_active && std::fabs(speed) < 0.8f;
 
+    // --- Pedal do acelerador: rampa (a carga do motor não salta de 0 a 100%) ---
+    if (throttle_active) throttle_position = std::min(1.0f, throttle_position + throttle_rise_rate * dt);
+    else                 throttle_position = std::max(0.0f, throttle_position - throttle_release_rate * dt);
+
     // --- Força do freio: sobe devagar até o limite, cai rápido ao soltar ---
     if (brake_pedal) brake_force = std::min(brake_max, brake_force + brake_rise_rate * dt);
     else             brake_force = std::max(0.0f,      brake_force - brake_release_rate * dt);
@@ -587,17 +606,17 @@ void Bus::UpdatePos(double deltaT){
     // --- Física (Jolt): tração, freios, suspensão, pneus, meio-fio e guarda-corpos ---
     EnsurePhysics();
     BusPhysicsInput in;
-    in.throttle              = throttle_active;
+    in.throttle              = throttle_position;
+    in.engine_on             = engine_on;
+    in.cranking              = engine_cranking;
     in.gear                  = gear;
     // Parado com o freio pressionado ou o freio de mão puxado: o motor não move o ônibus
-    // (com o freio de mão e o acelerador, só as rodas traseiras giram: burnout)
+    // (com o freio de mão e o acelerador, só as rodas traseiras giram: burnout).
+    // Nesse caso a embreagem automática fica aberta e o motor gira em vazio.
     in.block_drive           = brake_hold || (handbrake_active && std::fabs(speed) < 0.05f);
     in.brake                 = brake_hold ? 1.0f : brake_force / brake_max;
     in.handbrake             = handbrake_force / handbrake_max;
     in.steer_angle           = steering_angle;
-    in.engine_specific_power = engine_specific_power;
-    in.engine_min_accel      = engine_power;
-    in.engine_max_accel      = engine_max_accel;
     in.rolling_resistance    = rolling_resistance;
     in.air_resistance        = air_resistance;
 

@@ -46,6 +46,8 @@ constexpr float kWheelMass           = 120.0f;   // kg (inércia da roda)
 constexpr float kGroundFriction      = 0.8f;     // combinada com o atrito do pneu (raiz do produto)
 constexpr float kMaxPitchRoll        = 35.0f * JPH::JPH_PI / 180.0f; // trava contra capotar
 constexpr float kSettleSeconds       = 1.5f;     // assentamento na criação
+// Aceleração máxima que os pneus traseiros transmitem (tração ou freio-motor), m/s²
+constexpr float kMaxTractionAccel    = 4.0f;
 
 constexpr JPH::ObjectLayer kLayerStatic = 0;
 constexpr JPH::ObjectLayer kLayerMoving = 1;
@@ -176,6 +178,7 @@ struct BusPhysics::Impl
     JPH::Ref<JPH::VehicleConstraint>    vehicle;
     JPH::Ref<GroundTester>              tester;
     JPH::WheeledVehicleController*      controller = nullptr;
+    BusDrivetrain                       drivetrain;
 
     struct Snapshot
     {
@@ -228,14 +231,21 @@ void BusPhysics::Impl::Step(const BusPhysicsInput& in)
             rear_contact |= c;
     }
 
-    // Tração: curva de potência constante de bus.cpp, aplicada no eixo traseiro ao
-    // nível do chão (a carroceria empina ao acelerar e afunda ao frear).
+    // Tração: motor + embreagem + câmbio (bus_drivetrain.cpp), na velocidade atual das
+    // rodas; a força vai no eixo traseiro ao nível do chão (a carroceria empina ao
+    // acelerar e afunda ao frear) e é limitada pela aderência dos pneus.
+    DrivetrainInput dti;
+    dti.throttle    = in.throttle;
+    dti.engine_on   = in.engine_on;
+    dti.cranking    = in.cranking;
+    dti.direction   = in.gear;
+    dti.output_held = in.block_drive;
+    dti.grade       = static_cast<float>(in.gear) * forward.GetY(); // + = subida no sentido da marcha
+    const float drive_force = drivetrain.Step(h, dti, speed, setup.wheel_radius);
     float a_drive = 0.0f;
-    if (in.throttle && !in.block_drive && rear_contact)
+    if (rear_contact && drive_force != 0.0f)
     {
-        const float a = std::clamp(in.engine_specific_power / std::max(std::fabs(speed), 0.1f),
-                                   in.engine_min_accel, in.engine_max_accel);
-        a_drive = static_cast<float>(in.gear) * a;
+        a_drive = std::clamp(drive_force / m, -kMaxTractionAccel, kMaxTractionAccel);
         bodies.AddForce(id, forward * (m * a_drive), origin);
     }
 
@@ -315,6 +325,11 @@ void BusPhysics::Impl::RefreshState(float alpha)
         state.wheel_contact[i]     = w->HasContact();
         state.contact_position[i]  = w->HasContact() ? ToG(w->GetContactPosition()) : glm::vec3(0.0f);
     }
+    state.engine_rpm  = drivetrain.EngineRpm();
+    state.engine_load = drivetrain.Load();
+    state.gear        = drivetrain.Gear();
+    state.neutral     = drivetrain.IsNeutral();
+    state.clutch      = drivetrain.Clutch();
 }
 
 BusPhysics::BusPhysics() : m(std::make_unique<Impl>()) {}

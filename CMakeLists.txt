@@ -12,6 +12,7 @@ set(SOURCES
   src/camera.cpp        # Câmera orbital (Look-At) e cálculo das matrizes View e Projection
   src/bus.cpp           # Entidade do ônibus Mascarello Gran Midi e composição da matriz Model
   src/bus_physics.cpp   # Física do ônibus com o Jolt (corpo rígido, suspensão e pneus; passo fixo)
+  src/bus_drivetrain.cpp # Motor MWM 6.12 TCE, embreagem automática e câmbio Eaton FSB-6406 A
   src/bus_materials.cpp # Tabela de materiais do ônibus (cor, brilho, verniz e textura por material)
   src/lighting.cpp      # Dinâmica de iluminação solar (hora do dia), céu e névoa exponencial
   src/skybox.cpp        # Skybox equiretangular HDR dinâmico para ciclo de 24 horas + mapa estelar NASA

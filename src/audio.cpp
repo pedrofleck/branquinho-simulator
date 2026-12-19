@@ -3,8 +3,9 @@
 //
 // Arquitetura:
 //   Thread principal (Update, a cada quadro, com Delta T):
-//     estado do motor (desligado / partida / ligado / desligando), câmbio
-//     automático virtual, RPM, carga e posição do som em relação à câmera.
+//     estado do motor (desligado / partida / ligado / desligando), RPM e carga
+//     (lidos do motor simulado em bus_drivetrain.cpp) e posição do som em
+//     relação à câmera.
 //     O resultado é publicado em variáveis atômicas.
 //   Thread de áudio (DataCallback, chamada pelo miniaudio):
 //     lê os parâmetros, escolhe as amostras de RPM vizinhas, reamostra cada uma
@@ -12,9 +13,9 @@
 //     ganho por bloco para evitar estalos.
 //
 // Amostras (data/branquinho_v2/sound):
-//   engine_rpm_1..14_{loaded,unloaded}.wav : loops do motor em RPM crescente
+//   engine_rpm_N_{loaded,unloaded}.wav     : loops do motor em RPM crescente (N = 1..9, 12, 14)
 //   engine_start.wav / engine_stop.wav     : partida e desligamento
-//   (engine_rpm_1_unloaded.wav: marcha lenta = 575 rpm)
+//   (rotação de cada amostra em kSampleRpm, do .cfg de som original do OMSI)
 //
 // Efeitos (canais SfxChannel, mixados junto com o motor; ver kSfxInfo):
 //   pt1_abre / pt1_fecha       : porta dianteira abrindo / fechando
@@ -64,36 +65,47 @@ namespace
     // ------------------------------------------------------------------------
     // Motor e amostras
     // ------------------------------------------------------------------------
-    const int   kNumRpmSamples = 14;
-    const float kIdleRpm       = 575.0f;   // marcha lenta (= RPM de engine_rpm_1)
-    const float kMaxRpm        = 2000.0f;  // rotação máxima (governador)
-    // RPM de referência de engine_rpm_14. As amostras intermediárias seguem uma
-    // progressão geométrica entre kIdleRpm e este valor (passo ~8,5% de pitch),
-    // estimada por análise espectral dos arquivos. Ajuste aqui se o pitch soar errado.
-    const float kTopSampleRpm  = 1650.0f;
+    // Amostras usadas e rotação de cada uma. Fonte: o som original do ônibus no OMSI
+    // (Sound_17.230\17.210OD.cfg, seção 17.230_ext): o autor tocou cada engine_rpm_N no
+    // pitch original nas rotações 575, 700, 800, 900, 1100, 1300, 1500, 1700, 1900, 2100
+    // (N = 12) e 2300 (N = 14), e não usou as amostras 10, 11 e 13. A rotação "engine_n"
+    // do OMSI é a do motor simulado lá (corte em 2720 rpm, como o MWM), mas com marcha
+    // lenta em ~575-590 rpm; aqui a escala é esticada para a lenta do MWM (750 rpm, que é
+    // também a frequência de ignição medida em engine_rpm_1), mantendo o topo:
+    //   rpm = 750 + (engine_n - 575) * (2300 - 750) / (2300 - 575)
+    const int   kNumRpmSamples = 11;
+    const int   kSampleFile[kNumRpmSamples] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 14 };
+    constexpr float OmsiToRpm(float engine_n) { return 750.0f + (engine_n - 575.0f) * (1550.0f / 1725.0f); }
+    const float kSampleRpm[kNumRpmSamples] = {
+        OmsiToRpm( 575.0f), OmsiToRpm( 700.0f), OmsiToRpm( 800.0f), OmsiToRpm( 900.0f),
+        OmsiToRpm(1100.0f), OmsiToRpm(1300.0f), OmsiToRpm(1500.0f), OmsiToRpm(1700.0f),
+        OmsiToRpm(1900.0f), OmsiToRpm(2100.0f), OmsiToRpm(2300.0f),
+    };
+    const float kIdleRpm = kSampleRpm[0];   // 750 rpm, marcha lenta do MWM 6.12 TCE
+
+    // Amostras usadas em cada carga ([0] = motor aliviado, "unloaded"; [1] = motor puxando,
+    // "loaded"). As "loaded" 6 e 7 são bem mais abafadas que as vizinhas (centroide espectral
+    // ~400 Hz contra ~1 kHz) e soam como motor girando solto; por isso o som com carga não as
+    // usa e, nessa faixa, estica as amostras 5 e 8. O som aliviado usa todas.
+    const bool kSampleUsed[2][kNumRpmSamples] = {
+        { true, true, true, true, true, true,  true,  true, true, true, true },
+        { true, true, true, true, true, false, false, true, true, true, true },
+    };
 
     const float kLoopCrossfade = 0.25f;    // s: emenda suave no fim de cada loop
     const float kLoopRms       = 0.25f;    // RMS alvo de todos os loops (normalização)
 
     // ------------------------------------------------------------------------
-    // Câmbio automático virtual (só para o som: a física do ônibus usa potência constante)
+    // RPM e carga vêm do motor simulado (Bus::engine_rpm / engine_load, ver
+    // bus_drivetrain.cpp): trocas de marcha, stall do conversor e lock-up já
+    // aparecem no giro. Aqui só se suaviza o que a física (60 Hz) entrega.
     // ------------------------------------------------------------------------
-    const int   kNumGears = 6;
-    const float kGearTopSpeed[kNumGears] = { 8.0f, 12.5f, 18.0f, 25.0f, 34.0f, 40.0f }; // m/s em kMaxRpm
-    // Os limiares comparam o giro das RODAS na marcha atual; acelerando, o motor gira um pouco
-    // acima disso (deslizamento do conversor: +12% nas marchas 1-2, +4% nas demais).
-    // Ao subir de marcha, o giro cai para 57%-72% do anterior (razão entre kGearTopSpeed vizinhas).
-    // Para não oscilar entre marchas, respeite:
-    //   kDownshiftRpm   < 0.57 * min(kUpshiftRpmThrottle, kUpshiftRpmCoast)
-    //   kKickdownMaxRpm < kUpshiftRpmThrottle
-    const float kUpshiftRpmThrottle = 1300.0f;  // sobe de marcha acelerando (motor em ~1350-1450 rpm)
-    const float kUpshiftRpmCoast    = 1250.0f;  // sobe de marcha sem acelerar
-    const float kDownshiftRpm       = 640.0f;   // reduz a marcha
-    const float kKickdownRpm        = 1100.0f;  // acelerando abaixo deste giro, tenta reduzir...
-    const float kKickdownMaxRpm     = 1200.0f;  // ...se na marcha de baixo o giro ficar abaixo disto
-    const float kStallRpm           = 1100.0f;  // conversor de torque: RPM acelerando parado
-    const float kMinShiftInterval   = 1.5f;     // s entre trocas de marcha
-    const float kShiftDipTime       = 0.8f;     // s com carga reduzida durante a troca
+    const float kRpmSmoothing   = 0.04f;   // s
+    const float kLoadSmoothing  = 0.12f;   // s
+    const float kMinPitchRpm    = 0.6f * kIdleRpm; // abaixo disso (partida/parada) o loop está saindo
+    const float kLoudestRpm     = 2200.0f; // volume máximo do motor (potência máxima)
+    // Combustível que o governador de marcha lenta injeta sem carga: abaixo disso, som "sem carga"
+    const float kIdleLoad       = 0.15f;
 
     // ------------------------------------------------------------------------
     // Partida / desligamento (tempos medidos no envelope dos arquivos)
@@ -368,9 +380,7 @@ struct BusAudio::Impl
 {
     ma_device device;
 
-    Clip  loops[2][kNumRpmSamples];   // [0] = unloaded, [1] = loaded
-    float ref_rpm[kNumRpmSamples];
-    float log_step;                   // ln(razão de RPM entre amostras vizinhas)
+    Clip  loops[2][kNumRpmSamples];   // [0] = motor aliviado ("unloaded"), [1] = motor puxando ("loaded")
     Clip  start_clip, stop_clip;
     float dev_rate;
 
@@ -404,7 +414,7 @@ struct BusAudio::Impl
     float main_em_l[kNumEmitters], main_em_r[kNumEmitters];
 
     Impl()
-        : log_step(0.0f), dev_rate(48000.0f),
+        : dev_rate(48000.0f),
           p_rpm(kIdleRpm), p_load(0.0f), p_level(0.0f),
           p_start_req(0), p_stop_req(0),
           seen_start(0), seen_stop(0),
@@ -417,7 +427,6 @@ struct BusAudio::Impl
         std::memset(loop_pos, 0, sizeof(loop_pos));
         std::memset(loop_gain, 0, sizeof(loop_gain));
         std::memset(&device, 0, sizeof(device));
-        for (int i = 0; i < kNumRpmSamples; ++i) ref_rpm[i] = kIdleRpm;
         for (int e = 0; e < kNumEmitters; ++e)
         {
             p_em_gain_l[e].store(0.0f);
@@ -672,19 +681,29 @@ void BusAudio::Impl::MixBlock(float* out, ma_uint32 frames)
 
     float target[2][kNumRpmSamples];
     std::memset(target, 0, sizeof(target));
-    if (level > 0.0f && log_step > 0.0f)
+    if (level > 0.0f)
     {
-        float x = std::log(std::max(rpm, 1.0f) / ref_rpm[0]) / log_step;
-        x = std::min((float)(kNumRpmSamples - 1), std::max(0.0f, x));
-        const int   i0 = (int)x;
-        const int   i1 = std::min(i0 + 1, kNumRpmSamples - 1);
-        const float f  = x - (float)i0;
-        const float w_rpm0 = std::cos(f * 0.5f * kPi), w_rpm1 = std::sin(f * 0.5f * kPi);
         const float w_load[2] = { std::cos(load * 0.5f * kPi), std::sin(load * 0.5f * kPi) };
         for (int l = 0; l < 2; ++l)
         {
-            target[l][i0] += level * w_load[l] * w_rpm0;
-            target[l][i1] += level * w_load[l] * w_rpm1;
+            // Amostras vizinhas do RPM atual entre as usadas nesta carga (posição em escala log)
+            const float* ref  = kSampleRpm;
+            const bool*  used = kSampleUsed[l];
+            int i0 = 0;
+            int i1 = 1;
+            for (;;)
+            {
+                i1 = i0 + 1;
+                while (i1 < kNumRpmSamples - 1 && !used[i1])
+                    ++i1;
+                if (i1 >= kNumRpmSamples - 1 || rpm < ref[i1])
+                    break;
+                i0 = i1;
+            }
+            float f = std::log(std::max(rpm, 1.0f) / ref[i0]) / std::log(ref[i1] / ref[i0]);
+            f = std::min(1.0f, std::max(0.0f, f));
+            target[l][i0] += level * w_load[l] * std::cos(f * 0.5f * kPi);
+            target[l][i1] += level * w_load[l] * std::sin(f * 0.5f * kPi);
         }
     }
 
@@ -703,7 +722,7 @@ void BusAudio::Impl::MixBlock(float* out, ma_uint32 frames)
             }
 
             const double len  = (double)clip.data.size();
-            const double step = (double)(clip.rate / dev_rate) * (double)(rpm / ref_rpm[i]);
+            const double step = (double)(clip.rate / dev_rate) * (double)(rpm / kSampleRpm[i]);
             const float  dg   = (g1 - g0) * inv_frames;
             double pos = loop_pos[l][i];
             for (ma_uint32 n = 0; n < frames; ++n)
@@ -784,8 +803,7 @@ static void DataCallback(ma_device* device, void* output, const void* input, ma_
 // ============================================================================
 BusAudio::BusAudio()
     : impl(nullptr), device_ok(false), muted(false), paused(false), volume(1.0f), state(Off), state_time(0.0f),
-      rpm(kIdleRpm), load(0.0f), loop_level(0.0f), master_gain(0.0f),
-      auto_gear(1), shift_timer(0.0f)
+      rpm(kIdleRpm), load(0.0f), loop_level(0.0f), master_gain(0.0f)
 {
 }
 
@@ -799,19 +817,19 @@ bool BusAudio::Init(const std::string& sound_dir)
     Shutdown();
     impl = new Impl();
 
-    // RPM de referência das amostras: progressão geométrica de kIdleRpm a kTopSampleRpm
-    impl->log_step = std::log(kTopSampleRpm / kIdleRpm) / (float)(kNumRpmSamples - 1);
-    for (int i = 0; i < kNumRpmSamples; ++i)
-        impl->ref_rpm[i] = kIdleRpm * std::exp(impl->log_step * (float)i);
-
     bool ok = true;
+    // [0] = motor aliviado ("unloaded"), [1] = motor puxando ("loaded"), sem as "loaded" 6 e
+    // 7 (kSampleUsed). O .cfg do OMSI usa os nomes ao contrário no som interno, mas assim o
+    // resultado ficou mais agradável.
     const char* load_names[2] = { "unloaded", "loaded" };
     for (int l = 0; l < 2; ++l)
     {
         for (int i = 0; i < kNumRpmSamples; ++i)
         {
+            if (!kSampleUsed[l][i])
+                continue;
             char name[64];
-            snprintf(name, sizeof(name), "engine_rpm_%d_%s.wav", i + 1, load_names[l]);
+            snprintf(name, sizeof(name), "engine_rpm_%d_%s.wav", kSampleFile[i], load_names[l]);
             if (LoadClip(sound_dir + name, impl->loops[l][i]))
                 MakeSeamlessLoop(impl->loops[l][i]);
             else
@@ -892,7 +910,6 @@ void BusAudio::StartEngine()
     state      = Cranking;
     state_time = 0.0f;
     rpm        = kIdleRpm;
-    auto_gear  = 1;
     if (impl) impl->p_start_req.fetch_add(1);
     printf("Motor (E): DANDO PARTIDA\n");
 }
@@ -953,7 +970,6 @@ void BusAudio::Update(double deltaT, const Bus& bus, const glm::mat4& view)
     // Delta T limitado: travadas longas (ex.: arrastar a janela) não geram saltos
     const float dt = std::min(0.1f, std::max(0.0f, (float)deltaT));
     state_time  += dt;
-    shift_timer += dt;
 
     // --- Máquina de estados do motor ---
     const float stop_duration = (impl && !impl->stop_clip.Empty()) ? impl->stop_clip.Duration() : 2.0f;
@@ -972,65 +988,19 @@ void BusAudio::Update(double deltaT, const Bus& bus, const glm::mat4& view)
     if (state == Running) loop_level = std::min(1.0f, loop_level + dt / kStartLoopFade);
     else                  loop_level = std::max(0.0f, loop_level - dt / kStopLoopFade);
 
-    // --- Câmbio automático virtual ---
-    const bool  throttle = (state == Running) && bus.throttle_active;
-    const float v        = std::abs(bus.speed);
-    if (bus.gear < 0) auto_gear = 1; // ré usa a relação da 1ª
+    // --- RPM e carga do motor simulado ---
+    // A partida e a parada usam engine_start / engine_stop; o giro do motor (que cai até
+    // zero ao desligar) só define o pitch do loop enquanto ele some.
+    const float engine_rpm = std::max(bus.engine_rpm, kMinPitchRpm);
+    rpm = Approach(rpm, engine_rpm, kRpmSmoothing, dt);
 
-    float wheel_rpm = v / kGearTopSpeed[auto_gear - 1] * kMaxRpm;
-    if (bus.gear > 0 && shift_timer >= kMinShiftInterval)
-    {
-        const float upshift = throttle ? kUpshiftRpmThrottle : kUpshiftRpmCoast;
-        if (auto_gear < kNumGears && wheel_rpm > upshift)
-        {
-            ++auto_gear;
-            shift_timer = 0.0f;
-        }
-        else if (auto_gear > 1 &&
-                 (wheel_rpm < kDownshiftRpm ||
-                  // Kick-down: acelerando com giro baixo, reduz se a marcha de baixo não passar do limite
-                  (throttle && wheel_rpm < kKickdownRpm &&
-                   v / kGearTopSpeed[auto_gear - 2] * kMaxRpm < kKickdownMaxRpm)))
-        {
-            --auto_gear;
-            shift_timer = 0.0f;
-        }
-        wheel_rpm = v / kGearTopSpeed[auto_gear - 1] * kMaxRpm;
-    }
-
-    // --- RPM alvo ---
-    float target_rpm = kIdleRpm;
-    if (state == Running)
-    {
-        if (throttle)
-        {
-            // Conversor de torque: patina nas marchas baixas e permite subir o giro parado
-            const float slip = (auto_gear <= 2) ? 0.12f : 0.04f;
-            target_rpm = std::max(wheel_rpm * (1.0f + slip), kStallRpm);
-        }
-        else
-        {
-            // Sem acelerar: o giro acompanha as rodas (freio motor) até a marcha lenta
-            target_rpm = std::max(wheel_rpm, kIdleRpm);
-        }
-    }
-    else if (state == Stopping || state == Off)
-    {
-        target_rpm = 0.6f * kIdleRpm; // o giro cai enquanto o loop some
-    }
-    target_rpm = std::min(target_rpm, kMaxRpm);
-
-    const float rpm_tau = (target_rpm > rpm) ? (throttle ? 0.45f : 0.3f) : 0.35f;
-    rpm = Approach(rpm, target_rpm, (state == Stopping) ? 0.25f : rpm_tau, dt);
-
-    // --- Carga: acelerando = loaded; alivia durante a troca de marcha ---
-    float target_load = throttle ? 1.0f : 0.0f;
-    if (throttle && shift_timer < kShiftDipTime)
-        target_load = 0.25f;
-    load = Approach(load, target_load, 0.12f, dt);
+    const float target_load = (state == Running)
+                            ? std::min(1.0f, std::max(0.0f, (bus.engine_load - kIdleLoad) / (1.0f - kIdleLoad)))
+                            : 0.0f;
+    load = Approach(load, target_load, kLoadSmoothing, dt);
 
     // Volume do motor cresce com o giro e com a carga
-    const float rpm_n      = std::min(1.0f, std::max(0.0f, (rpm - kIdleRpm) / (kMaxRpm - kIdleRpm)));
+    const float rpm_n      = std::min(1.0f, std::max(0.0f, (rpm - kIdleRpm) / (kLoudestRpm - kIdleRpm)));
     const float engine_vol = (0.6f + 0.4f * rpm_n) * (0.85f + 0.3f * load);
 
     // --- Espacialização: posição da câmera e vetor "direita" a partir da matriz View ---

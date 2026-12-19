@@ -619,7 +619,8 @@ int main(int argc, char* argv[])
 
             // Atualiza a física/cinemática do ônibus e a câmera livre (se ativa) antes de calcular câmera e faróis.
             // O acelerador só age com o motor ligado (tecla E).
-            g_Bus.engine_on = g_Audio.IsEngineRunning();
+            g_Bus.engine_on       = g_Audio.IsEngineRunning();
+            g_Bus.engine_cranking = (g_Audio.GetState() == BusAudio::Cranking);
             const bool electrical_on = (g_Audio.GetState() == BusAudio::Running || g_Audio.GetState() == BusAudio::Cranking);
             if (!electrical_on)
                 g_Bus.main_headlight_on = false;
@@ -687,14 +688,13 @@ int main(int argc, char* argv[])
         glm::mat4 view       = g_Camera.ComputeViewMatrix(g_Bus);
         glm::mat4 projection = g_Camera.ComputeProjectionMatrix();
 
-        // Atualiza o som do motor (RPM, carga, câmbio virtual) e sua posição relativa à câmera
+        // Atualiza o som do motor (RPM e carga do motor simulado) e sua posição relativa à câmera
         if (!menu_open)
         {
             g_Audio.Update(deltaT, g_Bus, view);
 
-            // Ponteiros do painel: velocidade do ônibus e giro do motor (0 com o motor desligado)
-            const float gauge_rpm = (g_Audio.GetState() == BusAudio::Off) ? 0.0f : g_Audio.GetRpm();
-            g_Bus.UpdateGauges(deltaT, gauge_rpm);
+            // Ponteiros do painel: velocidade do ônibus e giro do motor simulado (0 parado)
+            g_Bus.UpdateGauges(deltaT, g_Bus.engine_rpm);
         }
 
         glm::vec3 sky_color = g_Lighting.GetSkyColor();
@@ -1364,8 +1364,14 @@ void TextRendering_ShowEngineInfo(GLFWwindow* window)
     switch (g_Audio.GetState())
     {
         case BusAudio::Running:
-            len = snprintf(buf, sizeof(buf), "Motor: %4.0f rpm %c%d (E)",
-                           g_Audio.GetRpm(), g_Bus.gear > 0 ? 'D' : 'R', g_Bus.gear > 0 ? g_Audio.GetGear() : 1);
+            // Marcha engatada (R = ré) e "N" com a embreagem aberta ou durante a troca
+            if (g_Bus.gear < 0)
+                len = snprintf(buf, sizeof(buf), "Motor: %4.0f rpm R%s (E)",
+                               g_Bus.engine_rpm, g_Bus.transmission_neutral ? " N" : "");
+            else
+                len = snprintf(buf, sizeof(buf), "Motor: %4.0f rpm %da%s (E)",
+                               g_Bus.engine_rpm, g_Bus.transmission_gear,
+                               g_Bus.transmission_neutral ? " N" : "");
             break;
         case BusAudio::Cranking: len = snprintf(buf, sizeof(buf), "Motor: partida (E)");    break;
         case BusAudio::Stopping:

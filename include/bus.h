@@ -32,11 +32,18 @@ public:
     int turn;
     float air_resistance;
     float rolling_resistance;
-    float engine_power;          // aceleração mínima do motor, em alta velocidade (m/s²)
-    // Curva de potência constante (simula marcha reduzida automática):
-    //   a_motor(v) = clamp(engine_specific_power / |v|, engine_power, engine_max_accel)
-    float engine_specific_power; // potência por massa (W/kg = m²/s³)
-    float engine_max_accel;      // aceleração máxima em baixa velocidade (limite de tração, m/s²)
+
+    // Motor, embreagem e câmbio manual com trocas automáticas (bus_drivetrain.h, no passo da física).
+    // O pedal do acelerador sobe/desce em rampa; o resto é lido da física a cada quadro.
+    float throttle_position;      // posição do pedal do acelerador (0..1)
+    float throttle_rise_rate;     // 1/s ao pisar
+    float throttle_release_rate;  // 1/s ao soltar
+    bool  engine_cranking;        // dando partida (controlado por audio.cpp, como engine_on)
+    float engine_rpm;             // rotação do motor (0 = parado)
+    float engine_load;            // fração do torque de plena carga injetada (0..1)
+    int   transmission_gear;      // marcha engatada (1..6; ré usa 1)
+    bool  transmission_neutral;   // nenhuma marcha transmitindo (troca em andamento ou embreagem aberta)
+    float clutch_engagement;      // embreagem automática: 0 = aberta, 1 = fechada
     
     // Physics
     float speed;
@@ -46,6 +53,7 @@ public:
     float pitch, yaw, roll;
 
     // Freio, câmbio e gravidade
+    //   gear = sentido de marcha (à frente/ré); a marcha engatada é transmission_gear.
     //   gear = +1 (marcha à frente): W acelera, S freia.
     //   gear = -1 (marcha à ré):     S acelera para trás, W freia.
     //   Parado com o pedal de freio pressionado, o ônibus fica travado (brake_hold).

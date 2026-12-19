@@ -7,7 +7,9 @@
 //   - chão: as rodas consultam Collisions::GetDriveableSurfaceHeight (terreno
 //     com o degrau do meio-fio, pontes, quebra-molas e edições do F5) por um
 //     testador de colisão próprio, sem cópia do terreno dentro do Jolt;
-//   - tração: força do motor (curva arcade de bus.cpp) aplicada no eixo traseiro;
+//   - tração: motor, embreagem e câmbio manual com embreagem e trocas automáticas
+//     (BusDrivetrain, bus_drivetrain.h), integrados a cada passo; a força
+//     resultante é aplicada no eixo traseiro e limitada pela aderência;
 //   - meio-fio e guarda-corpos das pontes: Collisions::ResolveBusCurbCollision e
 //     ResolveBusBridgeGuardrailCollision, aplicadas a cada passo de física;
 //   - freios e freio de mão: torque nas rodas do Jolt.
@@ -29,6 +31,7 @@
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
+#include "bus_drivetrain.h"
 #include "collisions.h"
 
 // Dados fixos do ônibus, lidos do modelo na criação.
@@ -56,17 +59,16 @@ struct BusPhysicsSetup
 // Comandos do quadro (valem para todos os passos de física do quadro).
 struct BusPhysicsInput
 {
-    bool  throttle    = false; // acelerador efetivo (motor ligado)
-    int   gear        = 1;     // +1 à frente, -1 ré
-    bool  block_drive = false; // ignora o acelerador (parado com freio/freio de mão, burnout)
+    float throttle    = 0.0f;  // pedal do acelerador, 0..1
+    bool  engine_on   = false; // motor funcionando
+    bool  cranking    = false; // dando partida
+    int   gear        = 1;     // sentido: +1 à frente, -1 ré
+    bool  block_drive = false; // rodas seguras parado (freio/freio de mão, burnout): embreagem aberta
     float brake       = 0.0f;  // 0..1 (fração do torque máximo dos freios)
     float handbrake   = 0.0f;  // 0..1, só nas rodas traseiras
     float steer_angle = 0.0f;  // rad, positivo para a esquerda
 
-    // Curva do motor e resistências (m/s², ver Bus)
-    float engine_specific_power = 0.0f;
-    float engine_min_accel      = 0.0f;
-    float engine_max_accel      = 0.0f;
+    // Resistências (m/s², ver Bus)
     float rolling_resistance    = 0.0f;
     float air_resistance        = 0.0f;
 };
@@ -82,6 +84,13 @@ struct BusPhysicsState
     float     attach_height;        // altura do ponto de fixação acima do centro da roda em repouso (m)
     bool      wheel_contact[4];
     glm::vec3 contact_position[4];
+
+    // Trem de força (do último passo)
+    float engine_rpm;
+    float engine_load;   // fração do torque de plena carga injetada (0..1)
+    int   gear;          // marcha engatada (1..BusDrivetrain::kNumGears; ré: 1)
+    bool  neutral;       // nenhuma marcha transmitindo (troca em andamento ou embreagem aberta)
+    float clutch;        // acoplamento da embreagem (0 = aberta, 1 = fechada)
 };
 
 class BusPhysics

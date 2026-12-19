@@ -649,3 +649,13 @@ PROMPT: Posso implementar o marco 3 agora em vez do marco 1? Quero implementar o
 PROMPT: Vc mencionou colisão com outros objetos. Isso é bom, pode ser que precisaremos utilizar no futuro, mas por enquanto nós queremos manter a colisão com o meio fio do jeito que está. É possível implementar a Jolt e manter a colisão atual?
 
 PROMPT: Ok comece a implementação da Jolt
+
+---
+
+# Motor, conversor de torque e câmbio automático do ônibus
+
+PROMPT: Reescreva a lógica de aceleração do ônibus, modelando um motor real, com marchas. Faça o som das marchas acompanhar a rotação real do motor (acredito que, no momento, o RPM que o áudio usa é só uma simulação).
+
+PROMPT: O resultado não ficou muito agradável. Se vc conseguir, tente usar dados reais do chassis, do motor e do câmbio. O chassis é um Volkswagen 17.230 EOD, que utiliza o motor MWM 6.12 TCE e a transmissão Eaton FSB-6406 A (vale a pena conferir se esses dados estão corretos). Caso não encontre algum dado exato para esse chassis, use uma estimativa mas me avise quais foram quando terminar de implementar. Implemente o câmbio manual, não um automático. Não quero que o ônibus ande sozinho com o freio solto pois não é um câmbio automático, e isso afeta a jogabilidade. Como o jogo é mais arcade, implemente uma embreagem automática, sem que o jogador precise acioná-la nas arrancadas, e a troca de marcha é feita automaticamente. No futuro haverá uma opção de transmissão manual se o jogador preferir, mas por enquanto foque no automático.
+
+PROMPT: O som ta estranho quando estou numa subida. O jogo indica que está em quarta marcha, quando o giro chega a cerca de 1250~1350 RPM, o som parece ficar como se o motor estivesse sem carga, com o acelerador aberto, apesar de eu estar acelerando para vencer a subida. Não sei se isso é um artefato dos samples de áudio ou algo do código
