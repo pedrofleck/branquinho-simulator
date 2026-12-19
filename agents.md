@@ -18,6 +18,9 @@ Contexto do projeto: Simulador do ônibus circular da UFRGS ("Branquinho") desen
 4. **Convenções de Commit e IA**:
    - Commits automáticos/gerados por IA devem iniciar com `IA: <descrição>`.
    - Os prompts utilizados devem ser registrados em `PROMPTS.md`.
+5. **Versão do Vulkan (1.3)**:
+   - O backend Vulkan mira especificamente o **Vulkan 1.3**, para rodar no maior número possível de GPUs e drivers. Não exija Vulkan 1.4 (`VK_API_VERSION_1_4`) nem recursos que só existem a partir dele.
+   - Extensões fora do núcleo 1.3 só podem ser usadas como opcionais: verifique o suporte em tempo de execução e mantenha um caminho alternativo quando a extensão não estiver disponível (como já ocorre com `VK_EXT_full_screen_exclusive`).
 
 ---
 
