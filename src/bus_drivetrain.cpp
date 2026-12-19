@@ -183,10 +183,11 @@ void BusDrivetrain::UpdateControl(float h, const DrivetrainInput& in, float omeg
     }
 
     // --- Troca em andamento ---
-    // Sem acelerar e com a marcha nova abaixo do limite (freada forte durante uma redução):
-    // desiste da troca e fica em ponto morto
-    if ((phase == Phase::Neutral || phase == Phase::Engage) && th < 0.05f &&
-        omega_c(target_gear) < kDisengageRpm * kRpmToRad)
+    // Marcha nova abaixo do limite (freada forte ou batida no meio-fio durante a troca):
+    // desiste da troca com a embreagem aberta; acelerando, arranca de novo abaixo
+    const float abort_rpm = (th < 0.05f) ? kDisengageRpm : kLugRpm;
+    if ((phase == Phase::Neutral || phase == Phase::Engage) &&
+        omega_c(target_gear) < abort_rpm * kRpmToRad)
     {
         phase         = Phase::None;
         launching     = false;
@@ -238,19 +239,21 @@ void BusDrivetrain::UpdateControl(float h, const DrivetrainInput& in, float omeg
         const float rpm = omega_c(gear) / kRpmToRad;
 
         // Sem acelerar, abre antes de o motor cair abaixo da lenta (vai parando em ponto morto);
-        // acelerando com o motor afogado, volta a patinar a embreagem
+        // acelerando com o motor afogado (batida no meio-fio, subida forte), também abre e
+        // arranca de novo na marcha de saída. Pisa fundo na embreagem de uma vez: abrindo
+        // devagar, com as rotações quase iguais ela travaria de novo no subpasso seguinte e
+        // arrastaria o motor para baixo da lenta.
         if ((th < 0.05f && rpm < kDisengageRpm) || rpm < kLugRpm)
         {
             clutch_locked = false;
-            launching     = (th >= 0.05f);
-            // Sem acelerar: pisa fundo na embreagem de uma vez (abrindo devagar, ela
-            // patinaria e arrastaria o motor para baixo da lenta numa freada forte)
-            if (!launching)
-                clutch = 0.0f;
-            return;
+            launching     = false;
+            clutch        = 0.0f;
+            if (th < 0.05f)
+                return;
+            // Acelerando: segue para a arrancada abaixo, que escolhe a marcha e morde a
+            // embreagem pelo giro do motor
         }
-
-        if (dir > 0 && shift_cooldown <= 0.0f)
+        else if (dir > 0 && shift_cooldown <= 0.0f)
         {
             const float hill = std::min(1.0f, std::max(0.0f, in.grade / kSteepGrade));
             const float up_full = Lerp(kUpshiftRpmFlat, kUpshiftRpmSteep, hill);
@@ -272,7 +275,8 @@ void BusDrivetrain::UpdateControl(float h, const DrivetrainInput& in, float omeg
                 phase_timer = 0.0f;
             }
         }
-        return;
+        if (clutch_locked)
+            return;
     }
 
     // --- Embreagem aberta ou patinando ---
@@ -280,6 +284,13 @@ void BusDrivetrain::UpdateControl(float h, const DrivetrainInput& in, float omeg
     {
         // Arrancada (ou retomada em movimento): escolhe a marcha com a embreagem aberta e
         // deixa a embreagem morder conforme o giro do motor sobe
+        // Patinando numa marcha acima da de saída e a velocidade despencou (meio-fio): abre e
+        // volta para a marcha de saída, em vez de ficar patinando numa marcha alta
+        if (launching && gear > launch_gear && omega_c(gear) < kLugRpm * kRpmToRad)
+        {
+            launching = false;
+            clutch    = 0.0f;
+        }
         if (!launching && clutch <= 0.05f)
             gear = best_gear();
         launching = true;
