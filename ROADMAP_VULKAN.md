@@ -176,7 +176,7 @@ Ficou para a Fase 3: no backend Vulkan, `SetUniform` escreve no offset do membro
 
 ---
 
-### Fase 3 — Implementar o Backend Vulkan 1.3 com Paridade 1:1 (3 a 5 semanas)
+### Fase 3 — Implementar o Backend Vulkan 1.3 com Paridade 1:1 (3 a 5 semanas) ✅
 
 **Andamento (por passos; até a remoção do OpenGL, cada um compilava e rodava nos dois backends):**
 1. ✅ **Estrutura e device.**
@@ -232,11 +232,12 @@ Ficou para a Fase 3: no backend Vulkan, `SetUniform` escreve no offset do membro
      - **Vulkan:** a swapchain usa `VK_EXT_full_screen_exclusive` com `DISALLOWED`, e o modo do monitor fica só com a GLFW.
      - **OpenGL** e **Vulkan sem a extensão:** não há como desligar esse comportamento, então `ApplyVideoMode` passa pelo modo janela antes de trocar (`gfx::FullscreenModeChangeNeedsWindowedStep`).
      - **Futuro:** o modelo dos jogos atuais é tela cheia sem bordas na resolução nativa, com escala de renderização em vez de troca de modo de vídeo.
-5. ⬜ **Paridade:**
-   - editor de terreno (`UpdateTexture` em ring buffer de staging);
-   - redimensionamento e tela cheia;
-   - zero erros de validação;
-   - capturas de referência de todos os cenários (feitas com o OpenGL antes da remoção, ou com versões anteriores do Vulkan).
+5. ✅ **Paridade.** Validada em uma sessão única no build Debug, com as validation layers ligadas:
+   - editor de terreno: `UpdateTexture` envia só o retângulo pintado, pela memória temporária do quadro;
+   - redimensionamento, alternância janela/tela cheia e troca de resolução em tela cheia;
+   - zero erros de validação percorrendo splash, menu, gameplay (lago, retrovisores, faróis, fumaça), troca de anti-aliasing e de qualidade de reflexo/água, editores F4/F5, recarregamento (`R`), pausa e saída pelo menu.
+
+**Fase 3 concluída:** o jogo roda só em Vulkan 1.3, com paridade visual com a versão OpenGL entregue na disciplina.
 
 Com a camada `gfx::` isolada e os shaders em SPIR-V, o backend Vulkan entra em um grafo explícito de passadas por frame:
 

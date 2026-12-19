@@ -636,4 +636,6 @@ PROMPT: Ok, verifiquei tudo manualmente: Retrovisores funcionam, efeitos do sol 
 
 # Roadmap Vulkan: remoção do backend OpenGL
 
-PROMPT: A última sessão estava removendo o OpenGL. Continue o trabalho
+PROMPT: Remova o item das capturas do roadmap já que o OpenGL já foi removido. O que preciso fazer para validar o passo 5 e finalizar de vez a fase 3?
+
+PROMPT: Rodei todo o roteiro. Tudo aparenta estar funcionando corretamente. O validacao.log foi criado na pasta bin/Debug/.
