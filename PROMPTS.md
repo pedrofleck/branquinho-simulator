@@ -639,3 +639,13 @@ PROMPT: Ok, verifiquei tudo manualmente: Retrovisores funcionam, efeitos do sol 
 PROMPT: Remova o item das capturas do roadmap já que o OpenGL já foi removido. O que preciso fazer para validar o passo 5 e finalizar de vez a fase 3?
 
 PROMPT: Rodei todo o roteiro. Tudo aparenta estar funcionando corretamente. O validacao.log foi criado na pasta bin/Debug/.
+
+---
+
+# Marco 3: física do ônibus com o Jolt
+
+PROMPT: Posso implementar o marco 3 agora em vez do marco 1? Quero implementar o motor de física Jolt no ônibus, os outros marcos quero deixar ou para mais tarde ou para minha dupla. Antes de começar, algumas perguntas sobre a Jolt: qual o impacto de performance previsto? Queremos que o jogo seja acessível, e para isso ele precisa rodar bem em hardware mais fraco. Não queremos uma física super realista se isso significa sacrificar consideravelmente a performance do jogo. Ela aproveita bem multithreading para reduzir o gargalo na CPU? Dado esses novos requisitos, considere novamente se ela é uma boa opção para o projeto ou se existe alguma alternativa mais leve, preferencialmente pronta e com licença livre para uso, mas também algo feito por nós. Se o impacto na performance for relativamente baixo comparado com a implementação atual, podemos usar Jolt mesmo.
+
+PROMPT: Vc mencionou colisão com outros objetos. Isso é bom, pode ser que precisaremos utilizar no futuro, mas por enquanto nós queremos manter a colisão com o meio fio do jeito que está. É possível implementar a Jolt e manter a colisão atual?
+
+PROMPT: Ok comece a implementação da Jolt

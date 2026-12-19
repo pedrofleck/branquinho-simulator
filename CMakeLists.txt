@@ -11,6 +11,7 @@ set(SOURCES
   src/scene.cpp         # Malhas OBJ, terreno, árvores, texturas e programa principal da cena
   src/camera.cpp        # Câmera orbital (Look-At) e cálculo das matrizes View e Projection
   src/bus.cpp           # Entidade do ônibus Mascarello Gran Midi e composição da matriz Model
+  src/bus_physics.cpp   # Física do ônibus com o Jolt (corpo rígido, suspensão e pneus; passo fixo)
   src/bus_materials.cpp # Tabela de materiais do ônibus (cor, brilho, verniz e textura por material)
   src/lighting.cpp      # Dinâmica de iluminação solar (hora do dia), céu e névoa exponencial
   src/skybox.cpp        # Skybox equiretangular HDR dinâmico para ciclo de 24 horas + mapa estelar NASA
@@ -29,7 +30,7 @@ set(SOURCES
   src/config.cpp        # Persistência de configurações em Documentos/Branquinho/settings.cfg
 
   # Camada gráfica (gfx::), parte comum aos backends
-  src/gfx/shader_source.cpp  # Leitura dos shaders de arquivo (#include e #version por backend)
+  src/gfx/shader_source.cpp  # Leitura dos shaders de arquivo (#include)
   src/gfx/scene_uniforms.cpp # Blocos de câmera e de cena (CameraBlock, SceneBlock) montados na CPU
   src/gfx/mesh_common.cpp    # Matrizes por instância (Mat4Attributes) e quad dinâmico de UI
 
@@ -294,6 +295,38 @@ else()
   FetchContent_MakeAvailable(volk vk-bootstrap VulkanMemoryAllocator)
 endif()
 
+# =============================================================================
+# Jolt Physics 5.7.0 (MIT): física do ônibus (src/bus_physics.cpp).
+#
+# Compilado só com SSE4.2 + POPCNT (sem AVX/AVX2/FMA/F16C/LZCNT), para rodar em
+# qualquer CPU x86-64 dos últimos ~15 anos; essas flags são PUBLIC no alvo Jolt
+# e valem também para o executável. Sem debug renderer, profiler, ObjectStream
+# nem computação em GPU, que o jogo não usa.
+# =============================================================================
+if(BRANQUINHO_USE_SYSTEM_DEPS)
+  find_package(Jolt CONFIG REQUIRED)
+  set(BRANQUINHO_JOLT_TARGET Jolt::Jolt)
+else()
+  set(USE_SSE4_1 ON  CACHE BOOL "" FORCE)
+  set(USE_SSE4_2 ON  CACHE BOOL "" FORCE)
+  foreach(_jolt_isa USE_AVX USE_AVX2 USE_AVX512 USE_LZCNT USE_TZCNT USE_F16C USE_FMADD)
+    set(${_jolt_isa} OFF CACHE BOOL "" FORCE)
+  endforeach()
+  foreach(_jolt_opt ENABLE_ALL_WARNINGS INTERPROCEDURAL_OPTIMIZATION GENERATE_DEBUG_SYMBOLS
+                    FLOATING_POINT_EXCEPTIONS_ENABLED DEBUG_RENDERER_IN_DEBUG_AND_RELEASE
+                    PROFILER_IN_DEBUG_AND_RELEASE ENABLE_OBJECT_STREAM ENABLE_INSTALL
+                    JPH_USE_DX12 JPH_USE_VK JPH_USE_MTL JPH_USE_CPU_COMPUTE)
+    set(${_jolt_opt} OFF CACHE BOOL "" FORCE)
+  endforeach()
+  FetchContent_Declare(JoltPhysics
+    URL      https://github.com/jrouwe/JoltPhysics/archive/refs/tags/v5.7.0.zip
+    URL_HASH SHA256=e98f1c5b3e7227a96e7aef9c7ffc25fb35bb1cfe16c69207442bd4c1a447d924
+    SOURCE_SUBDIR Build
+  )
+  FetchContent_MakeAvailable(JoltPhysics)
+  set(BRANQUINHO_JOLT_TARGET Jolt)
+endif()
+
 set(THREADS_PREFER_PTHREAD_FLAG ON)
 find_package(Threads REQUIRED)
 
@@ -314,6 +347,7 @@ target_include_directories(${EXECUTABLE_NAME} BEFORE PRIVATE ${PROJECT_SOURCE_DI
 target_link_libraries(${EXECUTABLE_NAME} PRIVATE
   glfw
   glm::glm
+  ${BRANQUINHO_JOLT_TARGET}
   Threads::Threads
   ${CMAKE_DL_LIBS}
 )
@@ -326,7 +360,7 @@ target_link_libraries(${EXECUTABLE_NAME} PRIVATE
 # Embute a biblioteca padrão C++ e o runtime do GCC no executável. No Windows
 # isso evita carregar um libstdc++-6.dll incompatível de outro MinGW no PATH
 # (ex.: o do Git for Windows): com -static, libstdc++, libgcc e libwinpthread
-# entram no .exe e só as DLLs do sistema (opengl32, gdi32, ...) ficam dinâmicas.
+# entram no .exe e só as DLLs do sistema (gdi32, user32, ...) ficam dinâmicas.
 # No Linux evita depender da versão da libstdc++ instalada na distro.
 if(MINGW)
   target_link_options(${EXECUTABLE_NAME} PRIVATE -static)

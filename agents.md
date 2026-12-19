@@ -73,6 +73,12 @@ Contexto do projeto: Simulador do ônibus circular da UFRGS ("Branquinho") desen
 - `SPEC.md`: Especificação aprovada pela disciplina.
 - `docs/TERRAIN_TECHNICAL_REFERENCE.md`: Documentação técnica completa do pipeline de terreno 16-bit (`vale.png`/`vale_processed.png`), splatmaps de 8 materiais, edição visual de máscaras no Affinity Photo (`data/terrain/terreno_editavel.psd` + `tools/terrain_psd_tool.cpp`), controles atuais de câmera/iluminação e arquitetura planejada de colisões na borda do asfalto. **Agentes trabalhando em terreno, texturas/PSD ou colisões devem ler este arquivo primeiro.**
 - `tools/normalize_asphalt.py`: Script offline de retificação geométrica do asfalto principal (`splatmap_0.r`), normalização de largura e filtragem de árvores sobre a pista.
+- `src/bus_physics.cpp` / `include/bus_physics.h`: Física do ônibus com o Jolt Physics 5.7.0 (`BusPhysics`, criado por `Bus::EnsurePhysics` na primeira `UpdatePos`).
+  - O Jolt simula corpo rígido, suspensão e pneus. Os comandos continuam em `Bus::UpdatePos` (pedais, câmbio, freio de mão), e `Bus::ApplyPhysicsState` copia a pose interpolada para `position`/`yaw`/`pitch`/`roll`, `speed`, `wheel_offset_*` e as acelerações.
+  - Passo fixo de 60 Hz (acumulador do Δt real), job system de uma thread.
+  - As rodas tocam o chão por `Collisions::GetDriveableSurfaceHeight` (testador próprio, sem heightfield no Jolt); meio-fio e guarda-corpos continuam em `collisions.cpp`, aplicados a cada passo.
+  - Espaço do corpo = espaço do modelo em metros (origem no eixo traseiro ao nível do chão, frente em -Z). Por isso as molas usam rigidez explícita (não o modo "frequência") e não há barras estabilizadoras; ver os comentários no arquivo antes de mexer nesses parâmetros.
+  - O destrutor imprime o tempo médio e máximo do passo.
 - `src/audio.cpp` / `include/audio.h`: Som do motor (amostras `data/branquinho_v2/sound/engine_rpm_N_{loaded,unloaded}.wav`, `engine_start`/`engine_stop`), câmbio automático virtual para o RPM e mixagem própria sobre o dispositivo do miniaudio (`include/miniaudio.h`, implementação em `src/miniaudio.c`). Teclas **E** (liga/desliga motor) e **M** (mudo). Efeitos sonoros (canais `BusAudioSfxChannel`, tabela `kSfxInfo`, disparados em `BusAudio::Impl::UpdateEffects` a partir do estado do `Bus`): portas `pt1_*` (dianteira) / `pt2_*` (traseira) ao mudar o alvo da porta; `freando.wav` em loop com o pedal de freio (`Bus::brake_pedal_active`) pressionado em movimento; `freiosolta.wav` ao soltar o freio (mais curto e mais baixo se o freio foi segurado por menos de 2 s); `reverse.wav` em loop com a ré engatada e o sistema elétrico ligado; `freiodemao_on/off.wav` ao puxar/soltar o freio de mão; `balao.wav` a cada 1–4 min com o motor ligado, quando o ônibus estiver parado.
 - `tools/generate_lightpoles.py` e `data/terrain/lightpoles.txt`: Gerador offline e arquivo editável de postes com IDs estáveis ao longo do asfalto principal.
 - `src/particles.cpp` / `include/particles.h` + `src/shaders/shader_smoke_{vertex,fragment}.glsl`: Sistema de partículas de fumaça dos pneus e escapamento (`SmokeSystem` / `g_Smoke`).
@@ -109,6 +115,8 @@ Contexto do projeto: Simulador do ônibus circular da UFRGS ("Branquinho") desen
 - Atualizar flags no `KeyCallback` com `GLFW_PRESS` / `GLFW_RELEASE`.
 
 ### 3.4 Cinemática e Orientação do Veículo
+
+> **Histórico:** a cinemática abaixo era a da entrega da disciplina. Hoje a dinâmica vem do Jolt (`src/bus_physics.cpp`, ver seção 2); continuam valendo a convenção de orientação (frente em -Z, `yaw` em `Matrix_Rotate_Y`) e a matriz Model.
 - **Orientação original do modelo**: O modelo `.obj` exportado do Blender possui convenção $Z$-up. A conversão padrão usa rotação de $-\pi/2$ em $X$.
 - **Variáveis de estado**:
   ```cpp

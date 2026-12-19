@@ -5,7 +5,8 @@ O projeto usa um único `CMakeLists.txt` na raiz do repositório (C++20). A API 
 As dependências são baixadas automaticamente pelo CMake (`FetchContent`, versões e hashes fixos) na primeira configuração, que portanto precisa de internet; elas ficam em `build/<preset>/_deps`:
 - GLFW 3.4 e GLM 1.0.1;
 - Vulkan-Headers, volk, vk-bootstrap e Vulkan Memory Allocator;
-- glslang 16.7.0, compilado junto (cerca de um minuto a mais na primeira compilação).
+- glslang 16.7.0, compilado junto (cerca de um minuto a mais na primeira compilação);
+- Jolt Physics 5.7.0 (física do ônibus), também compilado junto. Ele é configurado só com SSE4.2 + POPCNT (sem AVX), para rodar em qualquer CPU x86-64 dos últimos ~15 anos.
 
 O glslang compila os shaders para SPIR-V em tempo de execução e, no build, valida todos eles: os `.spv` ficam em `build/<preset>/shaders/`, e o build falha se um shader deixar de compilar. `-DBRANQUINHO_BUILD_SPIRV=OFF` desliga essa validação no build. Para usar as versões instaladas no sistema (ex.: pacotes do MSYS2, apt ou vcpkg, inclusive `glslang-dev` / `mingw-w64-ucrt-x86_64-glslang`), configure com `-DBRANQUINHO_USE_SYSTEM_DEPS=ON`.
 

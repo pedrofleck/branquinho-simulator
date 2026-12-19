@@ -29,6 +29,7 @@
 #include "bus_materials.h"
 #include "matrices.h"
 #include "collisions.h"
+#include "bus_physics.h"
 #include "mirrors.h"
 #include "gfx/object_uniforms.h"
 #include "gfx/render_state.h"
@@ -58,12 +59,13 @@ void TextRendering_DrawCircleIndicator(
 
 Bus g_Bus;
 
+Bus::~Bus() = default; // BusPhysics é incompleto em bus.h
+
 Bus::Bus(){
     position = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
     scale = glm::vec3(1.0f, 1.0f, 1.0f);
     forward_local = glm::vec4(0.0f, 0.0f, -1.0f, 0.0f);
     up_local = glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);
-    direction = 0.0f;
     wheel_angle = 0.0f;
     rear_wheel_angle = 0.0f;
     speedometer_angle = 0.0f;
@@ -84,9 +86,6 @@ Bus::Bus(){
     pitch = 0.0f;
     yaw = 0.0f;
     roll = 0.0f;
-    pitch_target = 0.0f;
-    yaw_target = 0.0f;
-    roll_target = 0.0f;
 
     // Freio, câmbio e gravidade
     gear               = 1;
@@ -110,30 +109,15 @@ Bus::Bus(){
     gravity            = 9.81f;
     terrain_pitch      = 0.0f;
 
-    // Suspensão
-    heave        = 0.0f;
-    heave_target = 0.0f;
-    heave_vel    = 0.0f;
-    pitch_vel    = 0.0f;
-    roll_vel     = 0.0f;
-    pivot_fraction = 0.5f;  // meio do entre-eixos
-    body_pivot_z = 0.0f;
-    heave_omega  = 16.0f;
-    heave_zeta   = 0.65f;
-    body_omega   = 14.0f;
-    body_zeta    = 0.6f;
-    squat_gain   = 0.002f;
-    lean_gain    = 0.008f;
-    max_body_angle = 0.5f;
-    ride_height  = 0.06f;
-    wheel_travel = 0.2f;
+    // Física (Jolt)
+    mass           = 11500.0f; // Gran Midi vazio + combustível
+    pivot_fraction = 0.5f;     // meio do entre-eixos
+    body_pivot_z   = 0.0f;
     wheel_offset_fl = wheel_offset_fr = 0.0f;
     wheel_offset_rl = wheel_offset_rr = 0.0f;
     prev_speed   = 0.0f;
     longitudinal_accel = 0.0f;
     lateral_accel      = 0.0f;
-    heave_terrain_prev = pitch_terrain_prev = roll_terrain_prev = 0.0f;
-    suspension_initialized = false;
 
     // Keys & Headlights
     keyW = false;
@@ -412,155 +396,123 @@ void Bus::UpdateGauges(const double deltaT, float engine_rpm)
 }
 static float     WheelRadius(const SceneObject& w) { return (w.bbox_max.y - w.bbox_min.y) * 0.5f; }
 
-// Mola amortecida de 2ª ordem (Euler semi-implícito):
-//   x'' = omega² (alvo - x) - 2 zeta omega (x' - alvo')
-// O amortecedor age sobre a velocidade RELATIVA ao alvo (como um amortecedor real,
-// que fica entre carroceria e roda). Assim, quando o alvo se move a taxa constante
-// (subida/descida), não sobra erro em regime: a carroceria acompanha sem comprimir
-// nem esticar a suspensão.
-static void SpringDamper(float& x, float& v, float target, float target_vel,
-                         float omega, float zeta, float dt)
+static const float kMaxSteerAngle      = 0.6f;  // esterço máximo das rodas dianteiras (rad)
+static const float kCenterOfMassHeight = 0.95f; // altura do centro de massa acima do chão (m)
+
+static const char* const kWheelNames[4] = { "wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr" };
+
+// Colisores esféricos das rodas (meio-fio e zonas de parada), das bounding boxes do .obj
+static void BuildWheelColliders(const glm::vec3& scale, WheelCollider out[4])
 {
-    const float k = omega * omega;
-    const float c = 2.0f * zeta * omega;
-    v += (k * (target - x) - c * (v - target_vel)) * dt;
-    x += v * dt;
-}
-
-float Bus::GetTerrainHeightAtWheel(const SceneObject& wheel){
-    // Projeção horizontal do centro da roda (só yaw + escala; pitch/roll pouco
-    // alteram o XZ e incluí-los criaria realimentação com a própria suspensão)
-    glm::vec3 c = WheelCenter(wheel);
-    glm::vec4 c_world = Matrix_Translate(position.x, 0.0f, position.z)
-                      * Matrix_Rotate_Y(yaw)
-                      * Matrix_Scale(scale.x, scale.y, scale.z)
-                      * glm::vec4(c.x, c.y, c.z, 1.0f);
-
-    return Collisions::GetDriveableSurfaceHeight(
-        c_world.x, c_world.z,
-        suspension_initialized ? position.y : 1e9f
-    );
-}
-
-void Bus::UpdateSuspension(double deltaT){
-    const float dt = (float)deltaT;
-    if (dt <= 0.0f) return;
-
-    const SceneObject& wheel_fl = g_VirtualScene["wheel_fl"];
-    const SceneObject& wheel_fr = g_VirtualScene["wheel_fr"];
-    const SceneObject& wheel_rl = g_VirtualScene["wheel_rl"];
-    const SceneObject& wheel_rr = g_VirtualScene["wheel_rr"];
-
-    // --- 1. Geometria do chassi (a partir das bounding boxes das rodas) ---
-    const glm::vec3 c_fl = WheelCenter(wheel_fl), c_fr = WheelCenter(wheel_fr);
-    const glm::vec3 c_rl = WheelCenter(wheel_rl), c_rr = WheelCenter(wheel_rr);
-    const float z_front = 0.5f * (c_fl.z + c_fr.z);
-    const float z_rear  = 0.5f * (c_rl.z + c_rr.z);
-    const float wheel_base  = std::abs(z_front - z_rear) * scale.z;
-    const float track_front = std::abs(c_fr.x - c_fl.x) * scale.x;
-    const float track_rear  = std::abs(c_rr.x - c_rl.x) * scale.x;
-    const float track_width = 0.5f * (track_front + track_rear);
-
-    // --- 2. Altura do terreno sob cada roda ---
-    const float h_fl = GetTerrainHeightAtWheel(wheel_fl);
-    const float h_fr = GetTerrainHeightAtWheel(wheel_fr);
-    const float h_rl = GetTerrainHeightAtWheel(wheel_rl);
-    const float h_rr = GetTerrainHeightAtWheel(wheel_rr);
-    const float h_front = 0.5f * (h_fl + h_fr);
-    const float h_rear  = 0.5f * (h_rl + h_rr);
-    const float h_left  = 0.5f * (h_fl + h_rl);
-    const float h_right = 0.5f * (h_fr + h_rr);
-
-    // --- 3. Alvos da carroceria: plano do terreno + efeitos inerciais ---
-    // Aceleração longitudinal: acelerar empina o nariz (pitch +), frear afunda (pitch -)
-    const float accel = (speed - prev_speed) / dt;
-    prev_speed = speed;
-    // Aceleração lateral (centrípeta): v * taxa de giro. Positiva ao virar à esquerda;
-    // a carroceria inclina para fora da curva (lado direito desce => roll -)
-    const float yaw_rate = speed * std::tan(steering_angle) / wheel_base;
-    const float lat_acc  = speed * yaw_rate;
-    longitudinal_accel   = accel;
-    lateral_accel        = lat_acc;
-
-    // Parte que vem do terreno (o que as rodas "carregam") ...
-    const float pitch_terrain = std::atan2(h_front - h_rear, wheel_base);
-    const float roll_terrain  = std::atan2(h_right - h_left, track_width);
-    terrain_pitch = pitch_terrain; // usado pela gravidade em UpdatePos (quadro seguinte)
-    // ... e parte inercial (forças sobre a carroceria, não movem o "chão" do amortecedor)
-    const float pitch_inertial = squat_gain * accel;
-    const float roll_inertial  = -lean_gain * lat_acc;
-
-    // Pivô da carroceria (aprox. centro de massa) entre os eixos. Pitch e roll
-    // giram em torno dele, então sob aceleração a frente sobe e a traseira desce.
-    // A altura alvo é a do plano do terreno nesse ponto, mais a altura de rodagem.
-    body_pivot_z = (z_rear + (z_front - z_rear) * pivot_fraction) * scale.z;
-    const float heave_terrain = h_rear + (h_front - h_rear) * pivot_fraction + ride_height;
-
-    pitch_target = glm::clamp(pitch_terrain + pitch_inertial, -max_body_angle, max_body_angle);
-    roll_target  = glm::clamp(roll_terrain  + roll_inertial,  -max_body_angle, max_body_angle);
-    heave_target = heave_terrain;
-
-    // No primeiro quadro, posiciona a carroceria direto no repouso (sem "queda")
-    if (!suspension_initialized)
+    for (int i = 0; i < 4; ++i)
     {
-        heave = heave_target;
-        pitch = pitch_target;
-        roll  = roll_target;
-        heave_vel = pitch_vel = roll_vel = 0.0f;
-        heave_terrain_prev = heave_terrain;
-        pitch_terrain_prev = pitch_terrain;
-        roll_terrain_prev  = roll_terrain;
-        suspension_initialized = true;
-    }
-
-    // Velocidade com que o terreno se move sob o ônibus neste quadro
-    // (ex.: subindo uma rampa, heave_terrain_vel = speed * inclinação)
-    const float heave_terrain_vel = (heave_terrain - heave_terrain_prev) / dt;
-    const float pitch_terrain_vel = (pitch_terrain - pitch_terrain_prev) / dt;
-    const float roll_terrain_vel  = (roll_terrain  - roll_terrain_prev)  / dt;
-
-    // --- 4. Integração das molas da carroceria, com sub-passos fixos de ~5 ms
-    //        para manter a estabilidade mesmo com FPS baixo. O alvo do terreno é
-    //        interpolado entre o quadro anterior e o atual dentro dos sub-passos ---
-    const int   steps = std::min(200, std::max(1, (int)std::ceil(dt / 0.005f)));
-    const float h     = dt / steps;
-    for (int i = 0; i < steps; ++i)
-    {
-        const float s = (float)(i + 1) / steps;
-        const float heave_t = heave_terrain_prev + (heave_terrain - heave_terrain_prev) * s;
-        const float pitch_t = glm::clamp(pitch_terrain_prev + (pitch_terrain - pitch_terrain_prev) * s
-                                         + pitch_inertial, -max_body_angle, max_body_angle);
-        const float roll_t  = glm::clamp(roll_terrain_prev  + (roll_terrain  - roll_terrain_prev)  * s
-                                         + roll_inertial,  -max_body_angle, max_body_angle);
-
-        SpringDamper(heave, heave_vel, heave_t, heave_terrain_vel, heave_omega, heave_zeta, h);
-        SpringDamper(pitch, pitch_vel, pitch_t, pitch_terrain_vel, body_omega,  body_zeta,  h);
-        SpringDamper(roll,  roll_vel,  roll_t,  roll_terrain_vel,  body_omega,  body_zeta,  h);
-    }
-    heave_terrain_prev = heave_terrain;
-    pitch_terrain_prev = pitch_terrain;
-    roll_terrain_prev  = roll_terrain;
-    position.y = heave;
-    position.w = 1.0f;
-
-    // --- 5. Rodas: com a pose final da carroceria, desloca cada roda no Y local
-    //        até tocar o chão, limitado pelo curso da suspensão ---
-    const glm::mat4 M = GetModelMatrix();
-    auto WheelOffset = [&](const SceneObject& w, float ground) {
+        const SceneObject& w = g_VirtualScene[kWheelNames[i]];
         const glm::vec3 c = WheelCenter(w);
-        const float     r = WheelRadius(w);
-        const glm::vec4 c_world = M * glm::vec4(c.x, c.y, c.z, 1.0f);
-        // Quanto o centro precisa subir (+) ou descer (-) para a roda tocar o chão.
-        // Divide pela escala para voltar a unidades locais (inclinação é pequena, cos ~ 1)
-        // Em repouso a roda fica estendida em -ride_height; o curso é centrado nesse ponto.
-        const float dy_world = (ground + r * scale.y) - c_world.y;
-        const float rest     = -ride_height / scale.y;
-        return glm::clamp(dy_world / scale.y, rest - wheel_travel, rest + wheel_travel);
-    };
-    wheel_offset_fl = WheelOffset(wheel_fl, h_fl);
-    wheel_offset_fr = WheelOffset(wheel_fr, h_fr);
-    wheel_offset_rl = WheelOffset(wheel_rl, h_rl);
-    wheel_offset_rr = WheelOffset(wheel_rr, h_rr);
+        const float half_width = (w.bbox_max.x - w.bbox_min.x) * 0.5f * scale.x;
+        out[i] = { glm::vec4(c.x, 0.0f, c.z, 1.0f), std::max(0.22f, half_width) };
+    }
+}
+
+// Caixa da carroceria no espaço do modelo (guarda-corpos e corpo rígido)
+static BusBodyOBB GetBodyOBB()
+{
+    BusBodyOBB obb;
+    auto body_it = g_VirtualScene.find("Carroceria");
+    if (body_it != g_VirtualScene.end())
+    {
+        obb.min_local = body_it->second.bbox_min;
+        obb.max_local = body_it->second.bbox_max;
+    }
+    else
+    {
+        obb.min_local = glm::vec3(-1.27f, 0.39f, -8.37f);
+        obb.max_local = glm::vec3( 1.25f, 3.21f,  3.67f);
+    }
+    return obb;
+}
+
+void Bus::EnsurePhysics()
+{
+    if (!physics)
+        physics = std::make_unique<BusPhysics>();
+    if (physics->IsCreated())
+        return;
+
+    BusPhysicsSetup setup{};
+    glm::vec3 centers[4];
+    for (int i = 0; i < 4; ++i)
+    {
+        centers[i] = WheelCenter(g_VirtualScene[kWheelNames[i]]);
+        setup.wheel_center[i] = centers[i] * scale;
+    }
+    const SceneObject& wheel_rr = g_VirtualScene["wheel_rr"];
+    setup.wheel_radius    = WheelRadius(wheel_rr) * scale.y;
+    setup.wheel_width     = (wheel_rr.bbox_max.x - wheel_rr.bbox_min.x) * scale.x;
+    setup.max_steer_angle = kMaxSteerAngle;
+
+    const float z_front = 0.5f * (centers[0].z + centers[1].z);
+    const float z_rear  = 0.5f * (centers[2].z + centers[3].z);
+    body_pivot_z = (z_rear + (z_front - z_rear) * pivot_fraction) * scale.z;
+
+    const BusBodyOBB obb = GetBodyOBB();
+    setup.body_min        = obb.min_local * scale;
+    setup.body_max        = obb.max_local * scale;
+    setup.center_of_mass  = glm::vec3(0.0f, kCenterOfMassHeight, body_pivot_z);
+    setup.mass            = mass;
+    setup.brake_decel     = brake_max;
+    setup.handbrake_decel = handbrake_max;
+    BuildWheelColliders(scale, setup.curb_wheels);
+    setup.body_obb      = obb;
+    setup.scale         = scale;
+    setup.forward_local = forward_local;
+
+    // position.xz = eixo traseiro; começa um pouco acima do chão e assenta na criação
+    const float ground = Collisions::GetDriveableSurfaceHeight(position.x, position.z);
+    physics->Create(setup, glm::vec3(position.x, ground + 0.05f, position.z), yaw);
+    ApplyPhysicsState(0.0f);
+}
+
+void Bus::ApplyPhysicsState(float dt)
+{
+    const BusPhysicsState& st = physics->GetState();
+
+    // Orientação do corpo = Rotate_Y(yaw) * Rotate_X(pitch) * Rotate_Z(roll)
+    const glm::mat3 R = glm::mat3_cast(st.rotation);
+    yaw   = std::atan2(R[2][0], R[2][2]);
+    pitch = std::asin(glm::clamp(-R[2][1], -1.0f, 1.0f));
+    roll  = std::atan2(R[0][1], R[1][1]);
+
+    // GetModelMatrix gira pitch/roll em torno do pivô: position = origem + R*p - Ry*p
+    const glm::vec3 p(0.0f, 0.0f, body_pivot_z);
+    const glm::vec3 ry_p(Matrix_Rotate_Y(yaw) * glm::vec4(p, 0.0f));
+    position = glm::vec4(st.origin + R * p - ry_p, 1.0f);
+
+    const glm::vec3 fwd = R * glm::vec3(forward_local);
+    speed = glm::dot(st.linear_velocity, fwd);
+
+    float* offsets[4] = { &wheel_offset_fl, &wheel_offset_fr, &wheel_offset_rl, &wheel_offset_rr };
+    for (int i = 0; i < 4; ++i)
+        *offsets[i] = (st.attach_height - st.suspension_length[i]) / scale.y;
+
+    // Inclinação do chão sob o ônibus (gatilho de fumaça em aclive), pelos contatos das rodas
+    if (st.wheel_contact[0] && st.wheel_contact[1] && st.wheel_contact[2] && st.wheel_contact[3])
+    {
+        const glm::vec3 front = 0.5f * (st.contact_position[0] + st.contact_position[1]);
+        const glm::vec3 rear  = 0.5f * (st.contact_position[2] + st.contact_position[3]);
+        const float     base  = glm::length(glm::vec2(front.x - rear.x, front.z - rear.z));
+        terrain_pitch = (base > 0.1f) ? std::atan2(front.y - rear.y, base) : pitch;
+    }
+    else
+        terrain_pitch = pitch;
+
+    // Acelerações para partículas e efeitos (suavizadas: o passo fixo deixa ruído)
+    if (dt > 0.0f)
+    {
+        const float k = 1.0f - std::exp(-dt / 0.15f);
+        longitudinal_accel += ((speed - prev_speed) / dt - longitudinal_accel) * k;
+        lateral_accel      += (speed * st.angular_velocity.y - lateral_accel) * k; // v * taxa de giro
+    }
+    prev_speed = speed;
 }
 
 void Bus::UpdatePos(double deltaT){
@@ -626,113 +578,39 @@ void Bus::UpdatePos(double deltaT){
     if (handbrake_active) handbrake_force = std::min(handbrake_max, handbrake_force + handbrake_rise_rate * dt);
     else                  handbrake_force = std::max(0.0f,          handbrake_force - handbrake_release_rate * dt);
 
-    // --- Dinâmica longitudinal (acelerações em m/s², + = para frente do ônibus) ---
-    if (brake_hold || (handbrake_active && std::fabs(speed) < 0.05f))
-    {
-        // Parado com o freio pressionado ou freio de mão puxado: não se move nem desce em rampa
-        speed = 0.0f;
-    }
-    else
-    {
-        // Potência constante: força = P / v. Devagar o motor tem muita força (marcha reduzida),
-        // limitada pela tração; rápido, cai até o mínimo engine_power.
-        const float engine_accel = glm::clamp(engine_specific_power / std::max(std::abs(speed), 0.1f),
-                                              engine_power, engine_max_accel);
-        const float a_engine  = throttle_active ? gear * engine_accel : 0.0f;
-        const float a_gravity = -gravity * std::sin(terrain_pitch); // componente do peso ao longo da rampa
-        const float a_applied = a_engine + a_gravity;
-        // Rolamento + freio agem como atrito: opõem-se ao movimento, mas nunca o invertem
-        const float a_friction = rolling_resistance + brake_force + handbrake_force;
-
-        if (speed == 0.0f)
-        {
-            // Parado: o atrito (e o freio de mão) segura o ônibus
-            if (!handbrake_active && std::abs(a_applied) > a_friction)
-                speed = (a_applied > 0.0f ? 1.0f : -1.0f) * (std::abs(a_applied) - a_friction) * dt;
-        }
-        else
-        {
-            // Em movimento: atrito e resistência do ar contra o sentido da velocidade
-            const float s = (speed > 0.0f) ? 1.0f : -1.0f;
-            const float a_drag = air_resistance * speed * speed;
-            const float new_speed = speed + (a_applied - s * (a_friction + a_drag)) * dt;
-            // Cruzou o zero neste quadro: o ônibus para (se a rampa vencer o atrito, volta a andar no próximo)
-            speed = (new_speed * s <= 0.0f) ? 0.0f : new_speed;
-        }
-
-        // Parou com o freio pressionado: trava
-        if (brake_pedal && speed == 0.0f)
-            brake_hold = true;
-    }
-
-    // Calculate turning rate/direction
+    // --- Esterço: mais fechado devagar, suavizado no tempo ---
     turn = keyA - keyD;
+    steering_target = glm::clamp(turn * 3.0f / (std::abs(speed) + 1.0f), -kMaxSteerAngle, kMaxSteerAngle);
+    const float steer_alpha = 1.0f - std::exp(-steering_rate * dt);
+    steering_angle += (steering_target - steering_angle) * steer_alpha;
 
-    // Wheel base (distance between rear and front axles), from the wheel bboxes
-    const SceneObject& wheel_fl = g_VirtualScene["wheel_fl"];
-    const SceneObject& wheel_fr = g_VirtualScene["wheel_fr"];
-    const SceneObject& wheel_rl = g_VirtualScene["wheel_rl"];
-    const SceneObject& wheel_rr = g_VirtualScene["wheel_rr"];
-    const float wheel_base = std::abs(WheelCenter(wheel_fl).z - WheelCenter(wheel_rl).z) * scale.z;
+    // --- Física (Jolt): tração, freios, suspensão, pneus, meio-fio e guarda-corpos ---
+    EnsurePhysics();
+    BusPhysicsInput in;
+    in.throttle              = throttle_active;
+    in.gear                  = gear;
+    // Parado com o freio pressionado ou o freio de mão puxado: o motor não move o ônibus
+    // (com o freio de mão e o acelerador, só as rodas traseiras giram: burnout)
+    in.block_drive           = brake_hold || (handbrake_active && std::fabs(speed) < 0.05f);
+    in.brake                 = brake_hold ? 1.0f : brake_force / brake_max;
+    in.handbrake             = handbrake_force / handbrake_max;
+    in.steer_angle           = steering_angle;
+    in.engine_specific_power = engine_specific_power;
+    in.engine_min_accel      = engine_power;
+    in.engine_max_accel      = engine_max_accel;
+    in.rolling_resistance    = rolling_resistance;
+    in.air_resistance        = air_resistance;
 
-    // Salva pose anterior para o teste contínuo de trajetória
-    glm::vec4 prev_pos = position;
-    float     prev_yaw = yaw;
+    const float prev_yaw = yaw;
+    physics->Update(dt, in);
+    ApplyPhysicsState(dt);
 
-    // Update steering angle
-    steering_target = glm::clamp(turn * 3.0f / (std::abs(speed) + 1.0f), -0.6f, 0.6f);
-    float alpha = 1.0f - std::exp(-steering_rate * deltaT);
-    steering_angle += (steering_target - steering_angle) * alpha;
+    // Parou com o freio pressionado: trava (até soltar o pedal)
+    if (brake_pedal && std::fabs(speed) < 0.05f)
+        brake_hold = true;
 
-    // Update angle (only while moving, invert if reversing)
-    yaw += speed * std::tan(steering_angle) / wheel_base * deltaT;
-
-    // Update horizontal position (height is handled by the suspension)
-    glm::vec4 forward = Matrix_Rotate_Y(yaw) * forward_local;
-    position += forward * speed * (float)deltaT;
-    position.w = 1.0f;
-
-    // Monta os 4 colisores esféricos das rodas a partir das bounding boxes do .obj
-    auto make_wheel = [&](const SceneObject& w) -> WheelCollider {
-        glm::vec3 c = WheelCenter(w);
-        float half_width = (w.bbox_max.x - w.bbox_min.x) * 0.5f * scale.x;
-        return { glm::vec4(c.x, 0.0f, c.z, 1.0f), std::max(0.22f, half_width) };
-    };
-    WheelCollider wheels[4] = {
-        make_wheel(wheel_fl),
-        make_wheel(wheel_fr),
-        make_wheel(wheel_rl),
-        make_wheel(wheel_rr)
-    };
-
-    // Resolve colisão das rodas com o meio-fio ANTES da suspensão!
-    Collisions::ResolveBusCurbCollision(
-        prev_pos, prev_yaw,
-        position, yaw, speed,
-        scale, forward_local,
-        wheels,
-        dt
-    );
-
-    // Resolve colisão da lataria com os guarda-peitos laterais das pontes
-    BusBodyOBB body_obb;
-    auto body_it = g_VirtualScene.find("Carroceria");
-    if (body_it != g_VirtualScene.end())
-    {
-        body_obb.min_local = body_it->second.bbox_min;
-        body_obb.max_local = body_it->second.bbox_max;
-    }
-    else
-    {
-        body_obb.min_local = glm::vec3(-1.27f, 0.39f, -8.37f);
-        body_obb.max_local = glm::vec3( 1.25f, 3.21f,  3.67f);
-    }
-    Collisions::ResolveBusBridgeGuardrailCollision(
-        position, yaw, speed,
-        scale, forward_local,
-        body_obb,
-        dt
-    );
+    WheelCollider wheels[4];
+    BuildWheelColliders(scale, wheels);
 
     // Detecta se o ônibus está dentro de alguma zona de parada (zona_parada)
     BusStopStatus prev_stop = stop_status;
@@ -788,7 +666,7 @@ void Bus::UpdatePos(double deltaT){
     }
 
     // Update wheel rotation
-    const float wheel_r = WheelRadius(wheel_rr) * scale.y;
+    const float wheel_r = WheelRadius(g_VirtualScene["wheel_rr"]) * scale.y;
     wheel_angle += (speed * dt) / wheel_r;
     if (is_burnout_active)
         rear_wheel_angle += (gear * 14.0f * dt) / wheel_r;
@@ -797,13 +675,11 @@ void Bus::UpdatePos(double deltaT){
     else
         rear_wheel_angle += (speed * dt) / wheel_r;
 
-    // Body height, pitch, roll and wheel contact
-    UpdateSuspension(deltaT);
 }
 
 glm::mat4 Bus::GetModelMatrix() const
 {
-    // position.xz = eixo traseiro; position.y = altura do pivô (heave).
+    // position.xz = eixo traseiro; position.y = altura do pivô (meio do entre-eixos).
     // Pitch/roll são aplicados em torno do pivô (0, 0, body_pivot_z) no referencial do ônibus.
     return Matrix_Translate(position.x, position.y, position.z)
          * Matrix_Rotate_Y(yaw)

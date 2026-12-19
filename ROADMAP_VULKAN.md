@@ -274,6 +274,15 @@ Assim que o jogo estiver rodando 100% em Vulkan 1.3 (e o backend legado OpenGL f
 - **Upgrade Ray Tracing (GPUs RTX / RDNA2+ / Arc):** construir `BLAS` das malhas estáticas e dinâmicas + `TLAS` atualizado por frame, adicionando **Sombras Solares Ray-Traced**, **RTAO** e reflexos híbridos usando `VK_KHR_ray_query` direto nos shaders existentes.
 
 ### Marco 3 — Física Veicular Completa com Jolt Physics (MIT)
+
+**Em andamento.** Primeira etapa feita ([src/bus_physics.cpp](src/bus_physics.cpp)): o Jolt 5.7.0 simula o corpo rígido do ônibus, a suspensão e o atrito dos pneus (`WheeledVehicleController` sem trem de força próprio). Decisões desta etapa:
+- **Desempenho:** passo fixo de 60 Hz com interpolação da pose e job system de uma thread (com um veículo só não há o que paralelizar). Medido na máquina de desenvolvimento (RelWithDebInfo): ~0,02 ms por passo em média, incluindo o meio-fio, e no máximo ~0,06 ms. Compilado só com SSE4.2.
+- **Chão:** as rodas consultam `Collisions::GetDriveableSurfaceHeight` por um `VehicleCollisionTester` próprio, em vez de um `HeightFieldShape`. Assim o degrau do meio-fio, as pontes, os quebra-molas e as edições do F5 continuam com uma fonte única, sem memória nem tempo de carregamento extras.
+- **Meio-fio e guarda-corpos:** continuam em `collisions.cpp` (decisão do projeto), aplicados a cada passo sobre a pose do Jolt. A resposta tira da velocidade a parte que entra no obstáculo.
+- **Motor e freios:** a curva de potência arcade de `bus.cpp` vira uma força no eixo traseiro; freio e freio de mão são torques nas rodas do Jolt (o freio de mão trava as traseiras).
+- **Armadilhas do Jolt encontradas:** (1) com a origem do corpo fora do centro de massa, molas no modo "frequência" ficam com rigidez errada (o Jolt supõe origem = centro de massa), então usamos rigidez/amortecimento explícitos; (2) o "impulso" das barras estabilizadoras entra no solver como velocidade, e valores para a massa de um ônibus lançam a carroceria, então elas ficaram desligadas.
+
+Próximas etapas (abaixo, o plano original):
 - Substituir gradualmente a integração manual de [src/bus.cpp](src/bus.cpp) e [src/collisions.cpp](src/collisions.cpp) pelo **Jolt Physics**:
   - Terreno 16-bit (`vale_processed.png`) carregado diretamente num `JPH::HeightFieldShape` (colisão exata em todo o mapa, inclusive fora da pista e sobre quebra-molas).
   - Meios-fios 3D, pontes, paradas, postes e prédios como corpos estáticos no mundo físico.

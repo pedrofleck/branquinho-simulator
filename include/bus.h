@@ -5,7 +5,11 @@
 #include <glm/vec3.hpp>
 #include <glm/mat4x4.hpp>
 
+#include <memory>
+
 #include "collisions.h"
+
+class BusPhysics;
 
 struct ObjModel;    // declaração antecipada no lugar de #include "scene.h"
 struct SceneObject; // declaração antecipada no lugar de #include "scene.h"
@@ -16,13 +20,13 @@ class Bus
 {
 public:
     Bus();
+    ~Bus();
 
     // Data
     glm::vec4 position;
     glm::vec3 scale;
     glm::vec4 forward_local;
     glm::vec4 up_local;
-    float direction;
     float wheel_angle;
     float rear_wheel_angle;
     int turn;
@@ -40,7 +44,6 @@ public:
     float steering_angle;
     float steering_rate;
     float pitch, yaw, roll;
-    float pitch_target, yaw_target, roll_target;
 
     // Freio, câmbio e gravidade
     //   gear = +1 (marcha à frente): W acelera, S freia.
@@ -87,31 +90,17 @@ public:
     float front_door_max_angle;      // ângulo (rad) de cada folha totalmente aberta
     float rear_door_max_angle;
 
-    // Suspensão
-    //   A carroceria é um sistema massa-mola-amortecedor em 3 graus de liberdade
-    //   (altura "heave", pitch e roll), puxado em direção a alvos calculados a
-    //   partir do terreno sob as rodas + efeitos inerciais (aceleração/curva).
-    //   As rodas seguem o chão independentemente, deslocando-se no eixo Y local
-    //   da carroceria (limitado pelo curso da suspensão).
-    float heave, heave_target;               // altura do pivô da carroceria (nível do chão)
-    float pivot_fraction;                    // posição do pivô (centro de massa) entre eixos: 0 = traseiro, 1 = dianteiro
-    float body_pivot_z;                      // z local do pivô em unidades de mundo (calculado em UpdateSuspension)
-    float heave_vel, pitch_vel, roll_vel;    // velocidades dos graus de liberdade da carroceria
-    float heave_omega, heave_zeta;           // frequência natural (rad/s) e razão de amortecimento da altura
-    float body_omega,  body_zeta;            // idem, para pitch e roll
-    float squat_gain;                        // rad por m/s² de aceleração longitudinal (empina/afunda)
-    float lean_gain;                         // rad por m/s² de aceleração lateral (inclina na curva)
-    float max_body_angle;                    // limite dos alvos de pitch/roll (rad)
-    float ride_height;                       // elevação da carroceria em repouso (mundo); rodas estendem para baixo
-    float wheel_travel;                      // curso máximo da roda em torno do repouso (unid. locais)
+    // Física (Jolt, ver bus_physics.h): corpo rígido, suspensão e pneus.
+    //   position/yaw/pitch/roll são lidos da pose do corpo a cada quadro;
+    //   pitch e roll giram em torno do pivô (0, 0, body_pivot_z), no meio do entre-eixos.
+    float mass;                              // kg
+    float pivot_fraction;                    // posição do pivô entre eixos: 0 = traseiro, 1 = dianteiro
+    float body_pivot_z;                      // z local do pivô em unidades de mundo
     float wheel_offset_fl, wheel_offset_fr;  // deslocamento Y local de cada roda (aplicado em Draw)
     float wheel_offset_rl, wheel_offset_rr;
     float prev_speed;
-    float longitudinal_accel;
-    float lateral_accel;
-    // Alvos do terreno no quadro anterior (para a velocidade do terreno, usada no amortecedor)
-    float heave_terrain_prev, pitch_terrain_prev, roll_terrain_prev;
-    bool  suspension_initialized;
+    float longitudinal_accel;                // m/s², + = acelerando para a frente (suavizada)
+    float lateral_accel;                     // m/s², + = curva para a esquerda
 
     // Keys
     bool keyW;
@@ -156,14 +145,8 @@ public:
     bool IsLeftBlinkerLit() const;
     bool IsRightBlinkerLit() const;
 
-    // Retorna altura do terreno na roda
-    float GetTerrainHeightAtWheel(const SceneObject& wheel);
-
-    // Atualiza a posição do ônibus
+    // Atualiza comandos, física e estado do ônibus
     void UpdatePos(const double deltaT);
-
-    // Atualiza carroceria (molas) e rodas (contato com o chão)
-    void UpdateSuspension(const double deltaT);
 
     // Atualiza teclas
     void OnKey(int key, int action);
@@ -214,6 +197,12 @@ public:
     ) const;
 
 private:
+    // Cria a física na pose atual (position/yaw) na primeira atualização
+    void EnsurePhysics();
+    // Copia a pose interpolada da física para position/yaw/pitch/roll e derivados
+    void ApplyPhysicsState(float dt);
+    std::unique_ptr<BusPhysics> physics;
+
     // Desenha os materiais opacos (translucent = false) ou só os translúcidos (true)
     void DrawParts(ObjModel& model, bool translucent, bool exterior_only = false);
 
