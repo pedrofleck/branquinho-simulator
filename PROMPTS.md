@@ -631,3 +631,9 @@ PROMPT: A troca de resolução não está funcionando corretamente, e eu acho qu
 # Roadmap Vulkan: remoção do backend OpenGL
 
 PROMPT: Ok, verifiquei tudo manualmente: Retrovisores funcionam, efeitos do sol como god rays e oclusão funcionam, os faróis iluminam corretamente na noite, os editores F4 e F5 estão funcionando, a splash screen com fade está funcionando e agora o redimensionamento e troca de resolução estão funcionando.
+
+---
+
+# Roadmap Vulkan: remoção do backend OpenGL
+
+PROMPT: A última sessão estava removendo o OpenGL. Continue o trabalho
