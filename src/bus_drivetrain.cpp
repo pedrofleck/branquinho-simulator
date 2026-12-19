@@ -68,11 +68,17 @@ constexpr float kDisengageRpm   = 850.0f;
 constexpr float kLugRpm         = 650.0f;  // acelerando, abaixo disto patina a embreagem
 constexpr float kPreselectRpm   = 1100.0f; // embreagem aberta em movimento: marcha mais alta acima disto
 constexpr float kHillLaunchGrade = 0.04f;  // sai em 1ª acima de 4% de subida; senão em 2ª
-// Trocas pelo giro do motor, interpoladas pelo pedal (0 = solto, 1 = fundo)
+// Trocas pelo giro do motor, interpoladas pelo pedal (0 = solto, 1 = fundo). Com o pé no
+// fundo, os pontos de troca sobem do plano (*Flat) a kSteepGrade de aclive (*Steep): sobe a
+// marcha perto da potência máxima e reduz antes de o giro cair muito, para não perder
+// velocidade na subida
 constexpr float kUpshiftRpmLight   = 1500.0f;
-constexpr float kUpshiftRpmFull    = 2100.0f; // perto da potência máxima; cai no patamar de torque
+constexpr float kUpshiftRpmFlat    = 1800.0f;
+constexpr float kUpshiftRpmSteep   = 2300.0f;
+constexpr float kSteepGrade        = 0.08f;
 constexpr float kDownshiftRpmLight = 800.0f;
-constexpr float kDownshiftRpmFull  = 1100.0f;
+constexpr float kDownshiftRpmFlat  = 1200.0f;
+constexpr float kDownshiftRpmSteep = 1500.0f;
 constexpr float kShiftHysteresis   = 150.0f;  // a marcha de baixo deve ficar abaixo do ponto de subida
 constexpr float kMinShiftInterval  = 1.0f;    // s entre o fim de uma troca e o início da próxima
 // Fases da troca (s): abre a embreagem e tira o pé; neutro, casando o giro; fecha a embreagem
@@ -246,8 +252,11 @@ void BusDrivetrain::UpdateControl(float h, const DrivetrainInput& in, float omeg
 
         if (dir > 0 && shift_cooldown <= 0.0f)
         {
-            const float up   = Lerp(kUpshiftRpmLight,   kUpshiftRpmFull,   th);
-            const float down = Lerp(kDownshiftRpmLight, kDownshiftRpmFull, th);
+            const float hill = std::min(1.0f, std::max(0.0f, in.grade / kSteepGrade));
+            const float up_full = Lerp(kUpshiftRpmFlat, kUpshiftRpmSteep, hill);
+            const float up   = Lerp(kUpshiftRpmLight,   up_full,           th);
+            const float down_full = Lerp(kDownshiftRpmFlat, kDownshiftRpmSteep, hill);
+            const float down = Lerp(kDownshiftRpmLight, down_full,         th);
             int next = gear;
             if (gear < kNumGears && rpm > up)
                 next = gear + 1;
