@@ -46,6 +46,7 @@
 #include "mirrors.h"
 #include "ducks.h"
 #include "menu.h"
+#include "gamepad.h"
 #include "config.h"
 #include "gfx/uniform_buffer.h"
 #include "gfx/object_uniforms.h"
@@ -211,6 +212,9 @@ int main(int argc, char* argv[])
     glfwSetCursorPosCallback(window, CursorPosCallback);
     glfwSetScrollCallback(window, ScrollCallback);
     glfwSetFramebufferSizeCallback(window, FramebufferSizeCallback);
+
+    // Controles de Xbox e genéricos (conexão a quente, mapeamentos extras opcionais)
+    g_Gamepad.Init();
 
     // Cria o dispositivo Vulkan e a swapchain da janela
     if (!gfx::InitializeDevice(window))
@@ -592,6 +596,10 @@ int main(int argc, char* argv[])
         prevTime = curTime;
 
         g_Menu.Update(deltaT);
+
+        // Controle: botões viram teclas (KeyCallback); pedais, direção e câmera são analógicos.
+        // Antes de ler menu_open, pois Start abre ou fecha o menu de pausa.
+        g_Gamepad.Update(window, deltaT);
 
         const bool menu_open = g_Menu.IsOpen();
         if (menu_open)

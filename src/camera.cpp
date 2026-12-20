@@ -171,6 +171,47 @@ void Camera::OnCursorPos(double xpos, double ypos)
     }
 }
 
+// Analógico direito do controle (gamepad.cpp): deslocamentos já multiplicados por Δt, em rad.
+// Mesmo sentido do mouse: dx > 0 olha para a direita, dy > 0 olha para baixo.
+void Camera::ApplyLookInput(float dx, float dy)
+{
+    if (mode == Bumper) return;
+
+    if (mode == Driver)
+    {
+        const float zoom_factor = driver_fov / fov;
+        driver_yaw   -= dx * zoom_factor;
+        driver_pitch -= dy * zoom_factor;
+        driver_yaw   = std::max(-driver_yaw_limit, std::min(driver_yaw, driver_yaw_limit));
+        driver_pitch = std::max(-driver_pitch_limit_down, std::min(driver_pitch, driver_pitch_limit_up));
+        return;
+    }
+
+    const float phimax = 3.141592f / 2.0f - 0.05f;
+    const float phimin = (mode == Orbit) ? 0.02f : -phimax;
+    theta = WrapAngle(theta - dx);
+    phi   = std::max(phimin, std::min(phi + dy, phimax));
+
+    if (mode == Orbit)
+        orbit_idle_time = 0.0f;
+}
+
+// Volta o olhar à posição padrão: atrás do ônibus na Orbit, para a frente na Driver
+void Camera::ResetLook(const Bus& bus)
+{
+    if (mode == Orbit)
+    {
+        theta = bus.yaw;
+        phi   = orbit_default_phi;
+        orbit_idle_time = orbit_hold_duration; // deixa o retorno automático seguir a partir daqui
+    }
+    else if (mode == Driver)
+    {
+        driver_yaw   = 0.0f;
+        driver_pitch = -0.12f; // mesmo valor inicial do construtor
+    }
+}
+
 void Camera::OnMouseButton(int button, int action, int mods, double xpos, double ypos)
 {
     if (button == GLFW_MOUSE_BUTTON_LEFT)

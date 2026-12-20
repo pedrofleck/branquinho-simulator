@@ -665,3 +665,9 @@ PROMPT: Faça com que, quando o ônibus está numa subida ingreme, a troca de RP
 PROMPT: Faça ele reduzir a marcha num RPM mais alto também. Do jeito que está, numa subida, o RPM do motor vai caindo e precisa chegar até 1100 RPM para reduzir. Faça com que, quando estiver numa subida e o RPM está caindo, quando chega em 1300 RPM ele já reduz para tentar manter a subida e não perder muita velocidade até cair para 1100 rpm
 
 PROMPT: Quando o onibus colide com o meio fio, sua velocidade diminui drasticamente. O RPM cai para menos de 300 e ele tenta manter a mesma marcha, não reduz nem usa a embreagem, fazendo com que o som fique estranho enquanto o jogador não soltar o W ou sair do meio fio
+
+---
+
+# Suporte a controles
+
+PROMPT: Implemente suporte a controles de XBox e outros genéricos.

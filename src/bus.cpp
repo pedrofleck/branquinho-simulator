@@ -134,6 +134,9 @@ Bus::Bus(){
     keyS = false;
     keyD = false;
     keySpace = false;
+    pad_forward  = 0.0f;
+    pad_backward = 0.0f;
+    pad_steer    = 0.0f;
     headlight_state       = 0;
     main_headlight_on     = false;
     high_beam_held        = false;
@@ -544,8 +547,14 @@ void Bus::UpdatePos(double deltaT){
     const float dt = (float)deltaT;
 
     // --- Pedais conforme a marcha: em ré, S acelera e W freia ---
-    bool throttle_pedal = (gear > 0) ? keyW : keyS;
-    bool brake_pedal    = (gear > 0) ? keyS : keyW;
+    // Teclado vale 0 ou 1; os gatilhos do controle dão a posição analógica (vale o maior).
+    const float forward_amount  = std::max(keyW ? 1.0f : 0.0f, pad_forward);
+    const float backward_amount = std::max(keyS ? 1.0f : 0.0f, pad_backward);
+    float throttle_amount = (gear > 0) ? forward_amount : backward_amount;
+    float brake_amount    = (gear > 0) ? backward_amount : forward_amount;
+    constexpr float kPedalThreshold = 0.02f;
+    bool throttle_pedal = throttle_amount > kPedalThreshold;
+    bool brake_pedal    = brake_amount > kPedalThreshold;
     // Soltou o freio com o ônibus travado: libera
     if (brake_hold && !brake_pedal)
     {
@@ -564,6 +573,7 @@ void Bus::UpdatePos(double deltaT){
             brake_hold      = false;
             brake_hold_time = 0.0f;
             std::swap(throttle_pedal, brake_pedal);
+            std::swap(throttle_amount, brake_amount);
             printf("Cambio: %s\n", gear > 0 ? "MARCHA A FRENTE (D)" : "MARCHA A RE (R)");
         }
     }
@@ -585,21 +595,27 @@ void Bus::UpdatePos(double deltaT){
     handbrake_active  = handbrake_engaged || keySpace;
     is_burnout_active = engine_on && throttle_active && handbrake_active && std::fabs(speed) < 0.8f;
 
-    // --- Pedal do acelerador: rampa (a carga do motor não salta de 0 a 100%) ---
-    if (throttle_active) throttle_position = std::min(1.0f, throttle_position + throttle_rise_rate * dt);
-    else                 throttle_position = std::max(0.0f, throttle_position - throttle_release_rate * dt);
+    // --- Pedal do acelerador: rampa até a posição pedida (a carga do motor não salta de 0 a 100%) ---
+    const float throttle_target = throttle_active ? throttle_amount : 0.0f;
+    if (throttle_position < throttle_target)
+        throttle_position = std::min(throttle_target, throttle_position + throttle_rise_rate * dt);
+    else
+        throttle_position = std::max(throttle_target, throttle_position - throttle_release_rate * dt);
 
-    // --- Força do freio: sobe devagar até o limite, cai rápido ao soltar ---
-    if (brake_pedal) brake_force = std::min(brake_max, brake_force + brake_rise_rate * dt);
-    else             brake_force = std::max(0.0f,      brake_force - brake_release_rate * dt);
+    // --- Força do freio: sobe devagar até o pedido (limite no fundo), cai rápido ao soltar ---
+    const float brake_target = brake_pedal ? brake_amount * brake_max : 0.0f;
+    if (brake_force < brake_target) brake_force = std::min(brake_target, brake_force + brake_rise_rate * dt);
+    else                            brake_force = std::max(brake_target, brake_force - brake_release_rate * dt);
 
     // --- Freio de mão: trava enquanto engatado ---
     if (handbrake_active) handbrake_force = std::min(handbrake_max, handbrake_force + handbrake_rise_rate * dt);
     else                  handbrake_force = std::max(0.0f,          handbrake_force - handbrake_release_rate * dt);
 
     // --- Esterço: mais fechado devagar, suavizado no tempo ---
-    turn = keyA - keyD;
-    steering_target = glm::clamp(turn * 3.0f / (std::abs(speed) + 1.0f), -kMaxSteerAngle, kMaxSteerAngle);
+    // Teclado em -1/0/+1; o analógico esquerdo do controle soma um valor contínuo
+    const float steer_input = glm::clamp((float)keyA - (float)keyD + pad_steer, -1.0f, 1.0f);
+    turn = (steer_input > 0.01f) - (steer_input < -0.01f);
+    steering_target = glm::clamp(steer_input * 3.0f / (std::abs(speed) + 1.0f), -kMaxSteerAngle, kMaxSteerAngle);
     const float steer_alpha = 1.0f - std::exp(-steering_rate * dt);
     steering_angle += (steering_target - steering_angle) * steer_alpha;
 
@@ -650,7 +666,7 @@ void Bus::UpdatePos(double deltaT){
                 blinker_yaw_accum += yaw_delta;
             if ((steering_angle > 0.18f && std::fabs(speed) > 0.3f) || blinker_yaw_accum > 0.25f)
                 blinker_turned = true;
-            if (blinker_turned && steering_angle < 0.06f && !keyA)
+            if (blinker_turned && steering_angle < 0.06f && steer_input <= 0.1f)
             {
                 blinker_mode      = BLINKER_OFF;
                 blinker_turned    = false;
@@ -663,7 +679,7 @@ void Bus::UpdatePos(double deltaT){
                 blinker_yaw_accum += -yaw_delta;
             if ((steering_angle < -0.18f && std::fabs(speed) > 0.3f) || blinker_yaw_accum > 0.25f)
                 blinker_turned = true;
-            if (blinker_turned && steering_angle > -0.06f && !keyD)
+            if (blinker_turned && steering_angle > -0.06f && steer_input >= -0.1f)
             {
                 blinker_mode      = BLINKER_OFF;
                 blinker_turned    = false;

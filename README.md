@@ -35,6 +35,18 @@ O jogo foi feito com muito trabalho manual, mas, contou com o uso de IAs generat
 - **Alt + Enter:** alterna entre tela cheia e modo janela.
 - **Shift + Esc / Alt + F4:** fecha o jogo imediatamente.
 
+### Controle (Xbox e genéricos)
+Controles de Xbox e os demais reconhecidos pela GLFW (banco SDL_GameControllerDB embutido) usam o layout abaixo; podem ser conectados com o jogo aberto. Joysticks sem mapeamento usam um layout genérico (eixos 0/1 e 2/3 como analógicos, botões na ordem A, B, X, Y, LB, RB, LT, RT, Back, Start). Mapeamentos extras podem ser colocados em `data/input/gamecontrollerdb.txt`.
+
+- **RT / LT:** acelerador e freio analógicos (em ré, `LT` acelera para trás e `RT` freia), como `W`/`S`.
+- **Analógico esquerdo:** direção analógica.
+- **Analógico direito:** gira a câmera (`Orbit` e `Driver`); **R3** recentraliza.
+- **D-pad ← / →:** afasta ou aproxima a câmera (zoom).
+- **A:** freio de mão (`Espaço`). **B:** farol principal (`L`). **X:** luz alta (`P`). **Y:** câmera (`C`).
+- **LB / RB:** pisca à esquerda / à direita. **D-pad ↓:** pisca-alerta. **D-pad ↑:** seta de navegação.
+- **Back / View:** liga ou desliga o motor (`E`). **Start / Menu:** menu de pausa.
+- **Nos menus:** D-pad ou analógico esquerdo navegam, `A` confirma e `B` volta.
+
 ### Debug e edição
 *(Requerem o Modo Debug ativado nas configurações para `F3`–`F12`, `O` e `R`.)*
 

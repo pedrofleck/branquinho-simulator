@@ -117,6 +117,13 @@ public:
     bool keyD;
     bool keySpace;              // freio de mão (segurar)
 
+    // Controle (gamepad.cpp), analógicos e somados ao teclado (vale o maior de cada pedal):
+    //   pad_forward  = RT, equivale a W (0..1);  pad_backward = LT, equivale a S (0..1)
+    //   pad_steer    = analógico esquerdo, equivale a A - D (-1..1, + = esquerda)
+    float pad_forward;
+    float pad_backward;
+    float pad_steer;
+
     // Estado dos faróis frontais:
     //   headlight_state (tecla L):
     //     0 = Desligado

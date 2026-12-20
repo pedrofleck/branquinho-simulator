@@ -69,6 +69,10 @@ public:
     void OnCursorPos(double xpos, double ypos);
     void OnMouseButton(int button, int action, int mods, double xpos, double ypos);
     void OnScroll(double xoffset, double yoffset);
+    // Analógico direito do controle (gamepad.cpp): deslocamentos em rad, já multiplicados por Δt
+    void ApplyLookInput(float dx, float dy);
+    // Recentraliza o olhar (traseira do ônibus na Orbit, frente na Driver); R3 no controle
+    void ResetLook(const Bus& bus);
     void SetScreenRatio(int width, int height);
     void ToggleCameraMode();
     void ToggleFreeCamera(const glm::vec4& focus_position);

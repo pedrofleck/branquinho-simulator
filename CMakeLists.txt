@@ -29,6 +29,7 @@ set(SOURCES
   src/ducks.cpp         # Patos nadando em rotas de Bézier cúbica na represa (interagem com os ripples da água)
   src/menu.cpp          # Menu inicial, menu em jogo (pause) com blur e tela de configurações
   src/config.cpp        # Persistência de configurações em Documentos/Branquinho/settings.cfg
+  src/gamepad.cpp       # Controles de Xbox e genéricos (API de gamepad da GLFW)
 
   # Camada gráfica (gfx::), parte comum aos backends
   src/gfx/shader_source.cpp  # Leitura dos shaders de arquivo (#include)
