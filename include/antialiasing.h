@@ -1,7 +1,13 @@
 // ============================================================================
-// antialiasing.h - Gerenciamento de Anti-Aliasing em tempo real (FXAA / MSAA)
+// antialiasing.h - Alvo da cena: escala de renderização e Anti-Aliasing (FXAA / MSAA)
 //
-// Suporta alternância em tempo de execução (tecla F12) entre:
+// A cena 3D é sempre desenhada num alvo próprio, na resolução interna
+// (tamanho da janela x escala de renderização), e EndScenePass a entrega à
+// janela: FXAA ou resolução do MSAA na resolução interna e, se a escala for
+// menor que 100%, ampliação bilinear. HUD, textos e menu são desenhados depois,
+// já na resolução da janela.
+//
+// Anti-Aliasing alternável em tempo de execução (tecla F12):
 //   FXAA (padrão) -> MSAA 2x -> MSAA 4x -> MSAA 8x -> OFF
 // ============================================================================
 
@@ -27,31 +33,40 @@ class AntiAliasing
 public:
     AntiAliasing();
 
-    void Init(int width, int height);
+    // output_* = tamanho da janela em pixels; render_scale = fração da resolução interna (0.5..1)
+    void Init(int output_width, int output_height, float render_scale);
     void ReloadShaders();
-    void Resize(int width, int height);
+    void Resize(int output_width, int output_height);
+    void SetRenderScale(float render_scale);
     void CycleMode();
     void SetMode(AAMode mode);
 
     void BeginScenePass() const;
     void RebindSceneFbo() const;
-    void EndScenePass() const;
+    void EndScenePass() const;   // entrega a cena à janela (FXAA/resolução e ampliação)
     void Destroy();
 
-    // Alvo da passada principal (nulo = janela, com AA desligado)
+    // Alvo da passada principal, na resolução interna (cópias de refração da água e de profundidade do Sol)
     gfx::RenderTargetHandle GetActiveSceneTarget() const;
-    int         GetWidth() const  { return m_Width; }
+    int         GetWidth() const  { return m_Width; }    // resolução interna da cena
     int         GetHeight() const { return m_Height; }
     AAMode      GetMode() const { return m_Mode; }
     const char* GetModeLabel() const;
 
+    // Resolução interna para uma janela e escala (a mesma conta usada pelos alvos)
+    static void ComputeRenderSize(int output_width, int output_height, float render_scale, int& out_width, int& out_height);
+
 private:
     void DestroyFramebuffers();
     void RebuildFramebuffers();
+    bool IsScaled() const { return m_Width != m_OutputWidth || m_Height != m_OutputHeight; }
 
     AAMode m_Mode;
     bool   m_Initialized;
-    int    m_Width;
+    int    m_OutputWidth;   // janela
+    int    m_OutputHeight;
+    float  m_RenderScale;
+    int    m_Width;         // cena (resolução interna)
     int    m_Height;
     int    m_MaxSamples;
     int    m_EffectiveSamples;
@@ -61,8 +76,9 @@ private:
     gfx::UniformLocation  m_InvResUniform;
     gfx::MeshHandle m_FullscreenTriangle;
 
-    gfx::RenderTargetHandle m_FxaaTarget; // Cor amostrável + profundidade (pós-processada pelo FXAA)
-    gfx::RenderTargetHandle m_MsaaTarget; // Cor + profundidade multisample (resolvida por blit)
+    gfx::RenderTargetHandle m_SceneTarget;   // Cor amostrável + profundidade (FXAA e AA desligado)
+    gfx::RenderTargetHandle m_MsaaTarget;    // Cor + profundidade multisample (resolvida na entrega)
+    gfx::RenderTargetHandle m_FxaaOutTarget; // Saída do FXAA antes da ampliação (só com escala < 100%)
 };
 
 extern AntiAliasing g_AntiAliasing;

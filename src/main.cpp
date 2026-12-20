@@ -279,7 +279,10 @@ int main(int argc, char* argv[])
 
     int curFbW = 800, curFbH = 600;
     platform::GetWindowPixelSize(curFbW, curFbH);
-    g_AntiAliasing.Init(curFbW, curFbH);
+    // Cena na resolução interna (janela x escala de renderização); água e Sol a acompanham
+    int sceneW = curFbW, sceneH = curFbH;
+    AntiAliasing::ComputeRenderSize(curFbW, curFbH, g_Config.render_scale, sceneW, sceneH);
+    g_AntiAliasing.Init(curFbW, curFbH, g_Config.render_scale);
     {
         const AAMode modes[5] = {
             AAMode::Off, AAMode::FXAA, AAMode::MSAA2x, AAMode::MSAA4x, AAMode::MSAA8x
@@ -287,8 +290,8 @@ int main(int argc, char* argv[])
         if (g_Config.aa_mode >= 0 && g_Config.aa_mode <= 4)
             g_AntiAliasing.SetMode(modes[g_Config.aa_mode]);
     }
-    g_Water.Init(curFbW, curFbH);
-    g_Lighting.Resize(curFbW, curFbH);
+    g_Water.Init(sceneW, sceneH);
+    g_Lighting.Resize(sceneW, sceneH);
     g_Skybox.Init("../../data/sky/");
     g_Smoke.Init();
     {
@@ -376,7 +379,7 @@ int main(int argc, char* argv[])
     };
 
     // Pré-aquecimento silencioso da GPU (shaders solares/glare, FBOs e pipeline states) antes do menu inicial
-    g_Lighting.WarmupGpu(curFbW, curFbH);
+    g_Lighting.WarmupGpu(sceneW, sceneH);
     splash.PresentLoading(0.96f, 1.0f);
     {
         gfx::SetBlendMode(gfx::BlendMode::Opaque);
@@ -866,11 +869,13 @@ void OnPixelSizeChanged(int width, int height)
     // Mapeamento das coordenadas normalizadas de dispositivo (NDC) para pixels da tela
     gfx::SetViewport(0, 0, width, height);
 
-    // Atualiza a razão de aspecto da câmera, os alvos de anti-aliasing, água e menu
+    // Razão de aspecto da câmera, alvo da cena, menu; água e Sol seguem a resolução interna da cena
     g_Camera.SetScreenRatio(width, height);
     g_AntiAliasing.Resize(width, height);
-    g_Water.Resize(width, height);
-    g_Lighting.Resize(width, height);
+    int scene_w = width, scene_h = height;
+    AntiAliasing::ComputeRenderSize(width, height, g_Config.render_scale, scene_w, scene_h);
+    g_Water.Resize(scene_w, scene_h);
+    g_Lighting.Resize(scene_w, scene_h);
     g_Menu.Resize(width, height);
 }
 
@@ -925,6 +930,14 @@ void HandleMouseEvents(bool menu_open)
 void ApplyRenderScale(float scale)
 {
     g_Config.render_scale = SnapRenderScale(scale);
+    g_AntiAliasing.SetRenderScale(g_Config.render_scale);
+
+    int width = 0, height = 0;
+    platform::GetWindowPixelSize(width, height);
+    int scene_w = width, scene_h = height;
+    AntiAliasing::ComputeRenderSize(width, height, g_Config.render_scale, scene_w, scene_h);
+    g_Water.Resize(scene_w, scene_h);
+    g_Lighting.Resize(scene_w, scene_h);
 }
 
 void ApplyReflectionQuality(int quality)
