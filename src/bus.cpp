@@ -29,6 +29,7 @@
 #include "bus_materials.h"
 #include "matrices.h"
 #include "collisions.h"
+#include "platform/platform.h"
 #include "bus_physics.h"
 #include "mirrors.h"
 #include "gfx/object_uniforms.h"
@@ -257,7 +258,7 @@ void Bus::OnKey(int key, int action){
                 // Estava desligada: acende imediatamente (para piscar ou iniciar segurar)
                 high_beam_held        = true;
                 high_beam_ignore_hold = false;
-                high_beam_press_time  = glfwGetTime();
+                high_beam_press_time  = platform::Now();
             }
         }
         else if (action == GLFW_REPEAT)
@@ -537,7 +538,7 @@ void Bus::UpdatePos(double deltaT){
     // Se o jogador estiver segurando a tecla P por mais de 0.25s, trava a Luz Alta ligada
     if (high_beam_held && !high_beam_latched && !high_beam_ignore_hold)
     {
-        if (glfwGetTime() - high_beam_press_time >= 0.25)
+        if (platform::Now() - high_beam_press_time >= 0.25)
         {
             high_beam_latched = true;
             printf("Luz Alta (P): TRAVADA ACESA\n");

@@ -47,6 +47,7 @@
 #include "ducks.h"
 #include "menu.h"
 #include "gamepad.h"
+#include "platform/platform.h"
 #include "config.h"
 #include "gfx/uniform_buffer.h"
 #include "gfx/object_uniforms.h"
@@ -270,10 +271,10 @@ int main(int argc, char* argv[])
     const float  kMaxBarSpeed          = 1.6f;
 
     // Fase 1: Splash inicial (logos INF e UFRGS em fundo branco, sem barra) por 5s enquanto carrega em segundo plano
-    const double splash1Start = glfwGetTime();
+    const double splash1Start = platform::Now();
     while (!glfwWindowShouldClose(window))
     {
-        const double elapsed = glfwGetTime() - splash1Start;
+        const double elapsed = platform::Now() - splash1Start;
         if (elapsed >= kSplash1Duration || loader.HasError())
             break;
 
@@ -291,13 +292,13 @@ int main(int argc, char* argv[])
 
     // Fase 2: Segunda splash com barra de carregamento centralizada na parte inferior
     // (0%..80% carregamento assíncrono da cena; 80%..100% inicialização síncrona de módulos + menu)
-    const double splash2Start = glfwGetTime();
+    const double splash2Start = platform::Now();
     double lastTime           = splash2Start;
     float  displayedProgress  = 0.0f;
 
     while (!glfwWindowShouldClose(window))
     {
-        const double now = glfwGetTime();
+        const double now = platform::Now();
         const double dt  = std::max(0.0, now - lastTime);
         lastTime = now;
 
@@ -562,8 +563,8 @@ int main(int argc, char* argv[])
     splash.PresentLoading(window, 1.0f, 1.0f);
 
     // Breve pausa com a barra em 100% mantendo a mesma imagem de fundo antes de exibir o menu inicial
-    const double readyHoldStart = glfwGetTime();
-    while (!glfwWindowShouldClose(window) && (glfwGetTime() - readyHoldStart) < 0.15)
+    const double readyHoldStart = platform::Now();
+    while (!glfwWindowShouldClose(window) && (platform::Now() - readyHoldStart) < 0.15)
         splash.PresentLoading(window, 1.0f, 1.0f);
 
     splash.Destroy();
@@ -586,12 +587,12 @@ int main(int argc, char* argv[])
     // ------------------------------------------------------------------------
     // 4. Loop Principal de Renderização (Game Loop)
     // ------------------------------------------------------------------------
-    double prevTime = glfwGetTime();
+    double prevTime = platform::Now();
 
     while (!glfwWindowShouldClose(window))
     {
         // Atualização da cinemática baseada no tempo decorrido (Delta T)
-        double curTime = glfwGetTime();
+        double curTime = platform::Now();
         double deltaT = curTime - prevTime;
         prevTime = curTime;
 
@@ -1327,7 +1328,7 @@ void ErrorCallback(int error, const char* description)
 // ----------------------------------------------------------------------------
 void TextRendering_ShowFramesPerSecond(GLFWwindow* window)
 {
-    static float old_seconds = (float)glfwGetTime();
+    static float old_seconds = (float)platform::Now();
     static int   ellapsed_frames = 0;
     static float current_fps = 0.0f;
     static char  buffer[50] = "?? fps [VSync ON]";
@@ -1335,7 +1336,7 @@ void TextRendering_ShowFramesPerSecond(GLFWwindow* window)
 
     ellapsed_frames += 1;
 
-    float seconds = (float)glfwGetTime();
+    float seconds = (float)platform::Now();
     float ellapsed_seconds = seconds - old_seconds;
 
     // Atualiza a medição de FPS uma vez a cada segundo

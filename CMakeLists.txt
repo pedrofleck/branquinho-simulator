@@ -30,6 +30,7 @@ set(SOURCES
   src/menu.cpp          # Menu inicial, menu em jogo (pause) com blur e tela de configurações
   src/config.cpp        # Persistência de configurações em Documentos/Branquinho/settings.cfg
   src/gamepad.cpp       # Controles de Xbox e genéricos (subsistema de gamepad da SDL3)
+  src/platform/platform.cpp # Camada de plataforma sobre a SDL3 (tempo)
 
   # Camada gráfica (gfx::), parte comum aos backends
   src/gfx/shader_source.cpp  # Leitura dos shaders de arquivo (#include)
