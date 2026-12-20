@@ -654,7 +654,8 @@ void Bus::UpdatePos(double deltaT){
 
     // Atualiza estado das luzes de freio, ré e piscas (com auto-cancelamento ao finalizar curva)
     brake_lights_active  = brake_pedal || brake_hold;
-    reverse_light_active = (gear < 0 && speed < -0.02f);
+    // Luz de ré: acesa com a ré engatada e o sistema elétrico ligado (mesma condição do bipe em audio.cpp)
+    reverse_light_active = (gear < 0) && (engine_on || engine_cranking);
 
     if (blinker_mode != BLINKER_OFF)
     {
