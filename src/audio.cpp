@@ -7,7 +7,7 @@
 //     (lidos do motor simulado em bus_drivetrain.cpp) e posição do som em
 //     relação à câmera.
 //     O resultado é publicado em variáveis atômicas.
-//   Thread de áudio (DataCallback, chamada pelo miniaudio):
+//   Thread de áudio (StreamCallback, chamada pela SDL quando o dispositivo pede amostras):
 //     lê os parâmetros, escolhe as amostras de RPM vizinhas, reamostra cada uma
 //     para o pitch exato (interpolação linear) e mistura tudo, com rampas de
 //     ganho por bloco para evitar estalos.
@@ -35,6 +35,7 @@
 #include "audio.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -42,8 +43,8 @@
 #include <random>
 #include <vector>
 
+#include <SDL3/SDL.h>
 
-#include "miniaudio.h"
 #include "bus.h"
 
 BusAudio g_Audio;
@@ -201,25 +202,31 @@ namespace
     // Decodifica um .wav para float mono na taxa original
     bool LoadClip(const std::string& path, Clip& clip)
     {
-        ma_decoder_config cfg = ma_decoder_config_init(ma_format_f32, 1, 0);
-        ma_decoder dec;
-        if (ma_decoder_init_file(path.c_str(), &cfg, &dec) != MA_SUCCESS)
+        SDL_AudioSpec spec;
+        Uint8*        wav     = nullptr;
+        Uint32        wav_len = 0;
+        if (!SDL_LoadWAV(path.c_str(), &spec, &wav, &wav_len))
         {
-            fprintf(stderr, "Audio: nao foi possivel abrir \"%s\"\n", path.c_str());
+            fprintf(stderr, "Audio: nao foi possivel abrir \"%s\" (%s)\n", path.c_str(), SDL_GetError());
             return false;
         }
 
-        clip.rate = (float)dec.outputSampleRate;
-        clip.data.clear();
-        float buf[4096];
-        for (;;)
+        // Converte para float mono, mantendo a taxa do arquivo (a mixagem reamostra)
+        const SDL_AudioSpec mono_spec = { SDL_AUDIO_F32, 1, spec.freq };
+        Uint8* pcm     = nullptr;
+        int    pcm_len = 0;
+        const bool ok = SDL_ConvertAudioSamples(&spec, wav, (int)wav_len, &mono_spec, &pcm, &pcm_len);
+        SDL_free(wav);
+        if (!ok)
         {
-            ma_uint64 read = 0;
-            ma_decoder_read_pcm_frames(&dec, buf, 4096, &read);
-            if (read == 0) break;
-            clip.data.insert(clip.data.end(), buf, buf + read);
+            fprintf(stderr, "Audio: falha ao converter \"%s\" (%s)\n", path.c_str(), SDL_GetError());
+            return false;
         }
-        ma_decoder_uninit(&dec);
+
+        clip.rate = (float)spec.freq;
+        const float* samples = (const float*)pcm;
+        clip.data.assign(samples, samples + pcm_len / (int)sizeof(float));
+        SDL_free(pcm);
         return !clip.data.empty();
     }
 
@@ -377,7 +384,7 @@ struct BusAudioSfxChannel
 // ============================================================================
 struct BusAudio::Impl
 {
-    ma_device device;
+    SDL_AudioStream* stream = nullptr;  // dispositivo de saída (float estéreo na taxa do sistema)
 
     Clip  loops[2][kNumRpmSamples];   // [0] = motor aliviado ("unloaded"), [1] = motor puxando ("loaded")
     Clip  start_clip, stop_clip;
@@ -425,7 +432,6 @@ struct BusAudio::Impl
     {
         std::memset(loop_pos, 0, sizeof(loop_pos));
         std::memset(loop_gain, 0, sizeof(loop_gain));
-        std::memset(&device, 0, sizeof(device));
         for (int e = 0; e < kNumEmitters; ++e)
         {
             p_em_gain_l[e].store(0.0f);
@@ -438,8 +444,8 @@ struct BusAudio::Impl
     // Rampa de ganho estéreo de cada emissor ao longo de um bloco de mixagem
     struct EmitterRamp { float l0, dl, r0, dr; };
 
-    void MixBlock(float* out, ma_uint32 frames);
-    void MixSfx(float* out, ma_uint32 frames, const EmitterRamp* ramps);
+    void MixBlock(float* out, std::uint32_t frames);
+    void MixSfx(float* out, std::uint32_t frames, const EmitterRamp* ramps);
     void SilenceEmitters();
 
     // Thread principal: dispara / controla os efeitos a partir do estado do ônibus
@@ -450,10 +456,10 @@ struct BusAudio::Impl
 };
 
 // Soma um buffer mono ao estéreo com a rampa de ganho de um emissor (peso w)
-static void AddWithEmitter(float* out, const float* mono, ma_uint32 frames,
+static void AddWithEmitter(float* out, const float* mono, std::uint32_t frames,
                            const BusAudio::Impl::EmitterRamp& ramp, float w)
 {
-    for (ma_uint32 n = 0; n < frames; ++n)
+    for (std::uint32_t n = 0; n < frames; ++n)
     {
         out[2 * n + 0] += mono[n] * w * (ramp.l0 + ramp.dl * (float)n);
         out[2 * n + 1] += mono[n] * w * (ramp.r0 + ramp.dr * (float)n);
@@ -462,7 +468,7 @@ static void AddWithEmitter(float* out, const float* mono, ma_uint32 frames,
 
 // Mistura os efeitos sonoros ativos (pitch original) no buffer estéreo, cada um
 // a partir do(s) seu(s) emissor(es)
-void BusAudio::Impl::MixSfx(float* out, ma_uint32 frames, const EmitterRamp* ramps)
+void BusAudio::Impl::MixSfx(float* out, std::uint32_t frames, const EmitterRamp* ramps)
 {
     const float inv_frames = 1.0f / (float)frames;
     float mono[kMixBlock];
@@ -502,7 +508,7 @@ void BusAudio::Impl::MixSfx(float* out, ma_uint32 frames, const EmitterRamp* ram
         const double step = (double)(ch.clip.rate / dev_rate);
         double pos = ch.pos;
         std::fill(mono, mono + frames, 0.0f);
-        for (ma_uint32 n = 0; n < frames; ++n)
+        for (std::uint32_t n = 0; n < frames; ++n)
         {
             float env = 1.0f;
             if (ch.fade_len > 0.0)
@@ -634,7 +640,7 @@ void BusAudio::Impl::UpdateEffects(float dt, const Bus& bus, BusAudio::EngineSta
 }
 
 // Mistura um bloco de até kMixBlock quadros (estéreo intercalado)
-void BusAudio::Impl::MixBlock(float* out, ma_uint32 frames)
+void BusAudio::Impl::MixBlock(float* out, std::uint32_t frames)
 {
     float mono[kMixBlock];   // motor (loops + partida/desligamento)
     std::fill(mono, mono + frames, 0.0f);
@@ -724,7 +730,7 @@ void BusAudio::Impl::MixBlock(float* out, ma_uint32 frames)
             const double step = (double)(clip.rate / dev_rate) * (double)(rpm / kSampleRpm[i]);
             const float  dg   = (g1 - g0) * inv_frames;
             double pos = loop_pos[l][i];
-            for (ma_uint32 n = 0; n < frames; ++n)
+            for (std::uint32_t n = 0; n < frames; ++n)
             {
                 mono[n] += SampleAt(clip, pos) * (g0 + dg * (float)n);
                 pos += step;
@@ -741,7 +747,7 @@ void BusAudio::Impl::MixBlock(float* out, ma_uint32 frames)
         const double step = (double)(start_clip.rate / dev_rate);
         const double len  = (double)start_clip.data.size();
         const float  fade = start_cancel ? (float)frames / (0.12f * dev_rate) : 0.0f;
-        for (ma_uint32 n = 0; n < frames && start_pos < len - 1.0; ++n)
+        for (std::uint32_t n = 0; n < frames && start_pos < len - 1.0; ++n)
         {
             mono[n] += SampleAt(start_clip, start_pos) * start_gain;
             start_pos += step;
@@ -753,7 +759,7 @@ void BusAudio::Impl::MixBlock(float* out, ma_uint32 frames)
     {
         const double step = (double)(stop_clip.rate / dev_rate);
         const double len  = (double)stop_clip.data.size();
-        for (ma_uint32 n = 0; n < frames && stop_pos < len - 1.0; ++n)
+        for (std::uint32_t n = 0; n < frames && stop_pos < len - 1.0; ++n)
         {
             mono[n] += SampleAt(stop_clip, stop_pos);
             stop_pos += step;
@@ -767,7 +773,7 @@ void BusAudio::Impl::MixBlock(float* out, ma_uint32 frames)
     // --- Efeitos (portas, freios, ré, secador de ar), cada um no seu emissor ---
     MixSfx(out, frames, ramps);
 
-    for (ma_uint32 n = 0; n < 2 * frames; ++n)
+    for (std::uint32_t n = 0; n < 2 * frames; ++n)
         out[n] = std::max(-1.0f, std::min(1.0f, out[n]));
 }
 
@@ -782,17 +788,18 @@ void BusAudio::Impl::SilenceEmitters()
     }
 }
 
-// Callback do miniaudio (thread de áudio): divide o pedido em blocos de mixagem
-static void DataCallback(ma_device* device, void* output, const void* input, ma_uint32 frame_count)
+// Callback da SDL (thread de áudio): o dispositivo pede mais amostras; mistura em blocos e entrega
+static void SDLCALL StreamCallback(void* userdata, SDL_AudioStream* stream, int additional_amount, int /*total_amount*/)
 {
-    (void)input;
-    BusAudio::Impl* impl = (BusAudio::Impl*)device->pUserData;
-    float* out = (float*)output;
+    BusAudio::Impl* impl = (BusAudio::Impl*)userdata;
+    const int frame_bytes = 2 * (int)sizeof(float);
+    std::uint32_t frame_count = (std::uint32_t)((additional_amount + frame_bytes - 1) / frame_bytes);
+    float block[2 * kMixBlock];
     while (frame_count > 0)
     {
-        const ma_uint32 n = std::min<ma_uint32>(frame_count, kMixBlock);
-        impl->MixBlock(out, n);
-        out         += 2 * n;
+        const std::uint32_t n = std::min<std::uint32_t>(frame_count, kMixBlock);
+        impl->MixBlock(block, n);
+        SDL_PutAudioStreamData(stream, block, (int)(n * frame_bytes));
         frame_count -= n;
     }
 }
@@ -858,35 +865,36 @@ bool BusAudio::Init(const std::string& sound_dir)
         return false;
     }
 
-    // Dispositivo de saída: float estéreo na taxa nativa do sistema
-    ma_device_config cfg   = ma_device_config_init(ma_device_type_playback);
-    cfg.playback.format    = ma_format_f32;
-    cfg.playback.channels  = 2;
-    cfg.sampleRate         = 0;
-    cfg.dataCallback       = DataCallback;
-    cfg.pUserData          = impl;
-
-    if (ma_device_init(NULL, &cfg, &impl->device) != MA_SUCCESS)
+    // Dispositivo de saída: float estéreo na taxa nativa do sistema. O subsistema de áudio é
+    // iniciado aqui (e não com a janela) para o jogo seguir sem som se ele falhar.
+    if (!SDL_InitSubSystem(SDL_INIT_AUDIO))
     {
-        fprintf(stderr, "Audio: nenhum dispositivo de saida disponivel. Simulador seguira sem som.\n");
+        fprintf(stderr, "Audio: falha ao iniciar o audio (%s). Simulador seguira sem som.\n", SDL_GetError());
         delete impl;
         impl = nullptr;
         return false;
     }
-    impl->dev_rate = (float)impl->device.sampleRate;
+    SDL_AudioSpec dev_spec = { SDL_AUDIO_F32, 2, 48000 };
+    int dev_frames = 0;
+    if (SDL_GetAudioDeviceFormat(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &dev_spec, &dev_frames) && dev_spec.freq > 0)
+        impl->dev_rate = (float)dev_spec.freq;
+    const SDL_AudioSpec out_spec = { SDL_AUDIO_F32, 2, (int)impl->dev_rate };
 
-    if (ma_device_start(&impl->device) != MA_SUCCESS)
+    impl->stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &out_spec, StreamCallback, impl);
+    if (!impl->stream)
     {
-        fprintf(stderr, "Audio: falha ao iniciar o dispositivo de saida.\n");
-        ma_device_uninit(&impl->device);
+        fprintf(stderr, "Audio: nenhum dispositivo de saida disponivel (%s). Simulador seguira sem som.\n", SDL_GetError());
+        SDL_QuitSubSystem(SDL_INIT_AUDIO);
         delete impl;
         impl = nullptr;
         return false;
     }
+    SDL_ResumeAudioStreamDevice(impl->stream);
 
     device_ok = true;
-    printf("Audio: %s, %u Hz. Motor: E (liga/desliga), Som: M (mudo)\n",
-           impl->device.playback.name, impl->device.sampleRate);
+    const char* dev_name = SDL_GetAudioDeviceName(SDL_GetAudioStreamDevice(impl->stream));
+    printf("Audio: %s, %d Hz. Motor: E (liga/desliga), Som: M (mudo)\n",
+           dev_name ? dev_name : "dispositivo padrao", (int)impl->dev_rate);
     return true;
 }
 
@@ -894,8 +902,11 @@ void BusAudio::Shutdown()
 {
     if (impl)
     {
-        if (device_ok)
-            ma_device_uninit(&impl->device);
+        if (impl->stream)
+        {
+            SDL_DestroyAudioStream(impl->stream);  // para a thread de áudio antes de liberar o mixer
+            SDL_QuitSubSystem(SDL_INIT_AUDIO);
+        }
         delete impl;
         impl = nullptr;
     }

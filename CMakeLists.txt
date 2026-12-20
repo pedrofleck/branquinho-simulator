@@ -19,7 +19,7 @@ set(SOURCES
   src/antialiasing.cpp  # Alternância em tempo real de Anti-Aliasing (FXAA / MSAA 2x/4x/8x / OFF)
   src/splash.cpp        # Tela de abertura (Splash Screen) escalável com a resolução
   src/collisions.cpp    # Cálculo de colisões entre o ônibus e a pista (AABB2D e BVH)
-  src/audio.cpp         # Som do motor (RPM/carga, partida/desligamento) mixado sobre o miniaudio
+  src/audio.cpp         # Som do motor (RPM/carga, partida/desligamento) e efeitos, mixados sobre o áudio da SDL3
   src/props.cpp         # Carregamento genérico de props (.obj) e editor 3D em cena
   src/passengers.cpp    # Sistema de fluxo, embarque e desembarque de passageiros nas paradas
   src/terrain_editor.cpp # Editor de terreno e ruas in-game (F5)
@@ -43,7 +43,6 @@ set(SOURCES
   # Bibliotecas auxiliares de terceiros (Third-party)
   src/tiny_obj_loader.cpp # Parser de arquivos de geometria 3D (.obj) e materiais (.mtl)
   src/stb_image.cpp       # Carregamento e descompressão de arquivos de imagem de textura
-  src/miniaudio.c         # Saída de áudio multiplataforma e decodificação de .wav (miniaudio)
 )
 
 # Backend Vulkan 1.3 da camada gfx:: (API em include/gfx/).

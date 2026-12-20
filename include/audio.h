@@ -4,8 +4,8 @@
 // ============================================================================
 // audio.h - Som do motor do ônibus "Branquinho"
 //
-// Usa a biblioteca miniaudio (include/miniaudio.h, domínio público / MIT-0)
-// apenas para abrir o dispositivo de saída de áudio; a mixagem é feita aqui:
+// Usa o áudio da SDL3 só para ler os .wav e abrir o dispositivo de saída;
+// a mixagem é feita aqui:
 //
 //   - 14 amostras em loop de RPM crescente (data/branquinho/sound/engine_rpm_N),
 //     cada uma em duas versões: "loaded" (acelerando) e "unloaded" (sem carga);
@@ -65,7 +65,7 @@ public:
     void  SetPaused(bool p);
     bool  HasDevice() const { return device_ok; }
 
-    // Estado interno (amostras, dispositivo miniaudio e mixer), definido em audio.cpp
+    // Estado interno (amostras, dispositivo de áudio e mixer), definido em audio.cpp
     struct Impl;
 
 private:
