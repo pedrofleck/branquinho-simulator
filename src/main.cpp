@@ -46,7 +46,7 @@
 #include "mirrors.h"
 #include "ducks.h"
 #include "menu.h"
-#include "gamepad.h"
+#include "input/input.h"
 #include "platform/platform.h"
 #include "config.h"
 #include "gfx/uniform_buffer.h"
@@ -64,6 +64,9 @@ bool g_VsyncEnabled = true;  // Sincronização vertical (V-Sync) ativa por padr
 bool g_SplashActive = true;  // Bloqueia comandos de gameplay enquanto a splash screen está ativa
 bool g_ShowPoleIDs  = false; // Exibe rótulos "#ID" acima dos postes e props próximos (alternável com F9)
 bool g_DebugMode    = true;  // Habilita teclas F de debug, editores, IDs e métricas de FPS/AA
+
+// Movimento da câmera livre do quadro (preenchido por HandleGameplayInput)
+static Camera::FreeMove s_FreeMove;
 
 // Resoluções disponíveis detectadas do monitor primário
 std::vector<ResolutionOption> g_AvailableResolutions;
@@ -98,6 +101,8 @@ void TextRendering_ShowEngineInfo(GLFWwindow* window);
 void FramebufferSizeCallback(GLFWwindow* window, int width, int height);
 void ErrorCallback(int error, const char* description);
 void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mode);
+void HandleSystemActions(GLFWwindow* window);
+void HandleGameplayInput(GLFWwindow* window);
 void MouseButtonCallback(GLFWwindow* window, int button, int action, int mods);
 void CursorPosCallback(GLFWwindow* window, double xpos, double ypos);
 void ScrollCallback(GLFWwindow* window, double xoffset, double yoffset);
@@ -106,7 +111,6 @@ void ApplyVideoMode(GLFWwindow* window, int width, int height, bool fullscreen);
 void ApplyReflectionQuality(int quality);
 void ApplyWaterQuality(int quality);
 void ApplyDebugMode(bool enabled);
-void ClearGameplayInputs();
 void SetWorkingDirectoryToExecutable();
 
 int main(int argc, char* argv[])
@@ -214,8 +218,8 @@ int main(int argc, char* argv[])
     glfwSetScrollCallback(window, ScrollCallback);
     glfwSetFramebufferSizeCallback(window, FramebufferSizeCallback);
 
-    // Controles de Xbox e genéricos pela SDL3 (conexão a quente, mapeamentos extras opcionais)
-    g_Gamepad.Init();
+    // Entrada por ações: teclado e controles (SDL3, conexão a quente, mapeamentos extras opcionais)
+    input::Init();
 
     // Cria o dispositivo Vulkan e a swapchain da janela
     if (!gfx::InitializeDevice(window))
@@ -271,10 +275,20 @@ int main(int argc, char* argv[])
     const float  kMaxBarSpeed          = 1.6f;
 
     // Fase 1: Splash inicial (logos INF e UFRGS em fundo branco, sem barra) por 5s enquanto carrega em segundo plano
+    // Durante as telas de abertura só valem os atalhos do sistema (sair, tela cheia)
+    auto pumpSplashInput = [&](double dt) {
+        input::Update(dt);
+        HandleSystemActions(window);
+        input::BeginFrame();
+    };
+
     const double splash1Start = platform::Now();
+    double splash1Last = 0.0;
     while (!glfwWindowShouldClose(window))
     {
         const double elapsed = platform::Now() - splash1Start;
+        pumpSplashInput(elapsed - splash1Last);
+        splash1Last = elapsed;
         if (elapsed >= kSplash1Duration || loader.HasError())
             break;
 
@@ -301,6 +315,7 @@ int main(int argc, char* argv[])
         const double now = platform::Now();
         const double dt  = std::max(0.0, now - lastTime);
         lastTime = now;
+        pumpSplashInput(dt);
 
         if (!loader.IsDone())
             loader.PumpGpuUploadStep();
@@ -565,7 +580,10 @@ int main(int argc, char* argv[])
     // Breve pausa com a barra em 100% mantendo a mesma imagem de fundo antes de exibir o menu inicial
     const double readyHoldStart = platform::Now();
     while (!glfwWindowShouldClose(window) && (platform::Now() - readyHoldStart) < 0.15)
+    {
+        pumpSplashInput(0.0);
         splash.PresentLoading(window, 1.0f, 1.0f);
+    }
 
     splash.Destroy();
     g_SplashActive = false;
@@ -596,13 +614,23 @@ int main(int argc, char* argv[])
         double deltaT = curTime - prevTime;
         prevTime = curTime;
 
+        // Entrada do quadro (eventos entregues no glfwPollEvents do fim do quadro anterior).
+        // Com o menu aberto só valem as ações de UI; fechado, as de jogo (que podem abrir o menu).
+        input::Update(deltaT);
+        HandleSystemActions(window);
         g_Menu.Update(deltaT);
+        if (g_Menu.IsOpen())
+            g_Menu.HandleInput(window);
+        else
+            HandleGameplayInput(window);
 
-        // Controle: botões viram teclas (KeyCallback); pedais, direção e câmera são analógicos.
-        // Antes de ler menu_open, pois Start abre ou fecha o menu de pausa.
-        g_Gamepad.Update(window, deltaT);
-
+        // Ao abrir ou fechar o menu, o que estava pressionado não vaza para o outro contexto
         const bool menu_open = g_Menu.IsOpen();
+        static bool s_PrevMenuOpen = true;
+        if (menu_open != s_PrevMenuOpen)
+            input::SuppressHeldUntilRelease();
+        s_PrevMenuOpen = menu_open;
+
         if (menu_open)
         {
             if (g_Camera.cursor_captured)
@@ -618,6 +646,7 @@ int main(int argc, char* argv[])
             {
                 g_Menu.Render(window);
                 gfx::Present(window);
+                input::BeginFrame();
                 glfwPollEvents();
                 continue;
             }
@@ -636,7 +665,7 @@ int main(int argc, char* argv[])
             g_Bus.headlight_state = electrical_on ? (g_Bus.main_headlight_on ? 2 : 1) : 0;
             g_Bus.UpdatePos(deltaT);
             g_Smoke.Update(deltaT, g_Bus);
-            g_Camera.UpdateFreeCamera(deltaT);
+            g_Camera.UpdateFreeCamera(deltaT, s_FreeMove);
             g_Camera.UpdateOrbitCamera(deltaT, g_Bus);
             g_Props.Update(window, deltaT, g_Camera, g_Bus);
             g_TerrainEditor.Update(window, deltaT, g_Camera);
@@ -850,6 +879,7 @@ int main(int argc, char* argv[])
             g_Menu.CaptureAndBlurBackground(pauseFbW, pauseFbH);
             g_Menu.Render(window);
             gfx::Present(window);
+            input::BeginFrame();
             glfwPollEvents();
             continue;
         }
@@ -880,6 +910,7 @@ int main(int argc, char* argv[])
         gfx::Present(window);
 
         // Processa eventos da fila do sistema operacional (teclado, mouse, fechar janela)
+        input::BeginFrame();
         glfwPollEvents();
     }
 
@@ -907,7 +938,7 @@ int main(int argc, char* argv[])
     g_Lighting.Destroy();
     gfx::DestroySharedUniformBuffers();
     g_Audio.Shutdown();
-    g_Gamepad.Shutdown();
+    input::Shutdown();
     g_Mirrors.Destroy();
     g_Smoke.Destroy();
     g_Water.Destroy();
@@ -996,14 +1027,6 @@ void ScrollCallback(GLFWwindow* window, double xoffset, double yoffset)
         g_TerrainEditor.OnScroll(yoffset);
     else
         g_Camera.OnScroll(xoffset, yoffset);
-}
-
-void ClearGameplayInputs()
-{
-    g_Bus.keyW = g_Bus.keyA = g_Bus.keyS = g_Bus.keyD = g_Bus.keySpace = false;
-    g_Camera.keyW = g_Camera.keyA = g_Camera.keyS = g_Camera.keyD = false;
-    g_Camera.keySpace = g_Camera.keyX = g_Camera.keyShift = false;
-    g_Camera.left_button_pressed = false;
 }
 
 void ApplyReflectionQuality(int quality)
@@ -1127,194 +1150,273 @@ void ToggleFullscreen(GLFWwindow* window)
     Config_Save(g_Config);
 }
 
-void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
+// Tecla da GLFW -> tecla física do jogo
+static input::Key TranslateGlfwKey(int key)
 {
-    // Shift + ESC fecha a janela da aplicação a qualquer momento (inclusive durante a splash screen); Alt + F4 também fecha pelo sistema
-    if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS && (mod & GLFW_MOD_SHIFT))
+    using input::Key;
+    if (key >= GLFW_KEY_A && key <= GLFW_KEY_Z)       return (Key)((int)Key::A + (key - GLFW_KEY_A));
+    if (key >= GLFW_KEY_0 && key <= GLFW_KEY_9)       return (Key)((int)Key::Num0 + (key - GLFW_KEY_0));
+    if (key >= GLFW_KEY_F1 && key <= GLFW_KEY_F12)    return (Key)((int)Key::F1 + (key - GLFW_KEY_F1));
+    if (key >= GLFW_KEY_KP_0 && key <= GLFW_KEY_KP_9) return (Key)((int)Key::Kp0 + (key - GLFW_KEY_KP_0));
+    switch (key)
+    {
+    case GLFW_KEY_ESCAPE:        return Key::Escape;
+    case GLFW_KEY_ENTER:         return Key::Enter;
+    case GLFW_KEY_SPACE:         return Key::Space;
+    case GLFW_KEY_TAB:           return Key::Tab;
+    case GLFW_KEY_BACKSPACE:     return Key::Backspace;
+    case GLFW_KEY_DELETE:        return Key::Delete;
+    case GLFW_KEY_INSERT:        return Key::Insert;
+    case GLFW_KEY_HOME:          return Key::Home;
+    case GLFW_KEY_END:           return Key::End;
+    case GLFW_KEY_PAGE_UP:       return Key::PageUp;
+    case GLFW_KEY_PAGE_DOWN:     return Key::PageDown;
+    case GLFW_KEY_UP:            return Key::Up;
+    case GLFW_KEY_DOWN:          return Key::Down;
+    case GLFW_KEY_LEFT:          return Key::Left;
+    case GLFW_KEY_RIGHT:         return Key::Right;
+    case GLFW_KEY_LEFT_SHIFT:    return Key::LeftShift;
+    case GLFW_KEY_RIGHT_SHIFT:   return Key::RightShift;
+    case GLFW_KEY_LEFT_CONTROL:  return Key::LeftCtrl;
+    case GLFW_KEY_RIGHT_CONTROL: return Key::RightCtrl;
+    case GLFW_KEY_LEFT_ALT:      return Key::LeftAlt;
+    case GLFW_KEY_RIGHT_ALT:     return Key::RightAlt;
+    case GLFW_KEY_KP_ADD:        return Key::KpAdd;
+    case GLFW_KEY_KP_SUBTRACT:   return Key::KpSubtract;
+    case GLFW_KEY_KP_MULTIPLY:   return Key::KpMultiply;
+    case GLFW_KEY_KP_DIVIDE:     return Key::KpDivide;
+    case GLFW_KEY_KP_ENTER:      return Key::KpEnter;
+    case GLFW_KEY_KP_DECIMAL:    return Key::KpDecimal;
+    case GLFW_KEY_MINUS:         return Key::Minus;
+    case GLFW_KEY_EQUAL:         return Key::Equals;
+    case GLFW_KEY_LEFT_BRACKET:  return Key::LeftBracket;
+    case GLFW_KEY_RIGHT_BRACKET: return Key::RightBracket;
+    case GLFW_KEY_BACKSLASH:     return Key::Backslash;
+    case GLFW_KEY_SEMICOLON:     return Key::Semicolon;
+    case GLFW_KEY_APOSTROPHE:    return Key::Apostrophe;
+    case GLFW_KEY_GRAVE_ACCENT:  return Key::Grave;
+    case GLFW_KEY_COMMA:         return Key::Comma;
+    case GLFW_KEY_PERIOD:        return Key::Period;
+    case GLFW_KEY_SLASH:         return Key::Slash;
+    default:                     return Key::Unknown;
+    }
+}
+
+// Caractere da tecla no layout atual (um caractere ASCII; o teclado numérico fica de fora)
+static char32_t GlfwKeySym(int key, int scancode)
+{
+    if (key >= GLFW_KEY_KP_0 && key <= GLFW_KEY_KP_EQUAL)
+        return 0;
+    const char* name = glfwGetKeyName(key, scancode);
+    if (name == nullptr || name[0] == '\0' || name[1] != '\0' || (unsigned char)name[0] >= 0x80)
+        return 0;
+    char c = name[0];
+    if (c >= 'A' && c <= 'Z')
+        c = (char)(c - 'A' + 'a');
+    return (char32_t)c;
+}
+
+void KeyCallback(GLFWwindow* /*window*/, int key, int scancode, int action, int /*mods*/)
+{
+    input::KeyEvent e;
+    e.key    = TranslateGlfwKey(key);
+    e.sym    = GlfwKeySym(key, scancode);
+    e.down   = (action != GLFW_RELEASE);
+    e.repeat = (action == GLFW_REPEAT);
+    input::OnKeyEvent(e);
+}
+
+// Atalhos do sistema, válidos em qualquer tela (inclusive na abertura): Shift+Esc fecha o jogo
+// (Alt+F4 também, pelo sistema) e Alt+Enter alterna entre tela cheia e janela
+void HandleSystemActions(GLFWwindow* window)
+{
+    using input::Action;
+    if (input::Pressed(Action::Quit))
         glfwSetWindowShouldClose(window, GLFW_TRUE);
-
-    // Alt + Enter alterna entre modo tela cheia e modo janela a qualquer momento (inclusive na splash screen)
-    if ((key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER) &&
-        action == GLFW_PRESS &&
-        (mod & GLFW_MOD_ALT))
-    {
+    if (input::Pressed(Action::ToggleFullscreen))
         ToggleFullscreen(window);
-        return;
-    }
+}
 
-    if (g_SplashActive)
-        return;
+// Comandos de jogo (menu fechado)
+void HandleGameplayInput(GLFWwindow* /*window*/)
+{
+    using input::Action;
+    using input::Key;
 
-    if (g_Menu.IsOpen())
+    // Esc / Start abrem o menu de pausa
+    if (input::Pressed(Action::Pause))
     {
-        g_Menu.OnKey(window, key, action);
-        return;
-    }
-
-    // ESC em jogo abre o menu de pausa
-    if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS)
-    {
-        ClearGameplayInputs();
         g_Menu.OpenPauseMenu();
         g_Audio.SetPaused(true);
         return;
     }
 
-    // Encaminha teclas J e K para o controle da posição do Sol (desativado durante o Editor de Terreno F5)
-    if (!g_TerrainEditor.IsActive())
-        g_Lighting.OnKey(key, action);
+    const bool terrain_editor = g_TerrainEditor.IsActive();
+    const bool any_editor     = terrain_editor || g_Props.IsEditorActive();
 
-    // Tecla E liga/desliga o motor do ônibus; tecla M liga/desliga o som
-    if (!g_TerrainEditor.IsActive() || key != GLFW_KEY_E)
-        g_Audio.OnKey(key, action);
-
-    // Ctrl+S salva props ou terreno quando o respectivo editor 3D está ativo
-    if (g_Props.IsEditorActive() && key == GLFW_KEY_S && (mod & GLFW_MOD_CONTROL))
+    // Atalhos dos editores 3D (eventos de tecla do quadro)
+    for (const input::KeyEvent& e : input::KeyEvents())
     {
-        g_Props.OnKey(window, key, action, mod, g_Camera, g_Bus);
-        return;
-    }
-    if (g_TerrainEditor.IsActive() && key == GLFW_KEY_S && (mod & GLFW_MOD_CONTROL))
-    {
-        g_TerrainEditor.OnKey(window, key, action, mod);
-        return;
+        if (g_Props.IsEditorActive())
+            g_Props.OnKeyEvent(e, g_Camera, g_Bus);
+        if (g_TerrainEditor.IsActive())
+            g_TerrainEditor.OnKeyEvent(e);
     }
 
-    // No modo de câmera livre, WASD + Space/X/Shift movimentam a câmera; demais teclas (L, P) continuam controlando o ônibus
-    if (g_Camera.mode == Camera::Free &&
-        (key == GLFW_KEY_W || key == GLFW_KEY_A || key == GLFW_KEY_S || key == GLFW_KEY_D ||
-         key == GLFW_KEY_SPACE || key == GLFW_KEY_X ||
-         key == GLFW_KEY_LEFT_SHIFT || key == GLFW_KEY_RIGHT_SHIFT))
+    // Hora do dia (T, J, K) e motor (E): o editor de terreno usa essas teclas
+    if (!terrain_editor)
     {
-        g_Camera.OnKey(key, action);
+        if (input::Pressed(Action::TimeMode))      g_Lighting.CycleTimeMode();
+        if (input::Triggered(Action::TimeBack))    g_Lighting.StepFreeTime(-1);
+        if (input::Triggered(Action::TimeForward)) g_Lighting.StepFreeTime(+1);
+        if (input::Pressed(Action::EngineToggle))  g_Audio.ToggleEngine();
+    }
+    if (input::Pressed(Action::Mute))
+        g_Audio.SetMuted(!g_Audio.IsMuted());
+
+    // Pedais, direção e freio de mão; na câmera livre as mesmas teclas movem a câmera
+    Bus::Controls controls;
+    s_FreeMove = Camera::FreeMove();
+    if (g_Camera.mode == Camera::Free)
+    {
+        s_FreeMove.forward = input::Value(Action::FreeForward) - input::Value(Action::FreeBackward);
+        s_FreeMove.right   = input::Value(Action::FreeRight) - input::Value(Action::FreeLeft);
+        s_FreeMove.up      = input::Value(Action::FreeUp) - input::Value(Action::FreeDown);
+        s_FreeMove.slow    = input::Held(Action::FreeSlow);
     }
     else
     {
-        // Encaminha teclas de movimentação (W, A, S, D), freio de mão (Espaço), piscas (1, 2, 3) e faróis (L, P)
-        const bool editor_num_key = (g_TerrainEditor.IsActive() || g_Props.IsEditorActive()) &&
-                                    (key == GLFW_KEY_1 || key == GLFW_KEY_2 || key == GLFW_KEY_3);
-        if (!editor_num_key)
-            g_Bus.OnKey(key, action);
+        controls.throttle       = input::Value(Action::Throttle);
+        controls.brake_reverse  = input::Value(Action::BrakeReverse);
+        controls.steer          = input::Value(Action::Steer);
+        controls.handbrake_held = input::Held(Action::Handbrake);
+        if (input::Pressed(Action::Handbrake))
+            g_Bus.ToggleHandbrake();
     }
+    g_Bus.controls = controls;
 
-    if (g_Props.IsEditorActive())
-        g_Props.OnKey(window, key, action, mod, g_Camera, g_Bus);
-    if (g_TerrainEditor.IsActive())
-        g_TerrainEditor.OnKey(window, key, action, mod);
-
-    if (g_DebugMode)
+    // Faróis e piscas (1-9 são atalhos dos editores)
+    if (input::Pressed(Action::Headlights)) g_Bus.ToggleMainHeadlight();
+    if (input::Pressed(Action::HighBeam))   g_Bus.HighBeamPress();
+    if (input::Released(Action::HighBeam))  g_Bus.HighBeamRelease();
+    if (!any_editor)
     {
-        // Tecla F3 recarrega props.txt, lightpoles.txt e trees.txt do disco em tempo real
-        if (key == GLFW_KEY_F3 && action == GLFW_PRESS)
-        {
-            g_Props.ReloadAllEditable();
-            g_Passengers.SyncStopsWithProps(g_Props, g_Lighting.GetTimeOfDayHours());
-        }
-
-        // Tecla F4 alterna o Editor 3D de Props no simulador
-        if (key == GLFW_KEY_F4 && action == GLFW_PRESS)
-        {
-            if (g_TerrainEditor.IsActive())
-                g_TerrainEditor.CloseEditor();
-            g_Props.ToggleEditor();
-        }
-
-        // Tecla F5 alterna o Editor de Terreno e Ruas in-game
-        if (key == GLFW_KEY_F5 && action == GLFW_PRESS)
-        {
-            if (g_Props.IsEditorActive())
-                g_Props.ToggleEditor();
-            g_TerrainEditor.ToggleEditor();
-        }
-
-        // Teclas F6 / F7 / F8 alternam o alcance de renderização das árvores 3D
-        if (key == GLFW_KEY_F6 && action == GLFW_PRESS)
-        {
-            g_TreeDrawRadius = kTreeRadiusLow;
-            printf("Arvores (F6): Circulo reduzido (raio %.0fm - maior performance).\n", g_TreeDrawRadius);
-        }
-        if (key == GLFW_KEY_F7 && action == GLFW_PRESS)
-        {
-            g_TreeDrawRadius = kTreeRadiusMed;
-            printf("Arvores (F7): Circulo padrao (raio %.0fm).\n", g_TreeDrawRadius);
-        }
-        if (key == GLFW_KEY_F8 && action == GLFW_PRESS)
-        {
-            g_TreeDrawRadius = kTreeRadiusAll;
-            printf("Arvores (F8): 100%% das arvores (%zu instancias, sem culling de raio).\n", GetTotalTreeCount());
-        }
-
-        // Tecla F9 alterna exibição dos IDs flutuantes dos postes e props
-        if (key == GLFW_KEY_F9 && action == GLFW_PRESS)
-        {
-            g_ShowPoleIDs = !g_ShowPoleIDs;
-            printf("IDs dos postes (F9): %s\n", g_ShowPoleIDs ? "ATIVADOS" : "OCULTOS");
-        }
-
-        // Tecla F10 alterna o terreno entre o modo jogável (multi-material) e a imagem de satélite
-        if (key == GLFW_KEY_F10 && action == GLFW_PRESS)
-        {
-            if (g_HasSatelliteTexture)
-            {
-                g_SatelliteTerrainMode = !g_SatelliteTerrainMode;
-                printf("Terreno: %s\n", g_SatelliteTerrainMode ? "Imagem de satelite (F10)" : "Modo jogavel (F10)");
-            }
-            else
-            {
-                printf("Terreno: satelite_2012_low.png nao encontrada.\n");
-            }
-        }
-
-        // Tecla F11 ativa/desativa apenas a câmera livre, sem alterar o terreno
-        if (key == GLFW_KEY_F11 && action == GLFW_PRESS)
-        {
-            g_Bus.keyW = g_Bus.keyA = g_Bus.keyS = g_Bus.keyD = false;
-            g_Camera.ToggleFreeCamera(g_Bus.GetCenterGlobal());
-        }
-
-        // Tecla F12 alterna o modo de Anti-Aliasing (FXAA -> MSAA 2x -> MSAA 4x -> MSAA 8x -> OFF)
-        if (key == GLFW_KEY_F12 && action == GLFW_PRESS)
-            g_AntiAliasing.CycleMode();
-
-        // Tecla O alterna entre Projeção Perspectiva e Projeção Ortográfica (tecla P reservada para Luz Alta)
-        if (key == GLFW_KEY_O && action == GLFW_PRESS)
-            g_Camera.use_perspective = !g_Camera.use_perspective;
-
-        // Tecla R recarrega os arquivos de shader em tempo de execução (Hot-Reload)
-        if (key == GLFW_KEY_R && action == GLFW_PRESS)
-        {
-            LoadShadersFromFiles();
-            g_AntiAliasing.ReloadShaders();
-            g_Water.ReloadShaders();
-            g_Smoke.ReloadShaders();
-            g_Skybox.ReloadShaders();
-            ReloadTreeImpostorShader();
-            g_Ducks.ReloadRoutes(); // recarrega data/duck/duck_routes.txt (edição das curvas de Bézier)
-            fprintf(stdout, "Shaders recarregados com sucesso!\n");
-            fflush(stdout);
-        }
+        if (input::Pressed(Action::BlinkerLeft))  g_Bus.ToggleBlinker(Bus::BLINKER_LEFT);
+        if (input::Pressed(Action::BlinkerRight)) g_Bus.ToggleBlinker(Bus::BLINKER_RIGHT);
+        if (input::Pressed(Action::Hazard))       g_Bus.ToggleBlinker(Bus::BLINKER_HAZARD);
     }
 
-    // Tecla V alterna V-Sync (Sincronização Vertical com o monitor)
-    if (key == GLFW_KEY_V && action == GLFW_PRESS)
+    // Câmera: troca de modo, olhar e zoom pelo controle
+    if (input::Pressed(Action::CameraNext))  g_Camera.ToggleCameraMode();
+    if (input::Pressed(Action::CameraReset)) g_Camera.ResetLook(g_Bus);
+    const glm::vec2 look = input::LookDelta();
+    if (look.x != 0.0f || look.y != 0.0f)
+        g_Camera.ApplyLookInput(look.x, look.y);
+    if (input::ZoomDelta() != 0.0f)
+        g_Camera.OnScroll(0.0, input::ZoomDelta());
+
+    if (input::Pressed(Action::NavArrow))
+        g_Passengers.ToggleNavArrow();
+
+    if (input::Pressed(Action::ToggleVsync))
     {
         g_VsyncEnabled = !g_VsyncEnabled;
         gfx::SetVsync(g_VsyncEnabled);
         printf("V-Sync: %s\n", g_VsyncEnabled ? "ATIVADO" : "DESATIVADO");
     }
 
-    // Tecla C alterna as câmeras orbit -> bumper -> driver (motorista)
-    if (key == GLFW_KEY_C && action == GLFW_PRESS){
-        g_Camera.ToggleCameraMode();
+    if (!g_DebugMode)
+        return;
+
+    // ----- Teclas de debug (só teclado) -----
+    // F3 recarrega props.txt, lightpoles.txt e trees.txt do disco em tempo real
+    if (input::KeyPressed(Key::F3))
+    {
+        g_Props.ReloadAllEditable();
+        g_Passengers.SyncStopsWithProps(g_Props, g_Lighting.GetTimeOfDayHours());
     }
 
-    // Tecla / alterna exibição da flecha 3D verde de navegação para a próxima parada
-    const char* key_name = glfwGetKeyName(key, scancode);
-    if (action == GLFW_PRESS &&
-        (key == GLFW_KEY_SLASH || key == GLFW_KEY_KP_DIVIDE ||
-         (key_name != nullptr && key_name[0] == '/' && key_name[1] == '\0')))
+    // F4 alterna o Editor 3D de Props
+    if (input::KeyPressed(Key::F4))
     {
-        g_Passengers.ToggleNavArrow();
+        if (g_TerrainEditor.IsActive())
+            g_TerrainEditor.CloseEditor();
+        g_Props.ToggleEditor();
+    }
+
+    // F5 alterna o Editor de Terreno e Ruas
+    if (input::KeyPressed(Key::F5))
+    {
+        if (g_Props.IsEditorActive())
+            g_Props.ToggleEditor();
+        g_TerrainEditor.ToggleEditor();
+    }
+
+    // F6 / F7 / F8 alternam o alcance de renderização das árvores 3D
+    if (input::KeyPressed(Key::F6))
+    {
+        g_TreeDrawRadius = kTreeRadiusLow;
+        printf("Arvores (F6): Circulo reduzido (raio %.0fm - maior performance).\n", g_TreeDrawRadius);
+    }
+    if (input::KeyPressed(Key::F7))
+    {
+        g_TreeDrawRadius = kTreeRadiusMed;
+        printf("Arvores (F7): Circulo padrao (raio %.0fm).\n", g_TreeDrawRadius);
+    }
+    if (input::KeyPressed(Key::F8))
+    {
+        g_TreeDrawRadius = kTreeRadiusAll;
+        printf("Arvores (F8): 100%% das arvores (%zu instancias, sem culling de raio).\n", GetTotalTreeCount());
+    }
+
+    // F9 alterna os IDs flutuantes dos postes e props
+    if (input::KeyPressed(Key::F9))
+    {
+        g_ShowPoleIDs = !g_ShowPoleIDs;
+        printf("IDs dos postes (F9): %s\n", g_ShowPoleIDs ? "ATIVADOS" : "OCULTOS");
+    }
+
+    // F10 alterna o terreno entre o modo jogável (multi-material) e a imagem de satélite
+    if (input::KeyPressed(Key::F10))
+    {
+        if (g_HasSatelliteTexture)
+        {
+            g_SatelliteTerrainMode = !g_SatelliteTerrainMode;
+            printf("Terreno: %s\n", g_SatelliteTerrainMode ? "Imagem de satelite (F10)" : "Modo jogavel (F10)");
+        }
+        else
+        {
+            printf("Terreno: satelite_2012_low.png nao encontrada.\n");
+        }
+    }
+
+    // F11 ativa/desativa a câmera livre (o que estava pressionado não passa de um modo ao outro)
+    if (input::KeyPressed(Key::F11))
+    {
+        input::SuppressHeldUntilRelease();
+        g_Camera.ToggleFreeCamera(g_Bus.GetCenterGlobal());
+    }
+
+    // F12 alterna o Anti-Aliasing (FXAA -> MSAA 2x -> MSAA 4x -> MSAA 8x -> OFF)
+    if (input::KeyPressed(Key::F12))
+        g_AntiAliasing.CycleMode();
+
+    // O alterna entre projeção perspectiva e ortográfica
+    if (input::KeyPressed(Key::O))
+        g_Camera.use_perspective = !g_Camera.use_perspective;
+
+    // R recarrega os shaders em tempo de execução (hot-reload) e as rotas dos patos
+    if (input::KeyPressed(Key::R))
+    {
+        LoadShadersFromFiles();
+        g_AntiAliasing.ReloadShaders();
+        g_Water.ReloadShaders();
+        g_Smoke.ReloadShaders();
+        g_Skybox.ReloadShaders();
+        ReloadTreeImpostorShader();
+        g_Ducks.ReloadRoutes(); // recarrega data/duck/duck_routes.txt (edição das curvas de Bézier)
+        fprintf(stdout, "Shaders recarregados com sucesso!\n");
+        fflush(stdout);
     }
 }
 

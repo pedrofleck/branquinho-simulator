@@ -129,15 +129,7 @@ Bus::Bus(){
     longitudinal_accel = 0.0f;
     lateral_accel      = 0.0f;
 
-    // Keys & Headlights
-    keyW = false;
-    keyA = false;
-    keyS = false;
-    keyD = false;
-    keySpace = false;
-    pad_forward  = 0.0f;
-    pad_backward = 0.0f;
-    pad_steer    = 0.0f;
+    // Faróis
     headlight_state       = 0;
     main_headlight_on     = false;
     high_beam_held        = false;
@@ -166,115 +158,62 @@ Bus::Bus(){
     last_badge_radius_px  = 21.0f;
 }
 
-void Bus::OnKey(int key, int action){
-    bool isPressed = false;
-    if (action == GLFW_PRESS || action == GLFW_REPEAT) isPressed = true;
-    else if (action == GLFW_RELEASE) isPressed = false;
+void Bus::ToggleHandbrake()
+{
+    handbrake_engaged = !handbrake_engaged;
+    printf("Freio de mao: %s\n", handbrake_engaged ? "PUXADO" : "SOLTO");
+}
 
-    if (key == GLFW_KEY_W){
-        keyW = isPressed;
-    } else if (key == GLFW_KEY_S){
-        keyS = isPressed;
-    } else if (key == GLFW_KEY_A){
-        keyA = isPressed;
-    } else if (key == GLFW_KEY_D){
-        keyD = isPressed;
-    } else if (key == GLFW_KEY_SPACE){
-        if (action == GLFW_PRESS)
-        {
-            handbrake_engaged = !handbrake_engaged;
-            printf("Freio de mao (Espaco): %s\n", handbrake_engaged ? "PUXADO" : "SOLTO");
-        }
-        keySpace = isPressed;
-    }
+void Bus::ToggleBlinker(BlinkerMode mode)
+{
+    // Com o pisca-alerta ligado, os piscas de direção não mudam nada
+    if (mode != BLINKER_HAZARD && blinker_mode == BLINKER_HAZARD)
+        return;
+    blinker_mode      = (blinker_mode == mode) ? BLINKER_OFF : mode;
+    blinker_timer     = 0.0;
+    blinker_turned    = false;
+    blinker_yaw_accum = 0.0f;
+    static const char* const kNames[] = { "", "Pisca esquerda", "Pisca direita", "Pisca-alerta" };
+    printf("%s: %s\n", kNames[mode], blinker_mode == mode ? "LIGADO" : "DESLIGADO");
+}
 
-    // Teclas 1 (pisca esquerda), 2 (pisca-alerta) e 3 (pisca direita)
-    if (action == GLFW_PRESS)
+// Farol principal (a luz menor do meio fica ligada com o motor)
+void Bus::ToggleMainHeadlight()
+{
+    if (!engine_on)
     {
-        if (key == GLFW_KEY_1)
-        {
-            if (blinker_mode != BLINKER_HAZARD)
-            {
-                blinker_mode      = (blinker_mode == BLINKER_LEFT) ? BLINKER_OFF : BLINKER_LEFT;
-                blinker_timer     = 0.0;
-                blinker_turned    = false;
-                blinker_yaw_accum = 0.0f;
-                printf("Pisca esquerda (1): %s\n", blinker_mode == BLINKER_LEFT ? "LIGADO" : "DESLIGADO");
-            }
-        }
-        else if (key == GLFW_KEY_3)
-        {
-            if (blinker_mode != BLINKER_HAZARD)
-            {
-                blinker_mode      = (blinker_mode == BLINKER_RIGHT) ? BLINKER_OFF : BLINKER_RIGHT;
-                blinker_timer     = 0.0;
-                blinker_turned    = false;
-                blinker_yaw_accum = 0.0f;
-                printf("Pisca direita (3): %s\n", blinker_mode == BLINKER_RIGHT ? "LIGADO" : "DESLIGADO");
-            }
-        }
-        else if (key == GLFW_KEY_2)
-        {
-            blinker_mode      = (blinker_mode == BLINKER_HAZARD) ? BLINKER_OFF : BLINKER_HAZARD;
-            blinker_timer     = 0.0;
-            blinker_turned    = false;
-            blinker_yaw_accum = 0.0f;
-            printf("Pisca-alerta (2): %s\n", blinker_mode == BLINKER_HAZARD ? "LIGADO" : "DESLIGADO");
-        }
+        printf("Farois do onibus: ligue o motor primeiro.\n");
+        return;
     }
+    main_headlight_on = !main_headlight_on;
+    headlight_state   = main_headlight_on ? 2 : 1;
+    printf("Farol principal: %s\n", main_headlight_on ? "LIGADO" : "DESLIGADO");
+}
 
-    // Tecla L alterna apenas o farol principal (a luz menor do meio fica ligada com o motor)
-    if (key == GLFW_KEY_L && action == GLFW_PRESS)
+// Luz alta (emissive_highbeam):
+//   - Toque curto: acende enquanto o comando está pressionado e apaga ao soltar.
+//   - Segurar por 0.25 s: trava acesa (UpdatePos) até o próximo toque, que a desliga.
+void Bus::HighBeamPress()
+{
+    if (high_beam_latched)
     {
-        if (!engine_on)
-        {
-            printf("Farois do onibus (L): ligue o motor primeiro (E).\n");
-        }
-        else
-        {
-            main_headlight_on = !main_headlight_on;
-            headlight_state   = main_headlight_on ? 2 : 1;
-            printf("Farol principal (L): %s\n", main_headlight_on ? "LIGADO" : "DESLIGADO");
-        }
+        high_beam_latched     = false;
+        high_beam_held        = false;
+        high_beam_ignore_hold = true;
+        printf("Luz Alta: DESLIGADA\n");
     }
+    else
+    {
+        high_beam_held        = true;
+        high_beam_ignore_hold = false;
+        high_beam_press_time  = platform::Now();
+    }
+}
 
-    // Tecla P controla o farol separado de Luz Alta (emissive_highbeam):
-    //   - Toque curto: pisca a luz alta enquanto P está pressionada e apaga ao soltar.
-    //   - Segurar P: trava a luz alta acesa continuamente até que P seja pressionada novamente.
-    if (key == GLFW_KEY_P)
-    {
-        if (action == GLFW_PRESS)
-        {
-            if (high_beam_latched)
-            {
-                // Já estava travada acesa: apertar P novamente desliga a luz alta
-                high_beam_latched     = false;
-                high_beam_held        = false;
-                high_beam_ignore_hold = true;
-                printf("Luz Alta (P): DESLIGADA\n");
-            }
-            else
-            {
-                // Estava desligada: acende imediatamente (para piscar ou iniciar segurar)
-                high_beam_held        = true;
-                high_beam_ignore_hold = false;
-                high_beam_press_time  = platform::Now();
-            }
-        }
-        else if (action == GLFW_REPEAT)
-        {
-            if (!high_beam_ignore_hold && !high_beam_latched)
-            {
-                high_beam_latched = true;
-                printf("Luz Alta (P): TRAVADA ACESA\n");
-            }
-        }
-        else if (action == GLFW_RELEASE)
-        {
-            high_beam_held        = false;
-            high_beam_ignore_hold = false;
-        }
-    }
+void Bus::HighBeamRelease()
+{
+    high_beam_held        = false;
+    high_beam_ignore_hold = false;
 }
 
 // Centro da roda e raio, em coordenadas locais do modelo
@@ -535,22 +474,22 @@ void Bus::ApplyPhysicsState(float dt)
 }
 
 void Bus::UpdatePos(double deltaT){
-    // Se o jogador estiver segurando a tecla P por mais de 0.25s, trava a Luz Alta ligada
+    // Luz alta segurada por mais de 0.25 s: trava acesa
     if (high_beam_held && !high_beam_latched && !high_beam_ignore_hold)
     {
         if (platform::Now() - high_beam_press_time >= 0.25)
         {
             high_beam_latched = true;
-            printf("Luz Alta (P): TRAVADA ACESA\n");
+            printf("Luz Alta: TRAVADA ACESA\n");
         }
     }
 
     const float dt = (float)deltaT;
 
     // --- Pedais conforme a marcha: em ré, S acelera e W freia ---
-    // Teclado vale 0 ou 1; os gatilhos do controle dão a posição analógica (vale o maior).
-    const float forward_amount  = std::max(keyW ? 1.0f : 0.0f, pad_forward);
-    const float backward_amount = std::max(keyS ? 1.0f : 0.0f, pad_backward);
+    // Teclado vale 0 ou 1; os gatilhos do controle dão a posição analógica.
+    const float forward_amount  = glm::clamp(controls.throttle, 0.0f, 1.0f);
+    const float backward_amount = glm::clamp(controls.brake_reverse, 0.0f, 1.0f);
     float throttle_amount = (gear > 0) ? forward_amount : backward_amount;
     float brake_amount    = (gear > 0) ? backward_amount : forward_amount;
     constexpr float kPedalThreshold = 0.02f;
@@ -586,14 +525,14 @@ void Bus::UpdatePos(double deltaT){
 
     // Freio de mão solta automaticamente quando o motorista acelera,
     // exceto se Espaço estiver segurado (permite burnout)
-    if (handbrake_engaged && throttle_active && !keySpace)
+    if (handbrake_engaged && throttle_active && !controls.handbrake_held)
     {
         handbrake_engaged = false;
         handbrake_force   = 0.0f;
         printf("Freio de mao: SOLTO automaticamente ao acelerar\n");
     }
 
-    handbrake_active  = handbrake_engaged || keySpace;
+    handbrake_active  = handbrake_engaged || controls.handbrake_held;
     is_burnout_active = engine_on && throttle_active && handbrake_active && std::fabs(speed) < 0.8f;
 
     // --- Pedal do acelerador: rampa até a posição pedida (a carga do motor não salta de 0 a 100%) ---
@@ -613,8 +552,8 @@ void Bus::UpdatePos(double deltaT){
     else                  handbrake_force = std::max(0.0f,          handbrake_force - handbrake_release_rate * dt);
 
     // --- Esterço: mais fechado devagar, suavizado no tempo ---
-    // Teclado em -1/0/+1; o analógico esquerdo do controle soma um valor contínuo
-    const float steer_input = glm::clamp((float)keyA - (float)keyD + pad_steer, -1.0f, 1.0f);
+    // steer_input: + = esquerda (convenção do esterço); teclado em -1/0/+1, controle contínuo
+    const float steer_input = glm::clamp(-controls.steer, -1.0f, 1.0f);
     turn = (steer_input > 0.01f) - (steer_input < -0.01f);
     steering_target = glm::clamp(steer_input * 3.0f / (std::abs(speed) + 1.0f), -kMaxSteerAngle, kMaxSteerAngle);
     const float steer_alpha = 1.0f - std::exp(-steering_rate * dt);

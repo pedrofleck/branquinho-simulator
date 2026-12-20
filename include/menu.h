@@ -71,7 +71,8 @@ public:
                (m_Screen == MenuScreen::Settings && m_ReturnScreen == MenuScreen::InGamePause);
     }
 
-    void OnKey(GLFWwindow* window, int key, int action);
+    // Navegação pelas ações de UI (input::Action::Ui*): chamar uma vez por quadro com o menu aberto
+    void HandleInput(GLFWwindow* window);
     void OnMouseButton(GLFWwindow* window, int button, int action, double xpos, double ypos);
     void OnCursorPos(GLFWwindow* window, double xpos, double ypos);
     void OnScroll(double yoffset);

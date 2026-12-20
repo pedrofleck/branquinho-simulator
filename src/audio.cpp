@@ -42,7 +42,6 @@
 #include <random>
 #include <vector>
 
-#include <GLFW/glfw3.h>
 
 #include "miniaudio.h"
 #include "bus.h"
@@ -924,20 +923,10 @@ void BusAudio::StopEngine()
     printf("Motor (E): DESLIGADO\n");
 }
 
-void BusAudio::OnKey(int key, int action)
+void BusAudio::ToggleEngine()
 {
-    if (action != GLFW_PRESS)
-        return;
-
-    if (key == GLFW_KEY_E)
-    {
-        if (state == Running || state == Cranking) StopEngine();
-        else                                       StartEngine();
-    }
-    else if (key == GLFW_KEY_M)
-    {
-        SetMuted(!muted);
-    }
+    if (state == Running || state == Cranking) StopEngine();
+    else                                       StartEngine();
 }
 
 void BusAudio::SetMuted(bool m)

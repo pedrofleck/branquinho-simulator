@@ -146,11 +146,10 @@ public:
     // Controle e Envio para a GPU
     // ------------------------------------------------------------------------
 
-    // Processa teclas de atalho para controle dinâmico da hora do dia:
-    //   - Tecla T: alterna modo (Normal 5min=1h -> Hora Atual -> Controle Livre J/K)
-    //   - Tecla J: retrocede o horário (no modo Livre)
-    //   - Tecla K: avança o horário (no modo Livre)
-    void OnKey(int key, int action);
+    // Controle da hora do dia pelo jogador:
+    //   - CycleTimeMode (T): alterna modo (Normal 5min=1h -> Hora Atual -> Controle Livre J/K)
+    //   - StepFreeTime (J/K): retrocede/avança 15 min no modo Livre
+    void StepFreeTime(int direction);
 
     // Atualiza o relógio do jogo conforme o modo ativo e sincroniza sun_angle
     void UpdateTime(double deltaT);

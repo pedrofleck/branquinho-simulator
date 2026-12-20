@@ -29,7 +29,7 @@ set(SOURCES
   src/ducks.cpp         # Patos nadando em rotas de Bézier cúbica na represa (interagem com os ripples da água)
   src/menu.cpp          # Menu inicial, menu em jogo (pause) com blur e tela de configurações
   src/config.cpp        # Persistência de configurações em Documentos/Branquinho/settings.cfg
-  src/gamepad.cpp       # Controles de Xbox e genéricos (subsistema de gamepad da SDL3)
+  src/input/input.cpp   # Entrada por ações: teclado e controles (gamepad da SDL3)
   src/platform/platform.cpp # Camada de plataforma sobre a SDL3 (tempo)
 
   # Camada gráfica (gfx::), parte comum aos backends

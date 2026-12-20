@@ -46,9 +46,14 @@ public:
     float GetActiveFov() const { return (mode == Driver) ? driver_fov : fov; }
     glm::vec4 free_position;
 
-    // Teclas
-    bool keyW, keyA, keyS, keyD;
-    bool keySpace, keyX, keyShift;
+    // Movimento da câmera livre neste quadro (input::Action::Free*): cada eixo em -1..1
+    struct FreeMove
+    {
+        float forward = 0.0f;   // + = para onde olha
+        float right   = 0.0f;
+        float up      = 0.0f;
+        bool  slow    = false;  // movimento lento e preciso
+    };
 
     // Estado do mouse para controle da órbita
     bool   left_button_pressed;
@@ -76,8 +81,7 @@ public:
     void SetScreenRatio(int width, int height);
     void ToggleCameraMode();
     void ToggleFreeCamera(const glm::vec4& focus_position);
-    void OnKey(int key, int action);
-    void UpdateFreeCamera(double deltaT);
+    void UpdateFreeCamera(double deltaT, const FreeMove& move);
     void UpdateOrbitCamera(double deltaT, const Bus& bus);
     bool IsHudFixedCamera() const { return mode == Bumper || mode == Driver; }
     void ApplyCursorMode(GLFWwindow* window);

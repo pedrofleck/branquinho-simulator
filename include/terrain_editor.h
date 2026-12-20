@@ -12,6 +12,7 @@
 #include "gfx/program.h"
 
 struct GLFWwindow;
+namespace input { struct KeyEvent; }
 class Camera;
 
 enum TerrainTool
@@ -86,7 +87,8 @@ public:
     void DrawOverlay(const glm::mat4& view, const glm::mat4& projection);
     void DrawHUD(GLFWwindow* window);
 
-    void OnKey(GLFWwindow* window, int key, int action, int mod);
+    // Atalhos de teclado do editor (eventos do quadro, input::KeyEvents)
+    void OnKeyEvent(const input::KeyEvent& e);
     // Retorna true se o clique foi consumido pelo menu UI (nao deve girar a camera)
     bool OnMouseButton(GLFWwindow* window, int button, int action, int mods, double xpos, double ypos, const Camera& camera);
     void OnCursorPos(double xpos, double ypos);

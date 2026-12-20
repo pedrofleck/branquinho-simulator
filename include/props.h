@@ -14,6 +14,7 @@
 #include "gfx/mesh.h"
 
 struct GLFWwindow;
+namespace input { struct KeyEvent; }
 class Camera;
 class Bus;
 
@@ -138,7 +139,8 @@ public:
     ) const;
     void DrawEditorHUD(GLFWwindow* window) const;
 
-    void OnKey(GLFWwindow* window, int key, int action, int mod, const Camera& camera, const Bus& bus);
+    // Atalhos de teclado do editor (eventos do quadro, input::KeyEvents)
+    void OnKeyEvent(const input::KeyEvent& e, const Camera& camera, const Bus& bus);
     void OnMouseButton(GLFWwindow* window, int button, int action, int mods, double xpos, double ypos, const Camera& camera, const Bus& bus);
     void OnCursorPos(double xpos, double ypos);
     void OnScroll(GLFWwindow* window, double yoffset);

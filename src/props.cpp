@@ -17,6 +17,7 @@
 
 #include "bus.h"
 #include "camera.h"
+#include "input/input.h"
 #include "collisions.h"
 #include "lighting.h"
 #include "matrices.h"
@@ -1402,8 +1403,7 @@ void PropManager::Update(GLFWwindow* window, double deltaT, const Camera& camera
         return;
 
     const float dt = static_cast<float>(deltaT);
-    const bool shift_down = (glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS ||
-                             glfwGetKey(window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS);
+    const bool shift_down = (input::Mods() & input::ModShift) != 0;
     key_shift_held = shift_down;
 
     const float rot_speed = shift_down ? 12.0f : 45.0f;
@@ -1418,10 +1418,11 @@ void PropManager::Update(GLFWwindow* window, double deltaT, const Camera& camera
         SaveSelectedOrAll(false);
     }
 
-    const bool arrow_up    = key_nudge_up    || (glfwGetKey(window, GLFW_KEY_UP) == GLFW_PRESS)    || (glfwGetKey(window, GLFW_KEY_KP_8) == GLFW_PRESS);
-    const bool arrow_down  = key_nudge_down  || (glfwGetKey(window, GLFW_KEY_DOWN) == GLFW_PRESS)  || (glfwGetKey(window, GLFW_KEY_KP_2) == GLFW_PRESS);
-    const bool arrow_right = key_nudge_right || (glfwGetKey(window, GLFW_KEY_RIGHT) == GLFW_PRESS) || (glfwGetKey(window, GLFW_KEY_KP_6) == GLFW_PRESS);
-    const bool arrow_left  = key_nudge_left  || (glfwGetKey(window, GLFW_KEY_LEFT) == GLFW_PRESS)  || (glfwGetKey(window, GLFW_KEY_KP_4) == GLFW_PRESS);
+    using input::Key;
+    const bool arrow_up    = key_nudge_up    || input::KeyDown(Key::Up)    || input::KeyDown(Key::Kp8);
+    const bool arrow_down  = key_nudge_down  || input::KeyDown(Key::Down)  || input::KeyDown(Key::Kp2);
+    const bool arrow_right = key_nudge_right || input::KeyDown(Key::Right) || input::KeyDown(Key::Kp6);
+    const bool arrow_left  = key_nudge_left  || input::KeyDown(Key::Left)  || input::KeyDown(Key::Kp4);
     const bool any_arrow   = arrow_up || arrow_down || arrow_right || arrow_left;
 
     if (sel_kind != SEL_NONE && selected_index >= 0 && any_arrow)
@@ -1471,8 +1472,7 @@ void PropManager::OnScroll(GLFWwindow* window, double yoffset)
 {
     if (!editor_active)
         return;
-    bool shift = (glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS ||
-                  glfwGetKey(window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS);
+    const bool shift = (input::Mods() & input::ModShift) != 0;
     float step = shift ? 1.0f : 5.0f;
     if (sel_kind != SEL_NONE)
         PushUndoForSelection(false);
@@ -1621,41 +1621,41 @@ void PropManager::OnMouseButton(
     }
 }
 
-void PropManager::OnKey(GLFWwindow* window, int key, int action, int mod, const Camera& camera, const Bus& bus)
+void PropManager::OnKeyEvent(const input::KeyEvent& e, const Camera& camera, const Bus& bus)
 {
+    using input::Key;
+    const bool press = e.down && !e.repeat;
     if (!editor_active)
         return;
 
-    key_shift_held = ((mod & GLFW_MOD_SHIFT) != 0) ||
-                     (glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS) ||
-                     (glfwGetKey(window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS);
+    key_shift_held = (e.mods & input::ModShift) != 0;
 
-    bool is_down = (action == GLFW_PRESS || action == GLFW_REPEAT);
+    const bool is_down = e.down;
 
-    if (key == GLFW_KEY_Q)
+    if (e.key == Key::Q)
     {
-        if (action == GLFW_PRESS && sel_kind != SEL_NONE) PushUndoForSelection(false);
+        if (press && sel_kind != SEL_NONE) PushUndoForSelection(false);
         key_rot_left = is_down;
         return;
     }
-    if (key == GLFW_KEY_E)
+    if (e.key == Key::E)
     {
-        if (action == GLFW_PRESS && sel_kind != SEL_NONE) PushUndoForSelection(false);
+        if (press && sel_kind != SEL_NONE) PushUndoForSelection(false);
         key_rot_right = is_down;
         return;
     }
 
-    if (key == GLFW_KEY_LEFT  || key == GLFW_KEY_RIGHT ||
-        key == GLFW_KEY_UP    || key == GLFW_KEY_DOWN  ||
-        key == GLFW_KEY_KP_4  || key == GLFW_KEY_KP_6 ||
-        key == GLFW_KEY_KP_8  || key == GLFW_KEY_KP_2)
+    if (e.key == Key::Left  || e.key == Key::Right ||
+        e.key == Key::Up    || e.key == Key::Down  ||
+        e.key == Key::Kp4  || e.key == Key::Kp6 ||
+        e.key == Key::Kp8  || e.key == Key::Kp2)
     {
-        if (key == GLFW_KEY_LEFT  || key == GLFW_KEY_KP_4) key_nudge_left  = is_down;
-        if (key == GLFW_KEY_RIGHT || key == GLFW_KEY_KP_6) key_nudge_right = is_down;
-        if (key == GLFW_KEY_UP    || key == GLFW_KEY_KP_8) key_nudge_up    = is_down;
-        if (key == GLFW_KEY_DOWN  || key == GLFW_KEY_KP_2) key_nudge_down  = is_down;
+        if (e.key == Key::Left  || e.key == Key::Kp4) key_nudge_left  = is_down;
+        if (e.key == Key::Right || e.key == Key::Kp6) key_nudge_right = is_down;
+        if (e.key == Key::Up    || e.key == Key::Kp8) key_nudge_up    = is_down;
+        if (e.key == Key::Down  || e.key == Key::Kp2) key_nudge_down  = is_down;
 
-        if (action == GLFW_PRESS)
+        if (press)
         {
             if (sel_kind == SEL_NONE)
             {
@@ -1670,10 +1670,10 @@ void PropManager::OnKey(GLFWwindow* window, int key, int action, int mod, const 
                     PushUndoForSelection(false);
                 float step = key_shift_held ? 0.05f : 0.25f;
                 float f_amt = 0.0f, r_amt = 0.0f;
-                if (key == GLFW_KEY_UP    || key == GLFW_KEY_KP_8) f_amt =  step;
-                if (key == GLFW_KEY_DOWN  || key == GLFW_KEY_KP_2) f_amt = -step;
-                if (key == GLFW_KEY_RIGHT || key == GLFW_KEY_KP_6) r_amt =  step;
-                if (key == GLFW_KEY_LEFT  || key == GLFW_KEY_KP_4) r_amt = -step;
+                if (e.key == Key::Up    || e.key == Key::Kp8) f_amt =  step;
+                if (e.key == Key::Down  || e.key == Key::Kp2) f_amt = -step;
+                if (e.key == Key::Right || e.key == Key::Kp6) r_amt =  step;
+                if (e.key == Key::Left  || e.key == Key::Kp4) r_amt = -step;
                 NudgeSelected(f_amt, r_amt);
                 nudge_dirty = true;
                 nudge_hold_time = 0.0f;
@@ -1686,41 +1686,41 @@ void PropManager::OnKey(GLFWwindow* window, int key, int action, int mod, const 
         return;
     }
 
-    if (action != GLFW_PRESS && action != GLFW_REPEAT)
+    if (!e.down)
         return;
 
-    if (key == GLFW_KEY_S && (mod & GLFW_MOD_CONTROL))
+    if (e.key == Key::S && (e.mods & input::ModCtrl))
     {
         SaveSelectedOrAll(true);
         return;
     }
 
-    if (key == GLFW_KEY_F2 && action == GLFW_PRESS)
+    if (e.key == Key::F2 && press)
     {
         SaveSelectedOrAll(true);
         return;
     }
 
-    if (key == GLFW_KEY_G && action == GLFW_PRESS)
+    if (e.key == Key::G && press)
     {
         curb_snap_enabled = !curb_snap_enabled;
         SetStatus(curb_snap_enabled ? "Snap: ATIVADO" : "Snap: DESLIGADO", 2.0);
         return;
     }
 
-    if (key == GLFW_KEY_F && action == GLFW_PRESS)
+    if (e.key == Key::F && press)
     {
         FlipSelectedOrGhost180();
         return;
     }
 
-    if (key == GLFW_KEY_B && action == GLFW_PRESS)
+    if (e.key == Key::B && press)
     {
         PlaceBesideBus(bus);
         return;
     }
 
-    if ((key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER) && action == GLFW_PRESS && !(mod & GLFW_MOD_ALT))
+    if ((e.key == Key::Enter || e.key == Key::KpEnter) && press && !(e.mods & input::ModAlt))
     {
         if (camera.mode == Camera::Free)
             PlaceAtGhost();
@@ -1729,13 +1729,13 @@ void PropManager::OnKey(GLFWwindow* window, int key, int action, int mod, const 
         return;
     }
 
-    if ((key == GLFW_KEY_DELETE || key == GLFW_KEY_BACKSPACE) && action == GLFW_PRESS)
+    if ((e.key == Key::Delete || e.key == Key::Backspace) && press)
     {
         DeleteSelected();
         return;
     }
 
-    if (key == GLFW_KEY_TAB && action == GLFW_PRESS)
+    if (e.key == Key::Tab && press)
     {
         glm::vec3 focus = (camera.mode == Camera::Free)
             ? glm::vec3(camera.free_position.x, camera.free_position.y, camera.free_position.z)
@@ -1744,13 +1744,13 @@ void PropManager::OnKey(GLFWwindow* window, int key, int action, int mod, const 
         return;
     }
 
-    if (key == GLFW_KEY_Z && action == GLFW_PRESS)
+    if (e.key == Key::Z && press)
     {
         PopUndoSnapshot();
         return;
     }
 
-    if (key == GLFW_KEY_HOME && action == GLFW_PRESS)
+    if (e.key == Key::Home && press)
     {
         if (sel_kind == SEL_PROP && selected_index >= 0 && selected_index < static_cast<int>(instances.size()))
         {
@@ -1772,31 +1772,31 @@ void PropManager::OnKey(GLFWwindow* window, int key, int action, int mod, const 
         return;
     }
 
-    if (key == GLFW_KEY_EQUAL || key == GLFW_KEY_KP_ADD)
+    if (e.sym == U'=' || e.key == Key::KpAdd)
     {
         ApplyScaleDelta(0.05f);
         return;
     }
-    if (key == GLFW_KEY_MINUS || key == GLFW_KEY_KP_SUBTRACT)
+    if (e.sym == U'-' || e.key == Key::KpSubtract)
     {
         ApplyScaleDelta(-0.05f);
         return;
     }
-    if (key == GLFW_KEY_PAGE_UP)
+    if (e.key == Key::PageUp)
     {
         ApplyYOffsetDelta(0.05f);
         return;
     }
-    if (key == GLFW_KEY_PAGE_DOWN)
+    if (e.key == Key::PageDown)
     {
         ApplyYOffsetDelta(-0.05f);
         return;
     }
 
-    if ((key == GLFW_KEY_LEFT_BRACKET || key == GLFW_KEY_RIGHT_BRACKET) && action == GLFW_PRESS && !catalog.empty())
+    if ((e.sym == U'[' || e.sym == U']') && press && !catalog.empty())
     {
         int n = static_cast<int>(catalog.size());
-        active_catalog_idx = (key == GLFW_KEY_RIGHT_BRACKET)
+        active_catalog_idx = (e.sym == U']')
             ? (active_catalog_idx + 1) % n
             : (active_catalog_idx - 1 + n) % n;
         ghost_scale          = catalog[active_catalog_idx].default_scale;
@@ -1806,9 +1806,9 @@ void PropManager::OnKey(GLFWwindow* window, int key, int action, int mod, const 
         return;
     }
 
-    if (key >= GLFW_KEY_1 && key <= GLFW_KEY_9 && action == GLFW_PRESS)
+    if (e.key >= Key::Num1 && e.key <= Key::Num9 && press)
     {
-        int idx = key - GLFW_KEY_1;
+        int idx = (int)e.key - (int)Key::Num1;
         if (idx < static_cast<int>(catalog.size()))
         {
             active_catalog_idx = idx;

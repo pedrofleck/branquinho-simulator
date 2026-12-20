@@ -338,26 +338,15 @@ float Lighting::GetStreetLampFactor() const
 // Permite que o usuário e avaliadores observem a transição de iluminação
 // e névoa pressionando K (retroceder) ou L (avançar).
 // ----------------------------------------------------------------------------
-void Lighting::OnKey(int key, int action)
+void Lighting::StepFreeTime(int direction)
 {
-    if (key == GLFW_KEY_T && action == GLFW_PRESS)
+    if (time_mode != TIME_MODE_FREE)
     {
-        CycleTimeMode();
+        printf("Horario: aperte T para alternar para o modo Livre (J/K).\n");
         return;
     }
-
-    if ((key == GLFW_KEY_J || key == GLFW_KEY_K) && (action == GLFW_PRESS || action == GLFW_REPEAT))
-    {
-        if (time_mode == TIME_MODE_FREE)
-        {
-            const double step_hours = 0.25; // 15 minutos por toque/repetição
-            AdvanceTimeHours((key == GLFW_KEY_K) ? step_hours : -step_hours);
-        }
-        else if (action == GLFW_PRESS)
-        {
-            printf("Horario: aperte T para alternar para o modo Livre (J/K).\n");
-        }
-    }
+    const double step_hours = 0.25; // 15 minutos por toque/repetição
+    AdvanceTimeHours(direction > 0 ? step_hours : -step_hours);
 }
 
 // ----------------------------------------------------------------------------

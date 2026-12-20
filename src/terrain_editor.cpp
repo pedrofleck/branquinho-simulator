@@ -1,4 +1,5 @@
 #include "terrain_editor.h"
+#include "input/input.h"
 
 #include <algorithm>
 #include <cmath>
@@ -671,11 +672,7 @@ void TerrainEditor::Update(GLFWwindow* window, double deltaT, const Camera& came
     cached_cam_persp      = camera.use_perspective;
     cached_cam_ortho_dist = camera.distance;
 
-    if (window)
-    {
-        shift_held = (glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS ||
-                      glfwGetKey(window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS);
-    }
+    shift_held = (input::Mods() & input::ModShift) != 0;
 
     UpdateCursorHit(camera);
     if (right_dragging && cursor_valid)
@@ -2332,45 +2329,45 @@ void TerrainEditor::OnScroll(double yoffset)
         brush_radius = std::max(3.0f, std::min(60.0f, brush_radius + step * 2.0f));
 }
 
-void TerrainEditor::OnKey(GLFWwindow*, int key, int action, int mod)
+void TerrainEditor::OnKeyEvent(const input::KeyEvent& e)
 {
-    if (!active)
+    using input::Key;
+    if (!active || !e.down)
         return;
-    if (action != GLFW_PRESS && action != GLFW_REPEAT)
-        return;
+    const bool press = !e.repeat;
 
-    if ((key == GLFW_KEY_S && (mod & GLFW_MOD_CONTROL)) || key == GLFW_KEY_F2)
+    if ((e.key == Key::S && (e.mods & input::ModCtrl)) || e.key == Key::F2)
     {
         SaveAll();
         return;
     }
 
-    if (action != GLFW_PRESS)
+    if (!press)
     {
-        if (key == GLFW_KEY_MINUS || key == GLFW_KEY_KP_SUBTRACT) OnScroll(-1.0);
-        if (key == GLFW_KEY_EQUAL || key == GLFW_KEY_KP_ADD)      OnScroll(1.0);
+        if (e.sym == U'-' || e.key == Key::KpSubtract) OnScroll(-1.0);
+        if (e.sym == U'=' || e.key == Key::KpAdd)      OnScroll(1.0);
         return;
     }
 
-    if (key >= GLFW_KEY_1 && key <= GLFW_KEY_9)
+    if (e.key >= Key::Num1 && e.key <= Key::Num9)
     {
-        tool = static_cast<TerrainTool>(key - GLFW_KEY_1);
+        tool = static_cast<TerrainTool>((int)e.key - (int)Key::Num1);
         return;
     }
-    if (key == GLFW_KEY_LEFT_BRACKET)
+    if (e.sym == U'[')
     {
         tool = static_cast<TerrainTool>((static_cast<int>(tool) + 8) % 9);
         return;
     }
-    if (key == GLFW_KEY_RIGHT_BRACKET)
+    if (e.sym == U']')
     {
         tool = static_cast<TerrainTool>((static_cast<int>(tool) + 1) % 9);
         return;
     }
-    if (key == GLFW_KEY_MINUS || key == GLFW_KEY_KP_SUBTRACT) { OnScroll(-1.0); return; }
-    if (key == GLFW_KEY_EQUAL || key == GLFW_KEY_KP_ADD)      { OnScroll(1.0); return; }
+    if (e.sym == U'-' || e.key == Key::KpSubtract) { OnScroll(-1.0); return; }
+    if (e.sym == U'=' || e.key == Key::KpAdd)      { OnScroll(1.0); return; }
 
-    if (key == GLFW_KEY_T)
+    if (e.key == Key::T)
     {
         if (tool == TOOL_NEW_ROAD || tool == TOOL_ERASE_ROAD)
         {
@@ -2396,16 +2393,16 @@ void TerrainEditor::OnKey(GLFWwindow*, int key, int action, int mod)
         return;
     }
 
-    if (key == GLFW_KEY_N)
+    if (e.key == Key::N)
     {
         auto_level_road = !auto_level_road;
         SetStatus(auto_level_road ? "Auto-nivelamento da pista: ON" : "Auto-nivelamento da pista: OFF", 2.0);
         return;
     }
-    if (key == GLFW_KEY_Q) { sculpt_strength = std::max(0.5f, sculpt_strength - 0.5f); return; }
-    if (key == GLFW_KEY_E) { sculpt_strength = std::min(15.0f, sculpt_strength + 0.5f); return; }
-    if (key == GLFW_KEY_Z) { PopUndo(); return; }
-    if (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER)
+    if (e.key == Key::Q) { sculpt_strength = std::max(0.5f, sculpt_strength - 0.5f); return; }
+    if (e.key == Key::E) { sculpt_strength = std::min(15.0f, sculpt_strength + 0.5f); return; }
+    if (e.key == Key::Z) { PopUndo(); return; }
+    if (e.key == Key::Enter || e.key == Key::KpEnter)
     {
         RebuildAll();
         SetStatus("Terreno e meio-fio reconstruidos!", 2.5);

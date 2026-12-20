@@ -12,6 +12,8 @@
 #include <vector>
 
 #include <GLFW/glfw3.h>
+
+#include "input/input.h"
 #include <stb_image.h>
 
 #include "antialiasing.h"
@@ -1178,52 +1180,36 @@ void MenuSystem::SetVolumeFromNdcX(float ndcX)
     ApplyVolume(std::round(t * 100.0f) / 100.0f, false);
 }
 
-void MenuSystem::OnKey(GLFWwindow* window, int key, int action)
+void MenuSystem::HandleInput(GLFWwindow* window)
 {
+    using input::Action;
     if (!IsOpen())
-        return;
-
-    // Segurar esquerda/direita no slider de volume repete o passo
-    if (action == GLFW_REPEAT && m_Screen == MenuScreen::Settings && !m_ResDropdownOpen &&
-        m_SelectedIndex == SET_VOLUME &&
-        (key == GLFW_KEY_LEFT || key == GLFW_KEY_A || key == GLFW_KEY_RIGHT || key == GLFW_KEY_D))
-    {
-        action = GLFW_PRESS;
-    }
-
-    if (action != GLFW_PRESS)
         return;
 
     if (m_Screen == MenuScreen::Settings && m_ResDropdownOpen)
     {
         const int total = static_cast<int>(g_AvailableResolutions.size());
-        if (key == GLFW_KEY_ESCAPE)
+        auto scroll_to_hover = [&]() {
+            if (m_ResDropdownHover < m_ResDropdownScroll)
+                m_ResDropdownScroll = m_ResDropdownHover;
+            else if (m_ResDropdownHover >= m_ResDropdownScroll + 8)
+                m_ResDropdownScroll = m_ResDropdownHover - 7;
+        };
+        if (input::Pressed(Action::UiBack))
         {
             m_ResDropdownOpen = false;
         }
-        else if (key == GLFW_KEY_UP || key == GLFW_KEY_W)
+        else if (input::Triggered(Action::UiUp) && total > 0)
         {
-            if (total > 0)
-            {
-                m_ResDropdownHover = (m_ResDropdownHover - 1 + total) % total;
-                if (m_ResDropdownHover < m_ResDropdownScroll)
-                    m_ResDropdownScroll = m_ResDropdownHover;
-                else if (m_ResDropdownHover >= m_ResDropdownScroll + 8)
-                    m_ResDropdownScroll = m_ResDropdownHover - 7;
-            }
+            m_ResDropdownHover = (m_ResDropdownHover - 1 + total) % total;
+            scroll_to_hover();
         }
-        else if (key == GLFW_KEY_DOWN || key == GLFW_KEY_S)
+        else if (input::Triggered(Action::UiDown) && total > 0)
         {
-            if (total > 0)
-            {
-                m_ResDropdownHover = (m_ResDropdownHover + 1) % total;
-                if (m_ResDropdownHover < m_ResDropdownScroll)
-                    m_ResDropdownScroll = m_ResDropdownHover;
-                else if (m_ResDropdownHover >= m_ResDropdownScroll + 8)
-                    m_ResDropdownScroll = m_ResDropdownHover - 7;
-            }
+            m_ResDropdownHover = (m_ResDropdownHover + 1) % total;
+            scroll_to_hover();
         }
-        else if (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER || key == GLFW_KEY_SPACE)
+        else if (input::Pressed(Action::UiConfirm))
         {
             if (m_ResDropdownHover >= 0 && m_ResDropdownHover < total)
             {
@@ -1237,7 +1223,7 @@ void MenuSystem::OnKey(GLFWwindow* window, int key, int action)
         return;
     }
 
-    if (key == GLFW_KEY_ESCAPE)
+    if (input::Pressed(Action::UiBack))
     {
         if (m_Screen == MenuScreen::Settings)
         {
@@ -1255,25 +1241,25 @@ void MenuSystem::OnKey(GLFWwindow* window, int key, int action)
     if (m_ItemCount <= 0)
         return;
 
-    if (key == GLFW_KEY_UP || key == GLFW_KEY_W)
+    if (input::Triggered(Action::UiUp))
     {
         m_SelectedIndex = (m_SelectedIndex - 1 + m_ItemCount) % m_ItemCount;
     }
-    else if (key == GLFW_KEY_DOWN || key == GLFW_KEY_S)
+    else if (input::Triggered(Action::UiDown))
     {
         m_SelectedIndex = (m_SelectedIndex + 1) % m_ItemCount;
     }
-    else if ((key == GLFW_KEY_LEFT || key == GLFW_KEY_A) && m_Screen == MenuScreen::Settings)
+    else if (m_Screen == MenuScreen::Settings &&
+             (input::Triggered(Action::UiLeft) || input::Triggered(Action::UiRight)))
     {
-        if (m_SelectedIndex != SET_BACK && m_SelectedIndex != SET_RESOLUTION)
-            ActivateItem(window, m_SelectedIndex, -1);
+        // Esquerda/direita mudam o valor do item; segurando, só o slider de volume repete
+        const int  dir    = input::Triggered(Action::UiLeft) ? -1 : 1;
+        const bool repeat = !input::Pressed(Action::UiLeft) && !input::Pressed(Action::UiRight);
+        if (m_SelectedIndex != SET_BACK && m_SelectedIndex != SET_RESOLUTION &&
+            (!repeat || m_SelectedIndex == SET_VOLUME))
+            ActivateItem(window, m_SelectedIndex, dir);
     }
-    else if ((key == GLFW_KEY_RIGHT || key == GLFW_KEY_D) && m_Screen == MenuScreen::Settings)
-    {
-        if (m_SelectedIndex != SET_BACK && m_SelectedIndex != SET_RESOLUTION)
-            ActivateItem(window, m_SelectedIndex, 1);
-    }
-    else if (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER || key == GLFW_KEY_SPACE)
+    else if (input::Pressed(Action::UiConfirm))
     {
         // O slider de volume só responde a esquerda/direita, mouse e roda
         if (!(m_Screen == MenuScreen::Settings && m_SelectedIndex == SET_VOLUME))

@@ -110,19 +110,20 @@ public:
     float longitudinal_accel;                // m/s², + = acelerando para a frente (suavizada)
     float lateral_accel;                     // m/s², + = curva para a esquerda
 
-    // Keys
-    bool keyW;
-    bool keyA;
-    bool keyS;
-    bool keyD;
-    bool keySpace;              // freio de mão (segurar)
-
-    // Controle (gamepad.cpp), analógicos e somados ao teclado (vale o maior de cada pedal):
-    //   pad_forward  = RT, equivale a W (0..1);  pad_backward = LT, equivale a S (0..1)
-    //   pad_steer    = analógico esquerdo, equivale a A - D (-1..1, + = esquerda)
-    float pad_forward;
-    float pad_backward;
-    float pad_steer;
+    // Comandos contínuos do motorista neste quadro (preenchidos pela camada de entrada,
+    // input::Action::Throttle / BrakeReverse / Steer / Handbrake) e lidos em UpdatePos.
+    //   throttle       = pedal "à frente" (0..1): acelera em D, freia em R
+    //   brake_reverse  = pedal "para trás" (0..1): freia em D, acelera em R
+    //   steer          = direção (-1 esquerda .. +1 direita)
+    //   handbrake_held = freio de mão segurado (com o acelerador, faz burnout)
+    struct Controls
+    {
+        float throttle       = 0.0f;
+        float brake_reverse  = 0.0f;
+        float steer          = 0.0f;
+        bool  handbrake_held = false;
+    };
+    Controls controls;
 
     // Estado dos faróis frontais:
     //   headlight_state (tecla L):
@@ -163,8 +164,12 @@ public:
     // Atualiza comandos, física e estado do ônibus
     void UpdatePos(const double deltaT);
 
-    // Atualiza teclas
-    void OnKey(int key, int action);
+    // Comandos pontuais do motorista
+    void ToggleHandbrake();                    // puxa/solta o freio de mão
+    void ToggleMainHeadlight();                // farol principal (só com o motor ligado)
+    void HighBeamPress();                      // luz alta: acende ao apertar; segurando 0.25 s trava acesa
+    void HighBeamRelease();                    //   ao soltar, apaga (se não travou)
+    void ToggleBlinker(BlinkerMode mode);      // pisca esquerda/direita ou alerta (liga/desliga)
 
     // Retorna a matriz Model computada via matrices.h
     glm::mat4 GetModelMatrix() const;

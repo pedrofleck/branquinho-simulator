@@ -45,8 +45,8 @@ public:
     // Atualiza RPM, carga (do motor do ônibus) e posição do som em relação à câmera
     void Update(double deltaT, const Bus& bus, const glm::mat4& view);
 
-    // Tecla E liga/desliga o motor; tecla M liga/desliga o som
-    void OnKey(int key, int action);
+    // Liga o motor se estiver desligado (ou parando); desliga se estiver ligado ou dando partida
+    void ToggleEngine();
 
     void StartEngine();
     void StopEngine();
