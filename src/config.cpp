@@ -61,8 +61,10 @@ bool ParseBool(const std::string& val, bool fallback)
     return fallback;
 }
 
+// 0 = automática (escala do monitor); manual: 1.0, 1.5 ou 2.0
 float SnapHudScale(float v)
 {
+    if (v <= 0.0f)  return 0.0f;
     if (v >= 1.75f) return 2.0f;
     if (v >= 1.25f) return 1.5f;
     return 1.0f;

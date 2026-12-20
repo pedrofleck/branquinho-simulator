@@ -90,6 +90,7 @@ void HandleGameplayInput();
 void HandleMouseEvents(bool menu_open);
 void ToggleFullscreen();
 void ApplyRenderScale(float scale);
+void UpdateHudScale();
 void ApplyReflectionQuality(int quality);
 void ApplyWaterQuality(int quality);
 void ApplyDebugMode(bool enabled);
@@ -111,7 +112,6 @@ int main(int argc, char* argv[])
     Config_Load(g_Config);
     g_VsyncEnabled      = g_Config.vsync;
     g_DebugMode         = g_Config.debug_mode;
-    g_HudScale          = g_Config.hud_scale;
     g_TerrainPbrEnabled = g_Config.terrain_pbr;
     if (g_Config.view_distance == 0)      g_TreeDrawRadius = kTreeRadiusLow;
     else if (g_Config.view_distance == 2) g_TreeDrawRadius = kTreeRadiusAll;
@@ -131,6 +131,7 @@ int main(int argc, char* argv[])
         std::exit(EXIT_FAILURE);
     }
     platform::SetPixelSizeChangedHandler(OnPixelSizeChanged);
+    UpdateHudScale();
 
     // Entrada por ações: teclado, mouse e controles (conexão a quente, mapeamentos extras opcionais)
     input::Init();
@@ -519,6 +520,9 @@ int main(int argc, char* argv[])
             continue;
         }
 
+        // HUD automática acompanha a escala do monitor (a janela pode mudar de monitor)
+        UpdateHudScale();
+
         // Atualização da cinemática baseada no tempo decorrido (Delta T)
         double curTime = platform::Now();
         double deltaT = curTime - prevTime;
@@ -827,7 +831,6 @@ int main(int argc, char* argv[])
     g_Config.vsync       = g_VsyncEnabled;
     g_Config.debug_mode  = g_DebugMode;
     g_Config.audio_muted = g_Audio.IsMuted();
-    g_Config.hud_scale   = g_HudScale;
     g_Config.terrain_pbr = g_TerrainPbrEnabled;
     g_Config.aa_mode     = static_cast<int>(g_AntiAliasing.GetMode() == AAMode::Off ? 0 :
                            g_AntiAliasing.GetMode() == AAMode::FXAA ? 1 :
@@ -924,6 +927,14 @@ void HandleMouseEvents(bool menu_open)
             break;
         }
     }
+}
+
+// Escala da HUD: a do monitor no modo automático (hud_scale = 0) ou a escolhida no menu
+void UpdateHudScale()
+{
+    g_HudScale = (g_Config.hud_scale <= 0.0f)
+        ? std::max(1.0f, std::min(3.0f, platform::GetDisplayScale()))
+        : g_Config.hud_scale;
 }
 
 // Escala da resolução interna da cena (menu de configurações)

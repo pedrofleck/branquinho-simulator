@@ -35,6 +35,7 @@ MenuSystem g_Menu;
 extern bool g_VsyncEnabled;
 extern bool g_DebugMode;
 extern float g_HudScale;
+void UpdateHudScale();
 
 void ApplyRenderScale(float scale);
 void ApplyReflectionQuality(int quality);
@@ -717,8 +718,11 @@ void MenuSystem::Render()
         char scaleBuf[16];
         snprintf(scaleBuf, sizeof(scaleBuf), "%d%%", static_cast<int>(std::lround(g_Config.render_scale * 100.0f)));
 
-        char hudBuf[16];
-        snprintf(hudBuf, sizeof(hudBuf), "%.1fx", g_HudScale);
+        char hudBuf[32];
+        if (g_Config.hud_scale <= 0.0f)
+            snprintf(hudBuf, sizeof(hudBuf), "Automatica (%.2gx)", g_HudScale);
+        else
+            snprintf(hudBuf, sizeof(hudBuf), "%.1fx", g_Config.hud_scale);
 
         const char* rowNames[SET_BACK] = {
             "Escala de Renderizacao",
@@ -947,13 +951,14 @@ void MenuSystem::ActivateItem(int index, int dir)
 
             case SET_HUD_SCALE:
             {
-                const float scales[3] = { 1.0f, 1.5f, 2.0f };
+                // Automática (escala do monitor) -> 1.0x -> 1.5x -> 2.0x
+                const float scales[4] = { 0.0f, 1.0f, 1.5f, 2.0f };
                 int cur = 0;
-                if (g_HudScale >= 1.75f)      cur = 2;
-                else if (g_HudScale >= 1.25f) cur = 1;
-                const int next = (cur + dir + 3) % 3;
-                g_HudScale         = scales[next];
-                g_Config.hud_scale = g_HudScale;
+                for (int k = 0; k < 4; ++k)
+                    if (std::fabs(scales[k] - g_Config.hud_scale) < 0.01f)
+                        cur = k;
+                g_Config.hud_scale = scales[(cur + dir + 4) % 4];
+                UpdateHudScale();
                 changed = true;
                 break;
             }

@@ -23,7 +23,7 @@ struct GameConfig
     bool  fullscreen        = true;    // tela cheia sem borda, na resolução do monitor
     float render_scale      = 1.0f;    // escala da resolução interna da cena: 1.0, 0.85, 0.75, 0.67 ou 0.5
     bool  vsync             = true;
-    float hud_scale         = 1.0f;  // 1.0f, 1.5f ou 2.0f
+    float hud_scale         = 0.0f;  // 0 = automática (escala do monitor); manual: 1.0f, 1.5f ou 2.0f
     int   aa_mode           = 1;     // 0=Off, 1=FXAA, 2=MSAA2x, 3=MSAA4x, 4=MSAA8x
     int   reflections       = 1;     // 0=Desativados, 1=Medio (padrao), 2=Alto
     int   water_quality     = 1;     // 0=Baixa, 1=Media (padrao: 33% 30fps), 2=Alta (50% 60fps)
