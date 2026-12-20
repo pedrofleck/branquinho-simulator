@@ -3,7 +3,7 @@
 O projeto usa um único `CMakeLists.txt` na raiz do repositório (C++20). A API gráfica é o **Vulkan 1.3** (o backend OpenGL 3.3 usado na entrega da disciplina foi removido; ver [ROADMAP_VULKAN.md](ROADMAP_VULKAN.md)).
 
 As dependências são baixadas automaticamente pelo CMake (`FetchContent`, versões e hashes fixos) na primeira configuração, que portanto precisa de internet; elas ficam em `build/<preset>/_deps`:
-- GLFW 3.4 e GLM 1.0.1;
+- SDL 3.4.22 (janela, teclado, mouse, controles e áudio; compilada estática) e GLM 1.0.1;
 - Vulkan-Headers, volk, vk-bootstrap e Vulkan Memory Allocator;
 - glslang 16.7.0, compilado junto (cerca de um minuto a mais na primeira compilação);
 - Jolt Physics 5.7.0 (física do ônibus), também compilado junto. Ele é configurado só com SSE4.2 + POPCNT (sem AVX), para rodar em qualquer CPU x86-64 dos últimos ~15 anos.
@@ -28,7 +28,7 @@ Toolchains suportadas: MinGW-w64 / MSYS2 UCRT64 e MSVC 2022 (Windows) e GCC ou C
 pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-make
 ```
 
-Adicione `C:\msys64\ucrt64\bin` (ou o diretório equivalente) ao `PATH`. Outras distribuições do MinGW-w64 também funcionam, já que a GLFW é compilada a partir do código-fonte.
+Adicione `C:\msys64\ucrt64\bin` (ou o diretório equivalente) ao `PATH`. Outras distribuições do MinGW-w64 também funcionam, já que a SDL é compilada a partir do código-fonte.
 
 2) Na raiz do repositório (PowerShell), configure, compile e execute:
 
@@ -84,17 +84,17 @@ cmake --build build/msvc --config Release
 Instale as dependências (nos computadores dos laboratórios do INF elas já estão instaladas). Em um Ubuntu:
 
 ```bash
-sudo apt-get install build-essential cmake libx11-dev libxrandr-dev \
-                     libxinerama-dev libxcursor-dev libxi-dev libxcb1-dev libxext-dev \
-                     libxrender-dev libxfixes-dev libxau-dev libxdmcp-dev \
-                     libgl1-mesa-dev libvulkan1 mesa-vulkan-drivers
+sudo apt-get install build-essential cmake pkg-config \
+                     libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev \
+                     libxi-dev libxss-dev libxtst-dev libxkbcommon-dev \
+                     libasound2-dev libpulse-dev libpipewire-0.3-dev \
+                     libudev-dev libdbus-1-dev libibus-1.0-dev \
+                     libvulkan1 mesa-vulkan-drivers
 ```
 
 `libvulkan1` é o loader do Vulkan, e `mesa-vulkan-drivers` traz os drivers Vulkan livres (AMD/Intel); com placa NVIDIA, o driver proprietário já inclui o suporte. Para as validation layers no Debug, instale também `vulkan-validationlayers` (e `vulkan-tools` para o `vulkaninfo`).
 
-Para a GLFW também ter suporte nativo a Wayland, instale `libwayland-dev libxkbcommon-dev wayland-protocols`. Sem o `wayland-scanner`, o CMake compila a GLFW só com X11, que também roda em sessões Wayland pelo XWayland. É preciso CMake 3.20 ou superior e um compilador com suporte a C++20 (GCC 10+ ou Clang 12+).
-
-No Linux Mint talvez sejam necessárias também `libxxf86vm-dev` e `libgl1-mesa-dev`.
+Os pacotes de desenvolvimento são os que a SDL usa para a janela (X11), o áudio (ALSA, PulseAudio, PipeWire) e os controles (udev); as bibliotecas são carregadas em tempo de execução, então o jogo roda mesmo onde alguma delas faltar. Para a SDL também ter suporte nativo a Wayland, instale `libwayland-dev libdecor-0-dev wayland-protocols`. Sem o `wayland-scanner`, o CMake compila a SDL só com X11, que também roda em sessões Wayland pelo XWayland. É preciso CMake 3.20 ou superior e um compilador com suporte a C++20 (GCC 10+ ou Clang 12+).
 
 Na raiz do repositório:
 

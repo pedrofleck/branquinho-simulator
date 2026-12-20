@@ -45,7 +45,7 @@ Se o OpenGL for apagado para escrever Vulkan diretamente dentro de `bus.cpp`, `w
 1. **Usar Vulkan 1.3 Core (`VK_KHR_dynamic_rendering`)**, e **não** tutoriais antigos de Vulkan 1.0. O Vulkan 1.3 eliminou a obrigatoriedade de `VkRenderPass` e `VkFramebuffer`, tornando o porte das passadas de FBO (retrovisores, reflexo/refração da água, MSAA/FXAA e blur do menu) muito mais direto.
 2. **Não escrever alocador de memória nem swapchain na mão:** usar a trinca padrão open-source da indústria (licença **MIT**):
    - **`volk`**: loader de ponteiros Vulkan multiplataforma (substitui o `glad`).
-   - **`vk-bootstrap`**: inicializa `VkInstance`, GPU, filas e `VkSwapchainKHR` em ~50 linhas (Windows + Linux X11/Wayland via `GLFW`).
+   - **`vk-bootstrap`**: inicializa `VkInstance`, GPU, filas e `VkSwapchainKHR` em ~50 linhas (Windows + Linux X11/Wayland, superfície criada pela SDL3).
    - **`VulkanMemoryAllocator` (VMA, da AMD)**: gerencia subalocações de VRAM para buffers e texturas com segurança e performance.
 3. **Primeiro isolar o OpenGL em um módulo `Renderer` e migrar *uniforms* soltos para UBOs (`std140`) ainda rodando em OpenGL.** Assim o jogo nunca para de funcionar e os shaders já ficam ~95% compatíveis com o compilador SPIR-V do Vulkan.
 
@@ -89,7 +89,7 @@ Todas as bibliotecas abaixo possuem licenças permissivas (**MIT**, **Apache-2.0
 | **UI de Ferramentas** | Atalhos de teclado puros (`F4`/`F5`) | **Dear ImGui** + **ImGuizmo** | MIT | Acelera a montagem do cenário (gizmos 3D de mover/girar/escalar, lista visual de props, tuning ao vivo). |
 | **Formato de Modelos** | `.obj` / `.mtl` (`tiny_obj_loader`) | **glTF 2.0 / `.glb`** (`fastgltf` ou `cgltf`) | MIT | Hierarquia real (rodas/portas/volante/ponteiros), materiais PBR nativos e **animação skeletal** (pedestres). |
 | **Texturas na GPU** | `.png`/`.jpg` descomprimidos em RGBA8 | **KTX2 / BasisU (`BC7`/`BC5`)** | Apache-2.0 | Reduz consumo de VRAM em ~75% e elimina gargalo de carregamento na splash screen. |
-| **Áudio e Janela** | `miniaudio` + `GLFW 3.4` | **Manter `miniaudio` + `GLFW 3.4`** | MIT-0 / zlib | Ambos são leves, multiplataforma e o GLFW cria superfícies Vulkan nativamente. |
+| **Áudio e Janela** | `miniaudio` + `GLFW 3.4` | **`SDL3`** (janela, entrada, controles e áudio) | zlib | Inicialmente mantidos; depois da Fase 3 o jogo passou para a SDL3, que cria superfícies Vulkan, traz o gamepad (base para Steam Input e Steam Deck) e o áudio numa única biblioteca. |
 
 ---
 

@@ -32,7 +32,7 @@ O jogo foi feito com muito trabalho manual, mas, contou com o uso de IAs generat
 - **J / K:** retrocede (`J`) ou avança (`K`) a hora do dia em 15 minutos no modo Livre.
 - **V:** ativa ou desativa o V-Sync.
 - **Esc:** abre o menu de pausa (ou volta/fecha o menu).
-- **Alt + Enter:** alterna entre tela cheia e modo janela.
+- **Alt + Enter:** alterna entre tela cheia (sem borda, na resolução do monitor) e modo janela.
 - **Shift + Esc / Alt + F4:** fecha o jogo imediatamente.
 
 ### Controle (Xbox e genéricos)
@@ -93,7 +93,7 @@ Lidos pela SDL3. Controles de Xbox, PlayStation, Switch Pro e os demais reconhec
 
 ### Funcionalidades além da [SPEC.md](SPEC.md)
 
-* **Sistema de Áudio posicional e efeitos sonoros:** usa o [miniaudio](https://github.com/mackron/miniaudio) para mixar amostrar de RPM com câmbio automático virtual, partida e parada, portas, freio, ré, freio de mão e ar da suspensão e freios.
+* **Sistema de Áudio posicional e efeitos sonoros:** mixagem própria sobre o áudio da [SDL3](https://libsdl.org/) das amostras de RPM com câmbio automático virtual, partida e parada, portas, freio, ré, freio de mão e ar da suspensão e freios.
 
 * **Água reativa com reflexo e refração:** Água realista com reflexos planares, refração, absorção Beer-Lambert, cáusticas, espuma de margem, ripples e pontos de esteira gerados pelos patos.
 
@@ -102,7 +102,7 @@ Lidos pela SDL3. Controles de Xbox, PlayStation, Switch Pro e os demais reconhec
 * **Iluminação veicular:** Ônibus possui farol baixo/alto, lanternas trasieras, luzes de freio, ré, pisca(alerta) e letreiro iluminado.
 * **Anti-aliasing:** Opções de MSAA (2x, 4x e 8x), FXAA (pós-processamento) e desligado.
 
-* **Menu, splash screen e persistência de configurações:** Tela de abertura com barra de progresso, menu inicial, menu de pausa e menu de configurações funcionais com opções de qualidade gráfica e preferências.
+* **Menu, splash screen e persistência de configurações:** Tela de abertura com barra de progresso, menu inicial, menu de pausa e menu de configurações funcionais com opções de qualidade gráfica e preferências. Em vídeo: tela cheia sem borda, janela redimensionável que lembra tamanho e posição, escala de renderização (100% a 50% da resolução da janela, ampliada com filtro bilinear) e escala da HUD automática pela escala do monitor.
 
 * **Editores de terreno e props:** Inclusão de editores in-game e offline de terreno, ruas, relevo (F5) e um editor de props para colocação de objetos 3D com gravação em arquivo de texto instanciado pelo jogo. 
 
@@ -175,7 +175,7 @@ Lidos pela SDL3. Controles de Xbox, PlayStation, Switch Pro e os demais reconhec
 ## Estrutura do repositório
 
 - `src/`, `include/`: código-fonte C++; shaders GLSL em `src/shaders/` (lidos em tempo de execução).
-- Dependências externas (GLFW, GLM) são baixadas pelo CMake na configuração; ver [COMPILACAO.md](COMPILACAO.md).
+- Dependências externas (SDL3, GLM, Jolt, glslang e bibliotecas do Vulkan) são baixadas pelo CMake na configuração; ver [COMPILACAO.md](COMPILACAO.md).
 - `data/`: modelos, texturas, sons e dados do terreno.
 - `tools/`: scripts e ferramentas offline (terreno, postes, rotas dos patos).
 - `docs/`: guias técnicos, notas e o enunciado do trabalho.
@@ -230,4 +230,4 @@ Veja mais em [docs/PROP_EDITOR_GUIDE.md](docs/PROP_EDITOR_GUIDE.md) e [docs/TERR
 * **Modelo e sons do ônibus (`data/branquinho/`):** Mascarello Gran Midi 2005 (VW 17-230 EOD) adaptado de pacote comunitário do OMSI 2 para uso acadêmico, com identidade visual do circular "Branquinho" da UFRGS.
 * **Pato na represa (`data/duck/`):** modelo `duck.obj` com textura `mallard-hen.jpg`.
 * **Prédios e estruturas do Campus do Vale:** pórtico, RU6, IPH, LAMEF, prédio do Vale, paradas, ponte/barragem, guarda-peitos, cercas e letreiro UFRGS modelados pela dupla.
-* **Bibliotecas e código-base:** template da disciplina ([cgvis-base-trabalho-final](https://github.com/cgvis-inf-ufrgs/cgvis-base-trabalho-final)), `GLFW`, `GLM`, `volk`, `vk-bootstrap`, `Vulkan Memory Allocator`, `glslang`, `Jolt Physics`, `tiny_obj_loader`, `stb_image`, `miniaudio` (MIT-0 / domínio público) e fontes bitmap adaptadas de `freetype-gl`.
+* **Bibliotecas e código-base:** template da disciplina ([cgvis-base-trabalho-final](https://github.com/cgvis-inf-ufrgs/cgvis-base-trabalho-final)), `SDL3` (janela, entrada, controles e áudio), `GLM`, `volk`, `vk-bootstrap`, `Vulkan Memory Allocator`, `glslang`, `Jolt Physics`, `tiny_obj_loader`, `stb_image` e fontes bitmap adaptadas de `freetype-gl`. A versão entregue na disciplina usava `GLFW` e `miniaudio` (MIT-0 / domínio público).
