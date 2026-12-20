@@ -7,7 +7,7 @@
 # ser compilados.
 set(SOURCES
   # Módulos principais da aplicação
-  src/main.cpp          # Ponto de entrada, loop principal (game loop) e callbacks GLFW
+  src/main.cpp          # Ponto de entrada, loop principal (game loop) e despacho da entrada
   src/scene.cpp         # Malhas OBJ, terreno, árvores, texturas e programa principal da cena
   src/camera.cpp        # Câmera orbital (Look-At) e cálculo das matrizes View e Projection
   src/bus.cpp           # Entidade do ônibus Mascarello Gran Midi e composição da matriz Model
@@ -30,7 +30,7 @@ set(SOURCES
   src/menu.cpp          # Menu inicial, menu em jogo (pause) com blur e tela de configurações
   src/config.cpp        # Persistência de configurações em Documentos/Branquinho/settings.cfg
   src/input/input.cpp   # Entrada por ações: teclado e controles (gamepad da SDL3)
-  src/platform/platform.cpp # Camada de plataforma sobre a SDL3 (tempo)
+  src/platform/platform.cpp # Camada de plataforma sobre a SDL3 (janela, eventos, tempo)
 
   # Camada gráfica (gfx::), parte comum aos backends
   src/gfx/shader_source.cpp  # Leitura dos shaders de arquivo (#include)
@@ -100,7 +100,7 @@ endforeach()
 # =============================================================================
 # Dependências de terceiros
 #
-# Por padrão GLFW e GLM são baixados (versões e hashes fixos) e compilados junto
+# Por padrão as dependências são baixadas (versões e hashes fixos) e compiladas junto
 # com o projeto em build/<preset>/_deps, sem binários versionados no repositório.
 # Com -DBRANQUINHO_USE_SYSTEM_DEPS=ON são usados os pacotes instalados no sistema
 # (ex.: pacman/apt/vcpkg) via find_package.
@@ -108,32 +108,12 @@ endforeach()
 option(BRANQUINHO_USE_SYSTEM_DEPS "Usa as dependências instaladas no sistema em vez de baixá-las" OFF)
 
 if(BRANQUINHO_USE_SYSTEM_DEPS)
-  find_package(glfw3 3.4 CONFIG REQUIRED)
   find_package(glm CONFIG REQUIRED)
 else()
   include(FetchContent)
   if(POLICY CMP0135)
     cmake_policy(SET CMP0135 NEW) # timestamps dos arquivos extraídos = hora da extração
   endif()
-
-  # GLFW 3.4 (zlib)
-  set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-  set(GLFW_BUILD_TESTS    OFF CACHE BOOL "" FORCE)
-  set(GLFW_BUILD_DOCS     OFF CACHE BOOL "" FORCE)
-  set(GLFW_INSTALL        OFF CACHE BOOL "" FORCE)
-  if(UNIX AND NOT APPLE)
-    # Wayland exige wayland-scanner + headers de desenvolvimento; sem eles,
-    # compila só com X11 (que também roda no XWayland).
-    find_program(WAYLAND_SCANNER_EXECUTABLE wayland-scanner)
-    if(NOT WAYLAND_SCANNER_EXECUTABLE)
-      message(STATUS "wayland-scanner não encontrado: GLFW será compilada apenas com X11")
-      set(GLFW_BUILD_WAYLAND OFF CACHE BOOL "" FORCE)
-    endif()
-  endif()
-  FetchContent_Declare(glfw
-    URL      https://github.com/glfw/glfw/releases/download/3.4/glfw-3.4.zip
-    URL_HASH SHA256=b5ec004b2712fd08e8861dc271428f048775200a2df719ccf575143ba749a3e9
-  )
 
   # GLM 1.0.1 (MIT), apenas headers. SOURCE_SUBDIR inexistente evita rodar o
   # CMakeLists do GLM (só precisamos do diretório de includes).
@@ -143,7 +123,7 @@ else()
     SOURCE_SUBDIR _sem_cmake
   )
 
-  FetchContent_MakeAvailable(glfw glm)
+  FetchContent_MakeAvailable(glm)
 
   add_library(glm_headers INTERFACE)
   target_include_directories(glm_headers SYSTEM INTERFACE ${glm_SOURCE_DIR})
@@ -331,10 +311,10 @@ else()
 endif()
 
 # =============================================================================
-# SDL 3.4.22 (zlib): só os controles (src/gamepad.cpp): gamepads, joysticks, vibração e
-# força (haptic) para volantes. A janela, o teclado e o mouse continuam na GLFW, então os
-# subsistemas de vídeo, áudio, render, GPU, câmera, diálogos e bandeja ficam desligados.
-# Compilada estática, como o resto do executável.
+# SDL 3.4.22 (zlib): janela, teclado, mouse, controles (vibração e força para volantes)
+# e áudio (src/platform/, src/input/). A renderização é do Vulkan próprio do jogo, então
+# render, GPU, câmera, diálogos e bandeja da SDL ficam desligados. Compilada estática,
+# como o resto do executável.
 # =============================================================================
 if(BRANQUINHO_USE_SYSTEM_DEPS)
   find_package(SDL3 CONFIG REQUIRED)
@@ -346,21 +326,20 @@ else()
   set(SDL_TESTS        OFF CACHE BOOL "" FORCE)
   set(SDL_EXAMPLES     OFF CACHE BOOL "" FORCE)
   set(SDL_INSTALL      OFF CACHE BOOL "" FORCE)
-  foreach(_sdl_off SDL_VIDEO SDL_GPU SDL_RENDER SDL_CAMERA SDL_DIALOG SDL_TRAY
-                   SDL_DBUS SDL_IBUS SDL_LIBURING SDL_PIPEWIRE)
+  foreach(_sdl_off SDL_GPU SDL_RENDER SDL_CAMERA SDL_DIALOG SDL_TRAY)
     set(${_sdl_off} OFF CACHE BOOL "" FORCE)
   endforeach()
-  foreach(_sdl_on SDL_JOYSTICK SDL_HAPTIC SDL_HIDAPI SDL_SENSOR SDL_POWER)
+  foreach(_sdl_on SDL_VIDEO SDL_VULKAN SDL_AUDIO SDL_JOYSTICK SDL_HAPTIC SDL_HIDAPI SDL_SENSOR SDL_POWER)
     set(${_sdl_on} ON CACHE BOOL "" FORCE)
   endforeach()
-  if(WIN32)
-    # O DirectInput (joysticks genéricos e força dos volantes) depende de SDL_DIRECTX, que a SDL
-    # só oferece com o áudio ou o vídeo compilados. O áudio da SDL é compilado só por isso e
-    # nunca é inicializado (o som do jogo é do miniaudio).
-    set(SDL_AUDIO   ON CACHE BOOL "" FORCE)
-    set(SDL_DIRECTX ON CACHE BOOL "" FORCE)
-  else()
-    set(SDL_AUDIO OFF CACHE BOOL "" FORCE)
+  if(UNIX AND NOT APPLE)
+    # Wayland exige wayland-scanner + headers de desenvolvimento; sem eles, a SDL
+    # compila só com X11 (que também roda no XWayland).
+    find_program(WAYLAND_SCANNER_EXECUTABLE wayland-scanner)
+    if(NOT WAYLAND_SCANNER_EXECUTABLE)
+      message(STATUS "wayland-scanner não encontrado: a SDL será compilada apenas com X11")
+      set(SDL_WAYLAND OFF CACHE BOOL "" FORCE)
+    endif()
   endif()
   FetchContent_Declare(SDL3
     URL      https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-3.4.22.zip
@@ -377,7 +356,6 @@ find_package(Threads REQUIRED)
 # Executável
 # =============================================================================
 add_executable(${EXECUTABLE_NAME} ${SOURCES})
-target_compile_definitions(${EXECUTABLE_NAME} PRIVATE GLFW_INCLUDE_NONE)
 
 # O gerador "MinGW/Unix Makefiles" só cria bin/<Config>/ ao configurar; se a pasta for apagada
 # depois (limpeza manual), o link falharia com "cannot open output file". Recria antes de linkar.
@@ -388,7 +366,6 @@ add_custom_command(TARGET ${EXECUTABLE_NAME} PRE_LINK
 target_include_directories(${EXECUTABLE_NAME} BEFORE PRIVATE ${PROJECT_SOURCE_DIR}/include)
 
 target_link_libraries(${EXECUTABLE_NAME} PRIVATE
-  glfw
   glm::glm
   ${BRANQUINHO_JOLT_TARGET}
   ${BRANQUINHO_SDL_TARGET}

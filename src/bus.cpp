@@ -22,21 +22,19 @@
 #include <cstdio>
 #include <cmath>
 #include <algorithm>
-#include <GLFW/glfw3.h>
+#include "platform/platform.h"
 #include <glm/gtc/type_ptr.hpp>
 
 #include "scene.h"
 #include "bus_materials.h"
 #include "matrices.h"
 #include "collisions.h"
-#include "platform/platform.h"
 #include "bus_physics.h"
 #include "mirrors.h"
 #include "gfx/object_uniforms.h"
 #include "gfx/render_state.h"
 
 void TextRendering_DrawPassengerBadge(
-    GLFWwindow* window,
     float       ndc_x,
     float       ndc_y,
     float       radius_px,
@@ -48,7 +46,6 @@ void TextRendering_DrawPassengerBadge(
 );
 
 void TextRendering_DrawCircleIndicator(
-    GLFWwindow* window,
     float       ndc_x,
     float       ndc_y,
     float       radius_px,
@@ -808,29 +805,28 @@ bool Bus::GetLastBadgeScreenPos(float& out_ndc_x, float& out_ndc_y, float& out_r
 }
 
 void Bus::DrawPassengerBadge(
-    GLFWwindow*      window,
     const glm::mat4& view,
     const glm::mat4& projection,
     bool             is_bumper_cam
 ) const
 {
     int win_w = 0, win_h = 0;
-    glfwGetWindowSize(window, &win_w, &win_h);
+    platform::GetWindowPixelSize(win_w, win_h);
 
     auto draw_pair = [&](float mid_ndc_x, float base_ndc_y, float base_radius_px)
     {
         float half_sep_ndc = (win_w > 0) ? ((base_radius_px * 2.15f) / static_cast<float>(win_w)) : 0.0f;
         TextRendering_DrawPassengerBadge(
-            window, mid_ndc_x - half_sep_ndc, base_ndc_y, base_radius_px,
+            mid_ndc_x - half_sep_ndc, base_ndc_y, base_radius_px,
             passenger_count,
             0.12f, 0.48f, 0.88f, 0.62f
         );
 
         float btn_radius = base_radius_px * 0.72f;
         if (stop_requested)
-            TextRendering_DrawCircleIndicator(window, mid_ndc_x + half_sep_ndc, base_ndc_y, btn_radius, 0.95f, 0.12f, 0.10f, 0.95f);
+            TextRendering_DrawCircleIndicator(mid_ndc_x + half_sep_ndc, base_ndc_y, btn_radius, 0.95f, 0.12f, 0.10f, 0.95f);
         else
-            TextRendering_DrawCircleIndicator(window, mid_ndc_x + half_sep_ndc, base_ndc_y, btn_radius, 0.30f, 0.06f, 0.06f, 0.35f);
+            TextRendering_DrawCircleIndicator(mid_ndc_x + half_sep_ndc, base_ndc_y, btn_radius, 0.30f, 0.06f, 0.06f, 0.35f);
 
         last_badge_valid     = true;
         last_badge_mid_x     = mid_ndc_x;

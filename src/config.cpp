@@ -27,6 +27,17 @@
 
 GameConfig g_Config;
 
+const float kRenderScales[kRenderScaleCount] = { 1.0f, 0.85f, 0.75f, 0.67f, 0.5f };
+
+float SnapRenderScale(float v)
+{
+    float best = kRenderScales[0];
+    for (float s : kRenderScales)
+        if (std::fabs(s - v) < std::fabs(best - v))
+            best = s;
+    return best;
+}
+
 namespace
 {
 
@@ -112,11 +123,9 @@ std::string Config_GetFilePath()
 #endif
 }
 
-bool Config_Load(GameConfig& cfg, int desktopW, int desktopH)
+bool Config_Load(GameConfig& cfg)
 {
     cfg = GameConfig{};
-    cfg.resolution_width  = std::max(640, desktopW);
-    cfg.resolution_height = std::max(480, desktopH);
 
     FILE* f = nullptr;
 #if defined(_WIN32)
@@ -148,17 +157,36 @@ bool Config_Load(GameConfig& cfg, int desktopW, int desktopH)
         const std::string key = Trim(s.substr(0, eq));
         const std::string val = Trim(s.substr(eq + 1));
 
-        if (key == "resolution_width")
+        // (resolution_width/resolution_height de versões antigas são ignoradas)
+        if (key == "window_width")
         {
             int v = std::atoi(val.c_str());
-            if (v >= 640 && v <= 16384)
-                cfg.resolution_width = v;
+            if (v >= 320 && v <= 16384)
+                cfg.window_width = v;
         }
-        else if (key == "resolution_height")
+        else if (key == "window_height")
         {
             int v = std::atoi(val.c_str());
-            if (v >= 480 && v <= 16384)
-                cfg.resolution_height = v;
+            if (v >= 200 && v <= 16384)
+                cfg.window_height = v;
+        }
+        else if (key == "window_x")
+        {
+            cfg.window_x = std::atoi(val.c_str());
+            cfg.window_has_position = true;
+        }
+        else if (key == "window_y")
+        {
+            cfg.window_y = std::atoi(val.c_str());
+            cfg.window_has_position = true;
+        }
+        else if (key == "window_maximized")
+        {
+            cfg.window_maximized = ParseBool(val, cfg.window_maximized);
+        }
+        else if (key == "render_scale")
+        {
+            cfg.render_scale = SnapRenderScale(static_cast<float>(std::atof(val.c_str())));
         }
         else if (key == "fullscreen")
         {
@@ -257,9 +285,19 @@ bool Config_Save(const GameConfig& cfg)
     }
 
     std::fprintf(f, "# Branquinho Simulator - Configuracoes\n");
-    std::fprintf(f, "resolution_width=%d\n", cfg.resolution_width);
-    std::fprintf(f, "resolution_height=%d\n", cfg.resolution_height);
+    if (cfg.window_width > 0 && cfg.window_height > 0)
+    {
+        std::fprintf(f, "window_width=%d\n", cfg.window_width);
+        std::fprintf(f, "window_height=%d\n", cfg.window_height);
+    }
+    if (cfg.window_has_position)
+    {
+        std::fprintf(f, "window_x=%d\n", cfg.window_x);
+        std::fprintf(f, "window_y=%d\n", cfg.window_y);
+    }
+    std::fprintf(f, "window_maximized=%d\n", cfg.window_maximized ? 1 : 0);
     std::fprintf(f, "fullscreen=%d\n", cfg.fullscreen ? 1 : 0);
+    std::fprintf(f, "render_scale=%.2f\n", SnapRenderScale(cfg.render_scale));
     std::fprintf(f, "vsync=%d\n", cfg.vsync ? 1 : 0);
     std::fprintf(f, "hud_scale=%.1f\n", SnapHudScale(cfg.hud_scale));
     std::fprintf(f, "aa_mode=%d\n", cfg.aa_mode);

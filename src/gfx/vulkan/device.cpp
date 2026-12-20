@@ -27,20 +27,11 @@
 #include <vector>
 
 #include <VkBootstrap.h>
-#include <GLFW/glfw3.h>
-
 #include "context.h"
 
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
-#include <vulkan/vulkan_win32.h> // VK_EXT_full_screen_exclusive
-#endif
+// Depois dos headers do Vulkan (context.h), para a SDL usar os tipos de lá
+#include <SDL3/SDL_video.h>
+#include <SDL3/SDL_vulkan.h>
 
 namespace gfx
 {
@@ -166,7 +157,7 @@ struct DeviceState
 {
     vk::Context    ctx;
     bool           initialized = false;
-    GLFWwindow*    window      = nullptr;
+    SDL_Window*    window      = nullptr;
 
     vkb::Instance  vkb_instance;
     vkb::Device    vkb_device;
@@ -179,7 +170,6 @@ struct DeviceState
     vk::Image                window_depth;
     bool                     swapchain_dirty = false;
     bool                     vsync           = true;
-    bool                     full_screen_exclusive_ext = false; // VK_EXT_full_screen_exclusive (Windows)
 
     Frame         frames[vk::kFramesInFlight];
     std::uint32_t frame_slot      = 0;
@@ -282,22 +272,13 @@ bool CreateSwapchain(int width, int height)
                                   VK_IMAGE_USAGE_TRANSFER_SRC_BIT)
            .set_desired_min_image_count(vkb::SwapchainBuilder::TRIPLE_BUFFERING)
            .set_old_swapchain(s.swapchain);
-#ifdef _WIN32
-    // Sem "fullscreen exclusive" automático do driver: ao destruir a swapchain antiga ele
-    // restauraria o modo de vídeo em que ela foi criada, desfazendo a troca de resolução
-    // feita pela GLFW (glfwSetWindowMonitor). Assim o modo do monitor fica com o jogo, como no OpenGL.
-    VkSurfaceFullScreenExclusiveInfoEXT exclusive{ VK_STRUCTURE_TYPE_SURFACE_FULL_SCREEN_EXCLUSIVE_INFO_EXT };
-    exclusive.fullScreenExclusive = VK_FULL_SCREEN_EXCLUSIVE_DISALLOWED_EXT;
-    if (s.full_screen_exclusive_ext)
-        builder.add_pNext(&exclusive);
-#endif
     if (s.vsync)
     {
         builder.set_desired_present_mode(VK_PRESENT_MODE_FIFO_KHR);
     }
     else
     {
-        // Sem V-Sync: como glfwSwapInterval(0) (pode haver tearing); MAILBOX como alternativa
+        // Sem V-Sync: IMMEDIATE (pode haver tearing); MAILBOX como alternativa
         builder.set_desired_present_mode(VK_PRESENT_MODE_IMMEDIATE_KHR)
                .add_fallback_present_mode(VK_PRESENT_MODE_MAILBOX_KHR)
                .add_fallback_present_mode(VK_PRESENT_MODE_FIFO_KHR);
@@ -431,7 +412,7 @@ void AcquireWindowImage(Frame& frame)
 {
     s.image_acquired = false;
     int width = 0, height = 0;
-    glfwGetFramebufferSize(s.window, &width, &height);
+    SDL_GetWindowSizeInPixels(s.window, &width, &height);
     if (width <= 0 || height <= 0)
         return; // Janela minimizada: o quadro roda sem imagem da janela
 
@@ -745,37 +726,35 @@ VkDescriptorSet AllocateDescriptorSet(VkDescriptorSetLayout layout)
 
 // =============================================================== gfx:: ===
 
-void ConfigureWindowHints()
-{
-    // Sem contexto OpenGL: a superfície Vulkan é criada sobre a janela
-    glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
-}
-
-bool InitializeDevice(GLFWwindow* window)
+bool InitializeDevice(SDL_Window* window)
 {
     if (s.initialized)
         return true;
     s.window = window;
 
     // 1. Loader: vulkan-1.dll / libvulkan.so.1, instalado com o driver da GPU
-    if (volkInitialize() != VK_SUCCESS || !glfwVulkanSupported())
+    if (volkInitialize() != VK_SUCCESS)
     {
         fprintf(stderr, "ERROR: Vulkan não está disponível (driver da GPU sem suporte ou loader ausente).\n");
         return false;
     }
 
-    // 2. Instância (+ validation layers e mensagens de depuração)
+    // 2. Instância (+ validation layers e mensagens de depuração). As extensões de superfície
+    //    são as que a SDL pede para a plataforma da janela (Win32, X11 ou Wayland).
     vkb::InstanceBuilder instance_builder(vkGetInstanceProcAddr);
     instance_builder.set_app_name("Branquinho Simulator")
                     .set_engine_name("Branquinho")
-                    .require_api_version(1, 3, 0);
-    bool surface_caps2 = false;
-    if (auto system = vkb::SystemInfo::get_system_info(vkGetInstanceProcAddr))
+                    .require_api_version(1, 3, 0)
+                    .set_headless(true);
+    Uint32 surface_ext_count = 0;
+    const char* const* surface_exts = SDL_Vulkan_GetInstanceExtensions(&surface_ext_count);
+    if (!surface_exts)
     {
-        surface_caps2 = system->is_extension_available(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
-        if (surface_caps2)
-            instance_builder.enable_extension(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
+        fprintf(stderr, "ERROR: Vulkan: a janela não suporta Vulkan (%s).\n", SDL_GetError());
+        return false;
     }
+    for (Uint32 i = 0; i < surface_ext_count; ++i)
+        instance_builder.enable_extension(surface_exts[i]);
     if (WantValidation())
     {
         auto system = vkb::SystemInfo::get_system_info(vkGetInstanceProcAddr);
@@ -806,8 +785,11 @@ bool InitializeDevice(GLFWwindow* window)
     volkLoadInstance(s.ctx.instance);
 
     // 3. Superfície da janela
-    if (!vk::Check(glfwCreateWindowSurface(s.ctx.instance, window, nullptr, &s.surface), "glfwCreateWindowSurface"))
+    if (!SDL_Vulkan_CreateSurface(window, s.ctx.instance, nullptr, &s.surface))
+    {
+        fprintf(stderr, "ERROR: Vulkan: criação da superfície da janela falhou (%s).\n", SDL_GetError());
         return false;
+    }
 
     // 4. GPU: Vulkan 1.3, dynamic rendering, synchronization2, gl_ClipDistance
     //    (reflexo da água), anisotropia e push constants de 256 bytes
@@ -862,12 +844,6 @@ bool InitializeDevice(GLFWwindow* window)
                                physical.enable_extension_features_if_present(clip_control);
     if (!s.ctx.depth_clip_control)
         fprintf(stderr, "WARNING: Vulkan: GPU sem VK_EXT_depth_clip_control; a cena 3D terá a profundidade cortada.\n");
-#ifdef _WIN32
-    s.full_screen_exclusive_ext = surface_caps2 &&
-                                  physical.enable_extension_if_present(VK_EXT_FULL_SCREEN_EXCLUSIVE_EXTENSION_NAME);
-#else
-    (void)surface_caps2;
-#endif
 
     // 5. Device e fila (gráficos + apresentação)
     vkb::DeviceBuilder device_builder(physical);
@@ -936,16 +912,12 @@ bool InitializeDevice(GLFWwindow* window)
 
     // 8. Swapchain e quadros em voo
     int width = 0, height = 0;
-    glfwGetFramebufferSize(window, &width, &height);
+    SDL_GetWindowSizeInPixels(window, &width, &height);
     if (!CreateSwapchain(width > 0 ? width : 1, height > 0 ? height : 1) || !CreateFrames())
         return false;
 
     s.initialized = true;
     vk::InitTextures();
-#ifdef _WIN32
-    if (!s.full_screen_exclusive_ext)
-        fprintf(stderr, "WARNING: Vulkan: sem VK_EXT_full_screen_exclusive; a troca de resolução em tela cheia passará pelo modo janela.\n");
-#endif
     printf("Vulkan: %s (%s), validation layers %s, depth_clip_control %s\n", s.ctx.properties.deviceName,
            s.driver_info.c_str(), s.ctx.validation ? "ativas" : "desligadas",
            s.ctx.depth_clip_control ? "sim" : "não");
@@ -1021,7 +993,7 @@ void ShutdownDevice()
     s = DeviceState();
 }
 
-void Present(GLFWwindow* /*window*/)
+void Present()
 {
     if (!s.initialized)
         return;
@@ -1163,15 +1135,6 @@ DeviceInfo GetDeviceInfo()
                             " (" + s.driver_info + ")";
     info.shading_language = "SPIR-V 1.6";
     return info;
-}
-
-bool FullscreenModeChangeNeedsWindowedStep()
-{
-#ifdef _WIN32
-    return s.initialized && !s.full_screen_exclusive_ext;
-#else
-    return false;
-#endif
 }
 
 void WaitIdle()

@@ -15,7 +15,7 @@
 #include <cstdio>
 #include <string>
 
-#include <GLFW/glfw3.h>
+#include "platform/platform.h"
 
 #include <glm/mat4x4.hpp>
 #include <glm/vec4.hpp>
@@ -113,10 +113,10 @@ static void DrawGlyphQuad(float x0, float y0, float x1, float y1, float s0, floa
     gfx::SetBlendMode(gfx::BlendMode::Opaque);
 }
 
-static void PrintStringRaw(GLFWwindow* window, const std::string &str, float x, float y, float eff_scale)
+static void PrintStringRaw(const std::string &str, float x, float y, float eff_scale)
 {
     int width, height;
-    glfwGetWindowSize(window, &width, &height);
+    platform::GetWindowPixelSize(width, height);
     if (width <= 0 || height <= 0)
         return;
     float sx = eff_scale / width;
@@ -154,10 +154,10 @@ static void PrintStringRaw(GLFWwindow* window, const std::string &str, float x, 
     }
 }
 
-static void PrintPalatinoRaw(GLFWwindow* window, const std::string &str, float x, float y, float scale)
+static void PrintPalatinoRaw(const std::string &str, float x, float y, float scale)
 {
     int width, height;
-    glfwGetWindowSize(window, &width, &height);
+    platform::GetWindowPixelSize(width, height);
     if (width <= 0 || height <= 0)
         return;
     float sx = (2.0f * scale) / static_cast<float>(width);
@@ -194,107 +194,106 @@ static void PrintPalatinoRaw(GLFWwindow* window, const std::string &str, float x
     gfx::BindTexture(kTextTextureUnit, texttexture_id, text_sampler);
 }
 
-void TextRendering_PrintString(GLFWwindow* window, const std::string &str, float x, float y, float scale = 1.0f)
+void TextRendering_PrintString(const std::string &str, float x, float y, float scale = 1.0f)
 {
-    PrintStringRaw(window, str, x, y, scale * textscale * g_HudScale);
+    PrintStringRaw(str, x, y, scale * textscale * g_HudScale);
 }
 
-float TextRendering_LineHeight(GLFWwindow* window)
+float TextRendering_LineHeight()
 {
     int width, height;
-    glfwGetWindowSize(window, &width, &height);
+    platform::GetWindowPixelSize(width, height);
     return dejavufont.height / height * textscale * g_HudScale;
 }
 
-float TextRendering_CharWidth(GLFWwindow* window)
+float TextRendering_CharWidth()
 {
     int width, height;
-    glfwGetWindowSize(window, &width, &height);
+    platform::GetWindowPixelSize(width, height);
     return dejavufont.glyphs[32].advance_x / width * textscale * g_HudScale;
 }
 
-void TextRendering_PrintMatrix(GLFWwindow* window, glm::mat4 M, float x, float y, float scale = 1.0f)
+void TextRendering_PrintMatrix(glm::mat4 M, float x, float y, float scale = 1.0f)
 {
     char buffer[40];
-    float lineheight = TextRendering_LineHeight(window) * scale;
+    float lineheight = TextRendering_LineHeight() * scale;
 
     snprintf(buffer, 40, "[%+0.2f %+0.2f %+0.2f %+0.2f]", M[0][0], M[1][0], M[2][0], M[3][0]);
-    TextRendering_PrintString(window, buffer, x, y, scale);
+    TextRendering_PrintString(buffer, x, y, scale);
     snprintf(buffer, 40, "[%+0.2f %+0.2f %+0.2f %+0.2f]", M[0][1], M[1][1], M[2][1], M[3][1]);
-    TextRendering_PrintString(window, buffer, x, y - lineheight, scale);
+    TextRendering_PrintString(buffer, x, y - lineheight, scale);
     snprintf(buffer, 40, "[%+0.2f %+0.2f %+0.2f %+0.2f]", M[0][2], M[1][2], M[2][2], M[3][2]);
-    TextRendering_PrintString(window, buffer, x, y - 2*lineheight, scale);
+    TextRendering_PrintString(buffer, x, y - 2*lineheight, scale);
     snprintf(buffer, 40, "[%+0.2f %+0.2f %+0.2f %+0.2f]", M[0][3], M[1][3], M[2][3], M[3][3]);
-    TextRendering_PrintString(window, buffer, x, y - 3*lineheight, scale);
+    TextRendering_PrintString(buffer, x, y - 3*lineheight, scale);
 }
 
-void TextRendering_PrintVector(GLFWwindow* window, glm::vec4 v, float x, float y, float scale = 1.0f)
+void TextRendering_PrintVector(glm::vec4 v, float x, float y, float scale = 1.0f)
 {
     char buffer[10];
-    float lineheight = TextRendering_LineHeight(window) * scale;
+    float lineheight = TextRendering_LineHeight() * scale;
 
     snprintf(buffer, 10, "[%+0.2f]", v.x);
-    TextRendering_PrintString(window, buffer, x, y, scale);
+    TextRendering_PrintString(buffer, x, y, scale);
     snprintf(buffer, 10, "[%+0.2f]", v.y);
-    TextRendering_PrintString(window, buffer, x, y - lineheight, scale);
+    TextRendering_PrintString(buffer, x, y - lineheight, scale);
     snprintf(buffer, 10, "[%+0.2f]", v.z);
-    TextRendering_PrintString(window, buffer, x, y - 2*lineheight, scale);
+    TextRendering_PrintString(buffer, x, y - 2*lineheight, scale);
     snprintf(buffer, 10, "[%+0.2f]", v.w);
-    TextRendering_PrintString(window, buffer, x, y - 3*lineheight, scale);
+    TextRendering_PrintString(buffer, x, y - 3*lineheight, scale);
 }
 
-void TextRendering_PrintMatrixVectorProduct(GLFWwindow* window, glm::mat4 M, glm::vec4 v, float x, float y, float scale = 1.0f)
+void TextRendering_PrintMatrixVectorProduct(glm::mat4 M, glm::vec4 v, float x, float y, float scale = 1.0f)
 {
     char buffer[70];
-    float lineheight = TextRendering_LineHeight(window) * scale;
+    float lineheight = TextRendering_LineHeight() * scale;
 
     auto r = M*v;
     snprintf(buffer, 70, "[%+0.2f %+0.2f %+0.2f %+0.2f][%+0.2f]     [%+0.2f]\n", M[0][0], M[1][0], M[2][0], M[3][0], v[0], r[0]);
-    TextRendering_PrintString(window, buffer, x, y, scale);
+    TextRendering_PrintString(buffer, x, y, scale);
     snprintf(buffer, 70, "[%+0.2f %+0.2f %+0.2f %+0.2f][%+0.2f]     [%+0.2f]\n", M[0][1], M[1][1], M[2][1], M[3][1], v[1], r[1]);
-    TextRendering_PrintString(window, buffer, x, y - lineheight, scale);
+    TextRendering_PrintString(buffer, x, y - lineheight, scale);
     snprintf(buffer, 70, "[%+0.2f %+0.2f %+0.2f %+0.2f][%+0.2f] --> [%+0.2f]\n", M[0][2], M[1][2], M[2][2], M[3][2], v[2], r[2]);
-    TextRendering_PrintString(window, buffer, x, y - 2*lineheight, scale);
+    TextRendering_PrintString(buffer, x, y - 2*lineheight, scale);
     snprintf(buffer, 70, "[%+0.2f %+0.2f %+0.2f %+0.2f][%+0.2f]     [%+0.2f]\n", M[0][3], M[1][3], M[2][3], M[3][3], v[3], r[3]);
-    TextRendering_PrintString(window, buffer, x, y - 3*lineheight, scale);
+    TextRendering_PrintString(buffer, x, y - 3*lineheight, scale);
 }
 
-void TextRendering_PrintMatrixVectorProductMoreDigits(GLFWwindow* window, glm::mat4 M, glm::vec4 v, float x, float y, float scale = 1.0f)
+void TextRendering_PrintMatrixVectorProductMoreDigits(glm::mat4 M, glm::vec4 v, float x, float y, float scale = 1.0f)
 {
     char buffer[70];
-    float lineheight = TextRendering_LineHeight(window) * scale;
+    float lineheight = TextRendering_LineHeight() * scale;
 
     auto r = M*v;
     snprintf(buffer, 70, "[%5.1f %5.1f %5.1f %5.1f][%5.2f]     [%+6.1f]\n", M[0][0], M[1][0], M[2][0], M[3][0], v[0], r[0]);
-    TextRendering_PrintString(window, buffer, x, y, scale);
+    TextRendering_PrintString(buffer, x, y, scale);
     snprintf(buffer, 70, "[%5.1f %5.1f %5.1f %5.1f][%5.2f]     [%+6.1f]\n", M[0][1], M[1][1], M[2][1], M[3][1], v[1], r[1]);
-    TextRendering_PrintString(window, buffer, x, y - lineheight, scale);
+    TextRendering_PrintString(buffer, x, y - lineheight, scale);
     snprintf(buffer, 70, "[%5.1f %5.1f %5.1f %5.1f][%5.2f] --> [%+6.1f]\n", M[0][2], M[1][2], M[2][2], M[3][2], v[2], r[2]);
-    TextRendering_PrintString(window, buffer, x, y - 2*lineheight, scale);
+    TextRendering_PrintString(buffer, x, y - 2*lineheight, scale);
     snprintf(buffer, 70, "[%5.1f %5.1f %5.1f %5.1f][%5.2f]     [%+6.1f]\n", M[0][3], M[1][3], M[2][3], M[3][3], v[3], r[3]);
-    TextRendering_PrintString(window, buffer, x, y - 3*lineheight, scale);
+    TextRendering_PrintString(buffer, x, y - 3*lineheight, scale);
 }
 
-void TextRendering_PrintMatrixVectorProductDivW(GLFWwindow* window, glm::mat4 M, glm::vec4 v, float x, float y, float scale = 1.0f)
+void TextRendering_PrintMatrixVectorProductDivW(glm::mat4 M, glm::vec4 v, float x, float y, float scale = 1.0f)
 {
     auto r = M*v;
     auto w = r[3];
 
     char buffer[90];
-    float lineheight = TextRendering_LineHeight(window) * scale;
+    float lineheight = TextRendering_LineHeight() * scale;
 
     snprintf(buffer, 90, "[%+0.2f %+0.2f %+0.2f %+0.2f][%+0.2f]     [%+0.2f]        [%+0.2f]\n", M[0][0], M[1][0], M[2][0], M[3][0], v[0], r[0], r[0]/w);
-    TextRendering_PrintString(window, buffer, x, y, scale);
+    TextRendering_PrintString(buffer, x, y, scale);
     snprintf(buffer, 90, "[%+0.2f %+0.2f %+0.2f %+0.2f][%+0.2f]     [%+0.2f] div. w [%+0.2f]\n", M[0][1], M[1][1], M[2][1], M[3][1], v[1], r[1], r[1]/w);
-    TextRendering_PrintString(window, buffer, x, y - lineheight, scale);
+    TextRendering_PrintString(buffer, x, y - lineheight, scale);
     snprintf(buffer, 90, "[%+0.2f %+0.2f %+0.2f %+0.2f][%+0.2f] --> [%+0.2f] -----> [%+0.2f]\n", M[0][2], M[1][2], M[2][2], M[3][2], v[2], r[2], r[2]/w);
-    TextRendering_PrintString(window, buffer, x, y - 2*lineheight, scale);
+    TextRendering_PrintString(buffer, x, y - 2*lineheight, scale);
     snprintf(buffer, 90, "[%+0.2f %+0.2f %+0.2f %+0.2f][%+0.2f]     [%+0.2f]        [%+0.2f]\n", M[0][3], M[1][3], M[2][3], M[3][3], v[3], r[3], r[3]/w);
-    TextRendering_PrintString(window, buffer, x, y - 3*lineheight, scale);
+    TextRendering_PrintString(buffer, x, y - 3*lineheight, scale);
 }
 
 void TextRendering_DrawCircleIndicator(
-    GLFWwindow* window,
     float       ndc_x,
     float       ndc_y,
     float       radius_px,
@@ -305,7 +304,7 @@ void TextRendering_DrawCircleIndicator(
 )
 {
     int width = 0, height = 0;
-    glfwGetWindowSize(window, &width, &height);
+    platform::GetWindowPixelSize(width, height);
     if (width <= 0 || height <= 0 || !badgeprogram_id)
         return;
 
@@ -349,7 +348,6 @@ void TextRendering_DrawCircleIndicator(
 }
 
 void TextRendering_DrawPassengerBadge(
-    GLFWwindow* window,
     float       ndc_x,
     float       ndc_y,
     float       radius_px,
@@ -361,7 +359,7 @@ void TextRendering_DrawPassengerBadge(
 )
 {
     int width = 0, height = 0;
-    glfwGetWindowSize(window, &width, &height);
+    platform::GetWindowPixelSize(width, height);
     if (width <= 0 || height <= 0 || !badgeprogram_id)
         return;
 
@@ -461,7 +459,7 @@ void TextRendering_DrawPassengerBadge(
             gfx::UseProgram(gfx::ProgramHandle());
         }
 
-        TextRendering_PrintString(window, num_str, draw_x, draw_y, font_scale);
+        TextRendering_PrintString(num_str, draw_x, draw_y, font_scale);
 
         if (textcolor_uniform)
         {
@@ -478,7 +476,6 @@ void TextRendering_DrawPassengerBadge(
 }
 
 void TextRendering_PrintStringOutlinedCentered(
-    GLFWwindow*        window,
     const std::string& str,
     float              ndc_x,
     float              ndc_y,
@@ -488,7 +485,7 @@ void TextRendering_PrintStringOutlinedCentered(
 )
 {
     int width = 0, height = 0;
-    glfwGetWindowSize(window, &width, &height);
+    platform::GetWindowPixelSize(width, height);
     if (width <= 0 || height <= 0 || str.empty())
         return;
 
@@ -553,7 +550,7 @@ void TextRendering_PrintStringOutlinedCentered(
         gfx::UseProgram(gfx::ProgramHandle());
     }
     for (int i = 0; i < 8; ++i)
-        TextRendering_PrintString(window, str, draw_x + offsets[i][0], draw_y + offsets[i][1], scale);
+        TextRendering_PrintString(str, draw_x + offsets[i][0], draw_y + offsets[i][1], scale);
 
     if (textcolor_uniform)
     {
@@ -561,7 +558,7 @@ void TextRendering_PrintStringOutlinedCentered(
         gfx::SetUniform(textcolor_uniform, glm::vec4(1.0f, 1.0f, 1.0f, alpha));
         gfx::UseProgram(gfx::ProgramHandle());
     }
-    TextRendering_PrintString(window, str, draw_x, draw_y, scale);
+    TextRendering_PrintString(str, draw_x, draw_y, scale);
 
     if (textcolor_uniform)
     {
@@ -572,7 +569,6 @@ void TextRendering_PrintStringOutlinedCentered(
 }
 
 void TextRendering_MeasureString(
-    GLFWwindow*        window,
     const std::string& str,
     float              scale,
     float&             out_width_ndc,
@@ -580,7 +576,7 @@ void TextRendering_MeasureString(
 )
 {
     int width = 0, height = 0;
-    glfwGetWindowSize(window, &width, &height);
+    platform::GetWindowPixelSize(width, height);
     if (width <= 0 || height <= 0)
     {
         out_width_ndc  = 0.0f;
@@ -614,7 +610,6 @@ void TextRendering_MeasureString(
 }
 
 void TextRendering_PrintStringColored(
-    GLFWwindow*        window,
     const std::string& str,
     float              x,
     float              y,
@@ -632,7 +627,7 @@ void TextRendering_PrintStringColored(
         gfx::UseProgram(gfx::ProgramHandle());
     }
 
-    PrintStringRaw(window, str, x, y, scale * textscale);
+    PrintStringRaw(str, x, y, scale * textscale);
 
     if (textcolor_uniform)
     {
@@ -643,7 +638,6 @@ void TextRendering_PrintStringColored(
 }
 
 void TextRendering_MeasurePalatino(
-    GLFWwindow*        window,
     const std::string& str,
     float              scale,
     float&             out_width_ndc,
@@ -651,7 +645,7 @@ void TextRendering_MeasurePalatino(
 )
 {
     int width = 0, height = 0;
-    glfwGetWindowSize(window, &width, &height);
+    platform::GetWindowPixelSize(width, height);
     if (width <= 0 || height <= 0)
     {
         out_width_ndc  = 0.0f;
@@ -684,7 +678,6 @@ void TextRendering_MeasurePalatino(
 }
 
 void TextRendering_PrintPalatinoColored(
-    GLFWwindow*        window,
     const std::string& str,
     float              x,
     float              y,
@@ -702,7 +695,7 @@ void TextRendering_PrintPalatinoColored(
         gfx::UseProgram(gfx::ProgramHandle());
     }
 
-    PrintPalatinoRaw(window, str, x, y, scale);
+    PrintPalatinoRaw(str, x, y, scale);
 
     if (textcolor_uniform)
     {

@@ -12,7 +12,6 @@
 #include "gfx/mesh.h"
 #include "gfx/program.h"
 
-struct GLFWwindow;
 class Bus;
 class PropManager;
 
@@ -73,8 +72,8 @@ public:
     bool IsNavArrowVisible() const { return show_nav_arrow; }
 
     void DrawStopGroundMarker(const glm::mat4& view, const glm::mat4& projection, const Bus& bus);
-    void DrawNavArrowOverlay(GLFWwindow* window, const glm::mat4& view, const Bus& bus, bool is_bumper_cam);
-    void DrawMissedStopWarning(GLFWwindow* window, const Bus& bus) const;
+    void DrawNavArrowOverlay(const glm::mat4& view, const Bus& bus, bool is_bumper_cam);
+    void DrawMissedStopWarning(const Bus& bus) const;
 
 private:
     std::vector<BusStopState> stops;

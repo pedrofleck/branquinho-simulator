@@ -22,7 +22,7 @@
 #include <sstream>
 #include <string>
 #include <algorithm>
-#include <GLFW/glfw3.h>
+#include "platform/platform.h"
 #include <glm/gtc/type_ptr.hpp>
 
 #include "gfx/uniform_blocks.h"
@@ -34,8 +34,8 @@
 #include "gfx/texture.h"
 #include "gfx/program.h"
 
-void TextRendering_PrintString(GLFWwindow* window, const std::string &str, float x, float y, float scale = 1.0f);
-float TextRendering_CharWidth(GLFWwindow* window);
+void TextRendering_PrintString(const std::string &str, float x, float y, float scale = 1.0f);
+float TextRendering_CharWidth();
 
 // Instância global declarada em lighting.h
 Lighting g_Lighting;
@@ -949,7 +949,6 @@ void Lighting::DrawLightPoles(const glm::mat4& view, const glm::mat4& projection
 }
 
 void Lighting::DrawLightPoleIDs(
-    GLFWwindow*      window,
     const glm::mat4& view,
     const glm::mat4& projection,
     const glm::vec3& focus_pos,
@@ -957,7 +956,7 @@ void Lighting::DrawLightPoleIDs(
 ) const
 {
     const float max_dist2 = (max_dist > 0.0f) ? (max_dist * max_dist) : 0.0f;
-    const float char_w    = TextRendering_CharWidth(window);
+    const float char_w    = TextRendering_CharWidth();
 
     for (size_t i = 0; i < light_poles.size(); ++i)
     {
@@ -985,7 +984,7 @@ void Lighting::DrawLightPoleIDs(
             : ("#" + std::to_string(pole.id));
         float scale = 1.1f;
         float x = ndc_x - 0.5f * static_cast<float>(label.size()) * char_w * scale;
-        TextRendering_PrintString(window, label, x, ndc_y, scale);
+        TextRendering_PrintString(label, x, ndc_y, scale);
     }
 }
 
@@ -1007,17 +1006,13 @@ void Lighting::InitGlareResources()
 }
 
 void Lighting::DrawCameraLightGlare(
-    GLFWwindow*      window,
     const glm::mat4& view,
     const glm::mat4& projection,
     const glm::vec3& cam_pos
 )
 {
-    if (!window)
-        return;
-
     int win_w = 0, win_h = 0;
-    glfwGetWindowSize(window, &win_w, &win_h);
+    platform::GetWindowPixelSize(win_w, win_h);
     if (win_w <= 0 || win_h <= 0)
         return;
 
@@ -1444,9 +1439,9 @@ void Lighting::CaptureSunDepth(
     sun_depth_captured = true;
 }
 
-void Lighting::DrawSunPostEffects(GLFWwindow* window, const glm::mat4& view, const glm::mat4& projection)
+void Lighting::DrawSunPostEffects(const glm::mat4& view, const glm::mat4& projection)
 {
-    if (!sun_depth_captured || !window || !sun_occ_target || !sun_occ_program_id || !sun_post_program_id)
+    if (!sun_depth_captured || !sun_occ_target || !sun_occ_program_id || !sun_post_program_id)
         return;
 
     float ndc_x = 0.0f, ndc_y = 0.0f;
@@ -1458,7 +1453,7 @@ void Lighting::DrawSunPostEffects(GLFWwindow* window, const glm::mat4& view, con
         return;
 
     int fb_w = 0, fb_h = 0;
-    glfwGetFramebufferSize(window, &fb_w, &fb_h);
+    platform::GetWindowPixelSize(fb_w, fb_h);
     if (fb_w <= 0 || fb_h <= 0)
         return;
 

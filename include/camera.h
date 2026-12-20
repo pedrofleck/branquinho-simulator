@@ -5,7 +5,7 @@
 #include <glm/vec4.hpp>
 
 class Bus;  // declaração antecipada
-struct GLFWwindow;
+namespace input { enum class MouseButton : unsigned char; }
 
 // Classe que encapsula a câmera Look-At em coordenadas esféricas e projeções
 class Camera
@@ -55,11 +55,8 @@ public:
         bool  slow    = false;  // movimento lento e preciso
     };
 
-    // Estado do mouse para controle da órbita
+    // Botão esquerdo segurado (arrastar gira a câmera livre)
     bool   left_button_pressed;
-    double last_cursor_x;
-    double last_cursor_y;
-    bool   cursor_reset_pending;   // ignora o primeiro evento após capturar/liberar o cursor
 
     // Câmera Orbit controlada pelo mouse (sem clique) com retorno automático à traseira
     float mouse_sensitivity;       // radianos por pixel de movimento do mouse
@@ -68,13 +65,12 @@ public:
     float orbit_return_ramp;       // duração da rampa de aceleração do retorno (suaviza o início)
     float orbit_return_rate;       // taxa (1/s) da aproximação exponencial à traseira
     float orbit_default_phi;       // inclinação vertical padrão atrás do ônibus
-    bool  cursor_captured;         // estado atualmente aplicado à janela (GLFW_CURSOR_DISABLED)
 
-    // Eventos de entrada
-    void OnCursorPos(double xpos, double ypos);
-    void OnMouseButton(int button, int action, int mods, double xpos, double ypos);
+    // Entrada
+    void OnMouseMotion(float dx, float dy);            // deslocamento do mouse em pixels
+    void OnMouseButton(input::MouseButton button, bool down);
     void OnScroll(double xoffset, double yoffset);
-    // Analógico direito do controle (gamepad.cpp): deslocamentos em rad, já multiplicados por Δt
+    // Giro do olhar em rad (mouse com a sensibilidade aplicada; analógico direito já com Δt)
     void ApplyLookInput(float dx, float dy);
     // Recentraliza o olhar (traseira do ônibus na Orbit, frente na Driver); R3 no controle
     void ResetLook(const Bus& bus);
@@ -84,7 +80,8 @@ public:
     void UpdateFreeCamera(double deltaT, const FreeMove& move);
     void UpdateOrbitCamera(double deltaT, const Bus& bus);
     bool IsHudFixedCamera() const { return mode == Bumper || mode == Driver; }
-    void ApplyCursorMode(GLFWwindow* window);
+    // Orbit, Bumper e Driver usam o mouse relativo (cursor oculto e preso); a câmera livre, o cursor visível
+    bool WantsRelativeMouse() const { return mode != Free; }
 
     // Métodos de cálculo de matrizes usando matrices.h
     glm::vec4 GetFreeViewDirection() const;

@@ -25,7 +25,6 @@
 #include "gfx/render_target.h"
 #include "gfx/uniform_buffer.h"
 
-struct GLFWwindow;
 
 // ----------------------------------------------------------------------------
 // Instância individual de poste com ID estável para identificação visual
@@ -205,11 +204,11 @@ public:
     void DrawLightPoles(const glm::mat4& view, const glm::mat4& projection, const glm::vec3& cull_pos = glm::vec3(0.0f), float max_dist = 450.0f) const;
 
     // Renderiza rótulos "#ID" flutuantes acima dos postes próximos a focus_pos.
-    void DrawLightPoleIDs(GLFWwindow* window, const glm::mat4& view, const glm::mat4& projection, const glm::vec3& focus_pos, float max_dist = 130.0f) const;
+    void DrawLightPoleIDs(const glm::mat4& view, const glm::mat4& projection, const glm::vec3& focus_pos, float max_dist = 130.0f) const;
 
     // Renderiza efeitos ópticos na câmera (flare, starburst, reflexo de lente e ofuscamento)
     // quando a câmera passa na frente de faróis, lanternas, piscas ou postes acesos.
-    void DrawCameraLightGlare(GLFWwindow* window, const glm::mat4& view, const glm::mat4& projection, const glm::vec3& cam_pos);
+    void DrawCameraLightGlare(const glm::mat4& view, const glm::mat4& projection, const glm::vec3& cam_pos);
 
     // Sol real no céu + God Rays volumétricos + Lens Flare solar ocluídos pelo depth buffer
     void Resize(int fb_width, int fb_height);
@@ -217,7 +216,7 @@ public:
     void Destroy();
     void DrawSunSkyDisc(const glm::mat4& view, const glm::mat4& projection);
     void CaptureSunDepth(gfx::RenderTargetHandle src, int fb_width, int fb_height, const glm::mat4& view, const glm::mat4& projection);
-    void DrawSunPostEffects(GLFWwindow* window, const glm::mat4& view, const glm::mat4& projection);
+    void DrawSunPostEffects(const glm::mat4& view, const glm::mat4& projection);
 
 private:
     mutable gfx::UniformBuffer lighting_ubo; // Buffer do gfx::LightingBlock

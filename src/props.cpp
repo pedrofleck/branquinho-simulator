@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-#include <GLFW/glfw3.h>
+#include "platform/platform.h"
 #include <glm/gtc/type_ptr.hpp>
 
 #include "bus.h"
@@ -25,11 +25,10 @@
 #include "gfx/object_uniforms.h"
 #include "gfx/render_state.h"
 
-void  TextRendering_PrintString(GLFWwindow* window, const std::string& str, float x, float y, float scale = 1.0f);
-float TextRendering_LineHeight(GLFWwindow* window);
-float TextRendering_CharWidth(GLFWwindow* window);
+void  TextRendering_PrintString(const std::string& str, float x, float y, float scale = 1.0f);
+float TextRendering_LineHeight();
+float TextRendering_CharWidth();
 void  TextRendering_DrawPassengerBadge(
-    GLFWwindow* window,
     float       ndc_x,
     float       ndc_y,
     float       radius_px,
@@ -743,7 +742,7 @@ void PropManager::ToggleEditor()
     }
 }
 
-void PropManager::UpdateGhostFromCursor(GLFWwindow* window, const Camera& camera, const Bus& bus)
+void PropManager::UpdateGhostFromCursor(const Camera& camera, const Bus& bus)
 {
     ghost_valid = false;
     ghost_snapped_to_curb = false;
@@ -759,7 +758,7 @@ void PropManager::UpdateGhostFromCursor(GLFWwindow* window, const Camera& camera
         return;
 
     int win_w = 1, win_h = 1;
-    glfwGetWindowSize(window, &win_w, &win_h);
+    platform::GetWindowPixelSize(win_w, win_h);
 
     glm::vec4 ray_origin, ray_dir;
     Collisions::BuildCameraRay(
@@ -1387,7 +1386,7 @@ void PropManager::NudgeSelected(float forward_amount, float right_amount)
     }
 }
 
-void PropManager::Update(GLFWwindow* window, double deltaT, const Camera& camera, const Bus& bus)
+void PropManager::Update(double deltaT, const Camera& camera, const Bus& bus)
 {
     if (status_timer > 0.0)
         status_timer = std::max(0.0, status_timer - deltaT);
@@ -1451,7 +1450,7 @@ void PropManager::Update(GLFWwindow* window, double deltaT, const Camera& camera
         }
     }
 
-    UpdateGhostFromCursor(window, camera, bus);
+    UpdateGhostFromCursor(camera, bus);
     if (fence_dragging && ghost_valid && !catalog.empty() && active_catalog_idx >= 0)
     {
         const PropCatalogEntry& cat = catalog[active_catalog_idx];
@@ -1468,7 +1467,7 @@ void PropManager::OnCursorPos(double xpos, double ypos)
     cursor_y = ypos;
 }
 
-void PropManager::OnScroll(GLFWwindow* window, double yoffset)
+void PropManager::OnScroll(double yoffset)
 {
     if (!editor_active)
         return;
@@ -1485,10 +1484,8 @@ void PropManager::OnScroll(GLFWwindow* window, double yoffset)
 }
 
 void PropManager::OnMouseButton(
-    GLFWwindow*   window,
-    int           button,
-    int           action,
-    int           mods,
+    input::MouseButton button,
+    bool          down,
     double        xpos,
     double        ypos,
     const Camera& camera,
@@ -1498,15 +1495,15 @@ void PropManager::OnMouseButton(
     if (!editor_active || camera.mode != Camera::Free)
         return;
 
-    if (button == GLFW_MOUSE_BUTTON_LEFT)
+    if (button == input::MouseButton::Left)
     {
-        if (action == GLFW_PRESS)
+        if (down)
         {
             left_click_tracking = true;
             left_press_x = xpos;
             left_press_y = ypos;
         }
-        else if (action == GLFW_RELEASE && left_click_tracking)
+        else if (!down && left_click_tracking)
         {
             left_click_tracking = false;
             double dx = xpos - left_press_x;
@@ -1514,7 +1511,7 @@ void PropManager::OnMouseButton(
             if (dx * dx + dy * dy <= 25.0)
             {
                 int win_w = 1, win_h = 1;
-                glfwGetWindowSize(window, &win_w, &win_h);
+                platform::GetWindowPixelSize(win_w, win_h);
 
                 glm::vec4 ray_origin, ray_dir;
                 Collisions::BuildCameraRay(
@@ -1593,29 +1590,29 @@ void PropManager::OnMouseButton(
             }
         }
     }
-    else if (button == GLFW_MOUSE_BUTTON_RIGHT)
+    else if (button == input::MouseButton::Right)
     {
         const bool is_fence = (!catalog.empty() && active_catalog_idx >= 0 && catalog[active_catalog_idx].fence_mode);
         if (is_fence)
         {
-            if (action == GLFW_PRESS)
+            if (down)
             {
-                UpdateGhostFromCursor(window, camera, bus);
+                UpdateGhostFromCursor(camera, bus);
                 fence_dragging = true;
                 fence_pts.clear();
                 if (ghost_valid)
                     fence_pts.push_back(glm::vec2(ghost_pos.x, ghost_pos.z));
             }
-            else if (action == GLFW_RELEASE && fence_dragging)
+            else if (!down && fence_dragging)
             {
                 fence_dragging = false;
                 PlaceFenceFromPoints();
                 fence_pts.clear();
             }
         }
-        else if (action == GLFW_PRESS)
+        else if (down)
         {
-            UpdateGhostFromCursor(window, camera, bus);
+            UpdateGhostFromCursor(camera, bus);
             PlaceAtGhost();
         }
     }
@@ -2491,7 +2488,6 @@ bool PropManager::GetStopZoneGeometry(int zone_prop_id, glm::vec3& out_center, f
 }
 
 void PropManager::DrawStopPassengerBadges(
-    GLFWwindow*      window,
     const glm::mat4& view,
     const glm::mat4& projection,
     const glm::vec3& focus_pos,
@@ -2530,7 +2526,7 @@ void PropManager::DrawStopPassengerBadges(
 
         float radius_px = std::max(13.0f, std::min(22.0f, 260.0f / clip.w));
         TextRendering_DrawPassengerBadge(
-            window, ndc_x, ndc_y, radius_px,
+            ndc_x, ndc_y, radius_px,
             inst.waiting_passengers,
             0.90f, 0.50f, 0.08f, 0.60f
         );
@@ -2538,7 +2534,6 @@ void PropManager::DrawStopPassengerBadges(
 }
 
 void PropManager::DrawPropLabels(
-    GLFWwindow*      window,
     const glm::mat4& view,
     const glm::mat4& projection,
     const glm::vec3& focus_pos,
@@ -2546,7 +2541,7 @@ void PropManager::DrawPropLabels(
 ) const
 {
     const float max_dist2 = (max_dist > 0.0f) ? (max_dist * max_dist) : 0.0f;
-    const float char_w    = TextRendering_CharWidth(window);
+    const float char_w    = TextRendering_CharWidth();
 
     for (size_t i = 0; i < instances.size(); ++i)
     {
@@ -2584,7 +2579,7 @@ void PropManager::DrawPropLabels(
 
         float scale = 1.05f;
         float x = ndc_x - 0.5f * static_cast<float>(label.size()) * char_w * scale;
-        TextRendering_PrintString(window, label, x, ndc_y, scale);
+        TextRendering_PrintString(label, x, ndc_y, scale);
     }
 
     if (editor_active && sel_kind == SEL_TREE && selected_index >= 0)
@@ -2603,23 +2598,23 @@ void PropManager::DrawPropLabels(
                     std::string label = "[*#" + std::to_string(selected_index + 1) + " arvore*]";
                     float scale = 1.05f;
                     float x = ndc_x - 0.5f * static_cast<float>(label.size()) * char_w * scale;
-                    TextRendering_PrintString(window, label, x, ndc_y, scale);
+                    TextRendering_PrintString(label, x, ndc_y, scale);
                 }
             }
         }
     }
 }
 
-void PropManager::DrawEditorHUD(GLFWwindow* window) const
+void PropManager::DrawEditorHUD() const
 {
-    const float lh = TextRendering_LineHeight(window);
+    const float lh = TextRendering_LineHeight();
     const float x  = -0.98f;
     float y        =  0.96f - lh;
 
     if (!editor_active)
     {
         if (status_timer > 0.0 && !status_message.empty())
-            TextRendering_PrintString(window, status_message, x, y, 1.05f);
+            TextRendering_PrintString(status_message, x, y, 1.05f);
         return;
     }
 
@@ -2637,7 +2632,7 @@ void PropManager::DrawEditorHUD(GLFWwindow* window) const
         curb_snap_enabled ? "ON" : "OFF",
         instances.size()
     );
-    TextRendering_PrintString(window, header, x, y, 1.0f);
+    TextRendering_PrintString(header, x, y, 1.0f);
     y -= lh;
 
     if (sel_kind == SEL_PROP && selected_index >= 0 && selected_index < static_cast<int>(instances.size()))
@@ -2651,7 +2646,7 @@ void PropManager::DrawEditorHUD(GLFWwindow* window) const
             sel.ground_pos.x, sel.ground_pos.z,
             sel.y_offset, sel.rotation_y_deg, sel.scale
         );
-        TextRendering_PrintString(window, sel_buf, x, y, 0.95f);
+        TextRendering_PrintString(sel_buf, x, y, 0.95f);
         y -= lh;
     }
     else if (sel_kind == SEL_POLE && selected_index >= 0 && selected_index < static_cast<int>(g_Lighting.light_poles.size()))
@@ -2664,7 +2659,7 @@ void PropManager::DrawEditorHUD(GLFWwindow* window) const
             sel.id, sel.ground_position.x, sel.ground_position.z,
             sel.rotation_y_deg, sel.scale
         );
-        TextRendering_PrintString(window, sel_buf, x, y, 0.95f);
+        TextRendering_PrintString(sel_buf, x, y, 0.95f);
         y -= lh;
     }
     else if (sel_kind == SEL_TREE && selected_index >= 0)
@@ -2679,7 +2674,7 @@ void PropManager::DrawEditorHUD(GLFWwindow* window) const
                 selected_index + 1, td.position.x, td.position.z,
                 WrapDeg360(td.yaw_rad * kRadToDeg), td.scale
             );
-            TextRendering_PrintString(window, sel_buf, x, y, 0.95f);
+            TextRendering_PrintString(sel_buf, x, y, 0.95f);
             y -= lh;
         }
     }
@@ -2692,23 +2687,21 @@ void PropManager::DrawEditorHUD(GLFWwindow* window) const
             ghost_pos.x, ghost_pos.z, ghost_rot_deg, ghost_scale,
             ghost_snapped_to_curb ? (active_is_road ? "Snap Centro Pista" : "Snap Meio-Fio") : "Livre"
         );
-        TextRendering_PrintString(window, g_buf, x, y, 0.95f);
+        TextRendering_PrintString(g_buf, x, y, 0.95f);
         y -= lh;
     }
 
     TextRendering_PrintString(
-        window,
         "MouseDir/Enter: Colocar | CliqueEsq: Sel Prop/Poste/Arvore | B: Onibus | Tab: Prox",
         x, y, 0.85f
     );
     y -= lh * 0.9f;
     TextRendering_PrintString(
-        window,
         "Q/E/Scroll: Girar | F: 180 | Setas: Mover | -/=: Escala | PgUp/Dn: Alt | Del | Z: Undo | F3: Reload",
         x, y, 0.85f
     );
     y -= lh;
 
     if (status_timer > 0.0 && !status_message.empty())
-        TextRendering_PrintString(window, ">> " + status_message, x, y, 1.0f);
+        TextRendering_PrintString(">> " + status_message, x, y, 1.0f);
 }

@@ -11,8 +11,7 @@
 #include "scene.h"
 #include "gfx/program.h"
 
-struct GLFWwindow;
-namespace input { struct KeyEvent; }
+namespace input { struct KeyEvent; enum class MouseButton : unsigned char; }
 class Camera;
 
 enum TerrainTool
@@ -83,14 +82,14 @@ public:
     bool IsActive() const { return active; }
     bool IsMouseOverUI(double xpos, double ypos) const;
 
-    void Update(GLFWwindow* window, double deltaT, const Camera& camera);
+    void Update(double deltaT, const Camera& camera);
     void DrawOverlay(const glm::mat4& view, const glm::mat4& projection);
-    void DrawHUD(GLFWwindow* window);
+    void DrawHUD();
 
     // Atalhos de teclado do editor (eventos do quadro, input::KeyEvents)
     void OnKeyEvent(const input::KeyEvent& e);
     // Retorna true se o clique foi consumido pelo menu UI (nao deve girar a camera)
-    bool OnMouseButton(GLFWwindow* window, int button, int action, int mods, double xpos, double ypos, const Camera& camera);
+    bool OnMouseButton(input::MouseButton button, bool down, double xpos, double ypos, const Camera& camera);
     void OnCursorPos(double xpos, double ypos);
     void OnScroll(double yoffset);
 
@@ -143,7 +142,6 @@ private:
     bool       cursor_valid;
     glm::vec4  cursor_hit;
     double     cursor_x, cursor_y;
-    GLFWwindow* window = nullptr;   // Janela do jogo (para o tamanho no raio do cursor)
     bool       right_dragging;
     bool       shift_held;
     bool       camera_is_free;

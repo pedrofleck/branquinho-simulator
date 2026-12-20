@@ -1,8 +1,6 @@
 #ifndef _SPLASH_H
 #define _SPLASH_H
 
-#include <GLFW/glfw3.h>
-
 #include "gfx/mesh.h"
 #include "gfx/program.h"
 #include "gfx/texture.h"
@@ -17,10 +15,10 @@ public:
     ~SplashScreen();
 
     bool Init();
-    void Render(GLFWwindow* window, float alpha = 1.0f);
-    void Present(GLFWwindow* window, float alpha = 1.0f);
-    void RenderLoading(GLFWwindow* window, float progress, float alpha = 1.0f);
-    void PresentLoading(GLFWwindow* window, float progress, float alpha = 1.0f);
+    void Render(float alpha = 1.0f);
+    void Present(float alpha = 1.0f);
+    void RenderLoading(float progress, float alpha = 1.0f);
+    void PresentLoading(float progress, float alpha = 1.0f);
     void Destroy();
     bool IsInitialized() const { return m_Initialized; }
 

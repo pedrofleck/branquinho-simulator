@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-#include <GLFW/glfw3.h>
+#include "platform/platform.h"
 #include <glm/gtc/type_ptr.hpp>
 
 #include "bus.h"
@@ -24,9 +24,9 @@
 #include "gfx/render_state.h"
 #include "gfx/program.h"
 
-void  TextRendering_PrintString(GLFWwindow* window, const std::string& str, float x, float y, float scale = 1.0f);
-float TextRendering_LineHeight(GLFWwindow* window);
-float TextRendering_CharWidth(GLFWwindow* window);
+void  TextRendering_PrintString(const std::string& str, float x, float y, float scale = 1.0f);
+float TextRendering_LineHeight();
+float TextRendering_CharWidth();
 
 TerrainEditor g_TerrainEditor;
 
@@ -436,7 +436,6 @@ TerrainEditor::TerrainEditor()
     , cursor_valid(false)
     , cursor_hit(0.0f, 0.0f, 0.0f, 1.0f)
     , cursor_x(0.0), cursor_y(0.0)
-    , window(nullptr)
     , right_dragging(false)
     , shift_held(false)
     , camera_is_free(false)
@@ -639,11 +638,9 @@ bool TerrainEditor::UpdateCursorHit(const Camera& camera)
         cursor_valid = false;
         return false;
     }
-    // Tamanho da janela em que o cursor é medido. (Não usar glfwGetCurrentContext():
-    // no backend Vulkan não há contexto e o raio sairia com o tamanho padrão.)
+    // Tamanho da janela em pixels, a mesma unidade do cursor
     int win_w = 1280, win_h = 720;
-    if (window)
-        glfwGetWindowSize(window, &win_w, &win_h);
+    platform::GetWindowPixelSize(win_w, win_h);
 
     glm::vec4 ray_orig(0.0f), ray_dir(0.0f);
     Collisions::BuildCameraRay(
@@ -656,9 +653,8 @@ bool TerrainEditor::UpdateCursorHit(const Camera& camera)
     return cursor_valid;
 }
 
-void TerrainEditor::Update(GLFWwindow* window, double deltaT, const Camera& camera)
+void TerrainEditor::Update(double deltaT, const Camera& camera)
 {
-    this->window = window;
     if (status_timer > 0.0)
         status_timer = std::max(0.0, status_timer - deltaT);
 
@@ -2267,28 +2263,26 @@ bool TerrainEditor::HandleMenuClick(double xpos, double ypos)
     return true;
 }
 
-bool TerrainEditor::OnMouseButton(GLFWwindow* window, int button, int action, int, double xpos, double ypos, const Camera& camera)
+bool TerrainEditor::OnMouseButton(input::MouseButton button, bool down, double xpos, double ypos, const Camera& camera)
 {
     if (!active)
         return false;
     cursor_x = xpos;
     cursor_y = ypos;
-    this->window = window;
 
     int win_w = 1280, win_h = 720;
-    if (window)
-        glfwGetWindowSize(window, &win_w, &win_h);
+    platform::GetWindowPixelSize(win_w, win_h);
     RebuildMenuLayout(win_w, win_h);
 
-    if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS)
+    if (button == input::MouseButton::Left && down)
     {
         if (HandleMenuClick(xpos, ypos))
             return true; // Clique no menu: não gira a câmera
     }
 
-    if (button == GLFW_MOUSE_BUTTON_RIGHT)
+    if (button == input::MouseButton::Right)
     {
-        if (action == GLFW_PRESS)
+        if (down)
         {
             if (IsMouseOverUI(xpos, ypos))
                 return true;
@@ -2300,7 +2294,7 @@ bool TerrainEditor::OnMouseButton(GLFWwindow* window, int button, int action, in
             UpdateCursorHit(camera);
             BeginStroke();
         }
-        else if (action == GLFW_RELEASE)
+        else
         {
             EndStroke();
         }
@@ -2410,13 +2404,13 @@ void TerrainEditor::OnKeyEvent(const input::KeyEvent& e)
     }
 }
 
-void TerrainEditor::DrawHUD(GLFWwindow* window)
+void TerrainEditor::DrawHUD()
 {
-    if (!active || !window)
+    if (!active)
         return;
 
     int win_w = 1280, win_h = 720;
-    glfwGetWindowSize(window, &win_w, &win_h);
+    platform::GetWindowPixelSize(win_w, win_h);
     if (win_w <= 0 || win_h <= 0)
         return;
 
@@ -2497,12 +2491,12 @@ void TerrainEditor::DrawHUD(GLFWwindow* window)
     gfx::UseProgram(g_GpuProgramID);
 
     // Textos do título e dos botões
-    const float cw = TextRendering_CharWidth(window);
-    const float lh = TextRendering_LineHeight(window);
+    const float cw = TextRendering_CharWidth();
+    const float lh = TextRendering_LineHeight();
     const float text_scale = 1.02f;
 
     std::string title = dirty ? "EDITOR DE TERRENO [F5] *" : "EDITOR DE TERRENO [F5]";
-    TextRendering_PrintString(window, title, to_ndc_x(panel_x0 + 10.0f), to_ndc_y(panel_y0 + 23.0f), 1.10f);
+    TextRendering_PrintString(title, to_ndc_x(panel_x0 + 10.0f), to_ndc_y(panel_y0 + 23.0f), 1.10f);
 
     for (size_t i = 0; i < ui_buttons.size(); ++i)
     {
@@ -2512,16 +2506,15 @@ void TerrainEditor::DrawHUD(GLFWwindow* window)
         float by_center = 0.5f * (to_ndc_y(b.y0) + to_ndc_y(b.y1));
         float tx = std::max(to_ndc_x(b.x0 + 4.0f), bx_center - 0.5f * str_ndc_w);
         float ty = by_center - 0.36f * lh * text_scale;
-        TextRendering_PrintString(window, b.label, tx, ty, text_scale);
+        TextRendering_PrintString(b.label, tx, ty, text_scale);
     }
 
     // Dica rápida abaixo do painel
     TextRendering_PrintString(
-        window,
         "Dir:Aplicar | Shift(Rua/Cerca):Reta | Z:Desfazer",
         to_ndc_x(panel_x0), to_ndc_y(panel_y1 + 20.0f), 0.92f
     );
 
     if (status_timer > 0.0 && !status_msg.empty())
-        TextRendering_PrintString(window, status_msg, to_ndc_x(panel_x0), to_ndc_y(panel_y1 + 44.0f), 1.05f);
+        TextRendering_PrintString(status_msg, to_ndc_x(panel_x0), to_ndc_y(panel_y1 + 44.0f), 1.05f);
 }

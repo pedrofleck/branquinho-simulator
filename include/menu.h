@@ -8,7 +8,7 @@
 //   - Menu Inicial sobre a imagem placeholder de fundo (data/splash/splash_loading.png)
 //   - Menu em Jogo (Pause) sobreposto à cena congelada com blur Gaussiano de fundo
 //   - Tela de Configurações unificada:
-//       * Resolucao (funcional - detectada do monitor)
+//       * Escala de Renderizacao: 100% / 85% / 75% / 67% / 50% da resolucao da janela
 //       * Tela Cheia (funcional)
 //       * V-Sync (funcional)
 //       * Escala da HUD (Hi-DPI): 1.0x (padrao) / 1.5x / 2.0x (funcional)
@@ -26,7 +26,8 @@
 #include "gfx/texture.h"
 #include "gfx/render_target.h"
 
-struct GLFWwindow;
+namespace input { enum class MouseButton : unsigned char; }
+
 
 enum class MenuScreen
 {
@@ -50,7 +51,7 @@ public:
 
     void Update(double deltaT);
     void CaptureAndBlurBackground(int fbW, int fbH);
-    void Render(GLFWwindow* window);
+    void Render();
 
     void OpenMainMenu();
     void OpenPauseMenu();
@@ -72,9 +73,9 @@ public:
     }
 
     // Navegação pelas ações de UI (input::Action::Ui*): chamar uma vez por quadro com o menu aberto
-    void HandleInput(GLFWwindow* window);
-    void OnMouseButton(GLFWwindow* window, int button, int action, double xpos, double ypos);
-    void OnCursorPos(GLFWwindow* window, double xpos, double ypos);
+    void HandleInput();
+    void OnMouseButton(input::MouseButton button, bool down, double xpos, double ypos);
+    void OnCursorPos(double xpos, double ypos);
     void OnScroll(double yoffset);
 
 private:
@@ -88,7 +89,7 @@ private:
     void CreateBlurFramebuffers(int fbW, int fbH);
     void DestroyBlurFramebuffers();
     void ComputeLayout(int fbW, int fbH);
-    void ActivateItem(GLFWwindow* window, int index, int dir);
+    void ActivateItem(int index, int dir);
     void SetVolumeFromNdcX(float ndcX);
     void ApplyVolume(float v, bool save);
 
@@ -106,7 +107,6 @@ private:
     float m_OpenAlpha;
 
     // Configurações mantidas pelo menu
-    int  m_ResolutionIndex;      // índice em g_AvailableResolutions
     int  m_ReflectionQuality;    // 0 = Desativados, 1 = Medio (padrão), 2 = Alto
     int  m_WaterQuality;         // 0 = Baixa, 1 = Media (padrão), 2 = Alta
     int  m_ShadowQuality;        // 0 = Desligado (padrão), 1 = Baixo, 2 = Alto (placeholder)
@@ -142,12 +142,6 @@ private:
     ItemHitRect m_HitRects[kMaxItems];
     int         m_ItemCount;
 
-    bool        m_ResDropdownOpen;
-    int         m_ResDropdownHover;
-    int         m_ResDropdownScroll;
-    ItemHitRect m_DropdownBoxRect;
-    ItemHitRect m_DropdownItemRects[10];
-    int         m_DropdownVisibleCount;
 
     // Slider de volume (faixa do trilho em NDC, calculada em ComputeLayout)
     float       m_VolumeTrackX0;

@@ -6,7 +6,7 @@
 #include <cstdio>
 #include <ctime>
 
-#include <GLFW/glfw3.h>
+#include "platform/platform.h"
 #include <glm/gtc/type_ptr.hpp>
 
 #include "bus.h"
@@ -18,7 +18,6 @@
 #include "gfx/program.h"
 
 void TextRendering_PrintStringOutlinedCentered(
-    GLFWwindow*        window,
     const std::string& str,
     float              ndc_x,
     float              ndc_y,
@@ -1072,13 +1071,13 @@ void PassengerSystem::DrawStopGroundMarker(const glm::mat4& view, const glm::mat
     gfx::SetCullMode(gfx::CullMode::Back);
 }
 
-void PassengerSystem::DrawNavArrowOverlay(GLFWwindow* window, const glm::mat4& view, const Bus& bus, bool is_bumper_cam)
+void PassengerSystem::DrawNavArrowOverlay(const glm::mat4& view, const Bus& bus, bool is_bumper_cam)
 {
-    if (!initialized || !window)
+    if (!initialized)
         return;
 
     int win_w = 0, win_h = 0;
-    glfwGetWindowSize(window, &win_w, &win_h);
+    platform::GetWindowPixelSize(win_w, win_h);
     if (win_w <= 0 || win_h <= 0)
         return;
 
@@ -1227,13 +1226,13 @@ void PassengerSystem::DrawNavArrowOverlay(GLFWwindow* window, const glm::mat4& v
     gfx::SetDepthCompare(gfx::CompareOp::Less);
 }
 
-void PassengerSystem::DrawMissedStopWarning(GLFWwindow* window, const Bus& bus) const
+void PassengerSystem::DrawMissedStopWarning(const Bus& bus) const
 {
-    if (missed_stop_timer <= 0.0 || missed_stop_text.empty() || !window)
+    if (missed_stop_timer <= 0.0 || missed_stop_text.empty())
         return;
 
     int win_w = 0, win_h = 0;
-    glfwGetWindowSize(window, &win_w, &win_h);
+    platform::GetWindowPixelSize(win_w, win_h);
     if (win_w <= 0 || win_h <= 0)
         return;
 
@@ -1251,5 +1250,5 @@ void PassengerSystem::DrawMissedStopWarning(GLFWwindow* window, const Bus& bus) 
     const float text_y  = base_y - gap_ndc;
     const float alpha   = static_cast<float>(std::min(1.0, missed_stop_timer * 2.0));
 
-    TextRendering_PrintStringOutlinedCentered(window, missed_stop_text, mid_x, text_y, 1.35f, 2.0f, alpha);
+    TextRendering_PrintStringOutlinedCentered(missed_stop_text, mid_x, text_y, 1.35f, 2.0f, alpha);
 }

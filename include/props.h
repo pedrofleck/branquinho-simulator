@@ -13,8 +13,7 @@
 
 #include "gfx/mesh.h"
 
-struct GLFWwindow;
-namespace input { struct KeyEvent; }
+namespace input { struct KeyEvent; enum class MouseButton : unsigned char; }
 class Camera;
 class Bus;
 
@@ -115,7 +114,7 @@ public:
     int  AddFenceLine(const std::string& prop_type, const std::vector<glm::vec2>& pts, float scale = 1.0f);
     bool UndoLastAction();
 
-    void Update(GLFWwindow* window, double deltaT, const Camera& camera, const Bus& bus);
+    void Update(double deltaT, const Camera& camera, const Bus& bus);
     void Draw(const glm::mat4& view, const glm::mat4& projection, const glm::vec3& focus_pos, float max_dist) const;
     void DrawGhostPreview() const;
     void SetStopPassengers(int prop_id, int count);
@@ -124,26 +123,24 @@ public:
     const std::vector<PropInstance>& GetInstances() const { return instances; }
 
     void DrawStopPassengerBadges(
-        GLFWwindow*      window,
         const glm::mat4& view,
         const glm::mat4& projection,
         const glm::vec3& focus_pos,
         float            max_dist
     ) const;
     void DrawPropLabels(
-        GLFWwindow*      window,
         const glm::mat4& view,
         const glm::mat4& projection,
         const glm::vec3& focus_pos,
         float            max_dist
     ) const;
-    void DrawEditorHUD(GLFWwindow* window) const;
+    void DrawEditorHUD() const;
 
     // Atalhos de teclado do editor (eventos do quadro, input::KeyEvents)
     void OnKeyEvent(const input::KeyEvent& e, const Camera& camera, const Bus& bus);
-    void OnMouseButton(GLFWwindow* window, int button, int action, int mods, double xpos, double ypos, const Camera& camera, const Bus& bus);
+    void OnMouseButton(input::MouseButton button, bool down, double xpos, double ypos, const Camera& camera, const Bus& bus);
     void OnCursorPos(double xpos, double ypos);
-    void OnScroll(GLFWwindow* window, double yoffset);
+    void OnScroll(double yoffset);
 
 private:
     std::string                   catalog_file_path;
@@ -209,7 +206,7 @@ private:
     void PopUndoSnapshot();
     void SetStatus(const std::string& msg, double duration = 3.0);
 
-    void UpdateGhostFromCursor(GLFWwindow* window, const Camera& camera, const Bus& bus);
+    void UpdateGhostFromCursor(const Camera& camera, const Bus& bus);
     void PlaceAtGhost();
     void PlaceFenceFromPoints();
     void PlaceBesideBus(const Bus& bus);

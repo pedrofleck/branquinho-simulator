@@ -4,13 +4,10 @@
 // Vulkan 1.3 (src/gfx/vulkan/device.cpp): instância, device, swapchain e
 // quadros em voo, com validation layers no Debug.
 //
-// Ordem de uso:
-//   glfwInit();
-//   gfx::ConfigureWindowHints();          // antes de glfwCreateWindow
-//   window = glfwCreateWindow(...);
-//   gfx::InitializeDevice(window);
-//   ... a cada quadro: draws, depois gfx::Present(window);
-//   gfx::ShutdownDevice();                // antes de glfwTerminate
+// Ordem de uso (a janela é criada pela camada de plataforma, com SDL_WINDOW_VULKAN):
+//   gfx::InitializeDevice(platform::GetNativeWindow());
+//   ... a cada quadro: draws, depois gfx::Present();
+//   gfx::ShutdownDevice();                // antes de destruir a janela
 // ============================================================================
 
 #ifndef _GFX_DEVICE_H
@@ -18,7 +15,7 @@
 
 #include <string>
 
-struct GLFWwindow;
+struct SDL_Window;
 
 namespace gfx
 {
@@ -31,18 +28,15 @@ struct DeviceInfo
     std::string shading_language; // Ex.: "SPIR-V 1.6"
 };
 
-// Hints da GLFW para a janela (GLFW_NO_API: sem contexto OpenGL).
-void ConfigureWindowHints();
-
 // Cria o dispositivo e a swapchain para a janela já criada. Retorna false (com a
 // causa em stderr) se a API não estiver disponível.
-bool InitializeDevice(GLFWwindow* window);
+bool InitializeDevice(SDL_Window* window);
 
-// Libera o dispositivo (chamar depois de destruir os recursos e antes de glfwTerminate).
+// Libera o dispositivo (chamar depois de destruir os recursos e antes de destruir a janela).
 void ShutdownDevice();
 
 // Termina o quadro atual e o exibe na janela.
-void Present(GLFWwindow* window);
+void Present();
 
 // Sincronização vertical (V-Sync) dos próximos quadros.
 void SetVsync(bool enabled);
@@ -52,11 +46,6 @@ void SetVsync(bool enabled);
 void SaveScreenshotOnNextPresent(const std::string& path);
 
 DeviceInfo GetDeviceInfo();
-
-// true quando a troca de modo de vídeo com a janela já em tela cheia precisa
-// passar antes pelo modo janela: no Windows, sem VK_EXT_full_screen_exclusive,
-// o "fullscreen exclusive" automático do driver restauraria o modo antigo.
-bool FullscreenModeChangeNeedsWindowedStep();
 
 // Bloqueia até a GPU terminar todo o trabalho enviado (pré-aquecimento, encerramento).
 void WaitIdle();

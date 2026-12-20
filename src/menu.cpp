@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-#include <GLFW/glfw3.h>
+#include "platform/platform.h"
 
 #include "input/input.h"
 #include <stb_image.h>
@@ -33,21 +33,19 @@ MenuSystem g_Menu;
 
 // Símbolos definidos em main.cpp e textrendering.cpp
 extern bool g_VsyncEnabled;
-extern bool g_IsFullscreen;
 extern bool g_DebugMode;
 extern float g_HudScale;
-extern std::vector<ResolutionOption> g_AvailableResolutions;
 
-void ApplyVideoMode(GLFWwindow* window, int width, int height, bool fullscreen);
+void ApplyRenderScale(float scale);
 void ApplyReflectionQuality(int quality);
 void ApplyWaterQuality(int quality);
-void ToggleFullscreen(GLFWwindow* window);
+void ToggleFullscreen();
 void ApplyDebugMode(bool enabled);
 
-void TextRendering_MeasureString(GLFWwindow* window, const std::string& str, float scale, float& out_width_ndc, float& out_height_ndc);
-void TextRendering_PrintStringColored(GLFWwindow* window, const std::string& str, float x, float y, float scale, float r, float g, float b, float a);
-void TextRendering_MeasurePalatino(GLFWwindow* window, const std::string& str, float scale, float& out_width_ndc, float& out_height_ndc);
-void TextRendering_PrintPalatinoColored(GLFWwindow* window, const std::string& str, float x, float y, float scale, float r, float g, float b, float a);
+void TextRendering_MeasureString(const std::string& str, float scale, float& out_width_ndc, float& out_height_ndc);
+void TextRendering_PrintStringColored(const std::string& str, float x, float y, float scale, float r, float g, float b, float a);
+void TextRendering_MeasurePalatino(const std::string& str, float scale, float& out_width_ndc, float& out_height_ndc);
+void TextRendering_PrintPalatinoColored(const std::string& str, float x, float y, float scale, float r, float g, float b, float a);
 
 namespace
 {
@@ -77,7 +75,7 @@ const int kNumShadows = 3;
 
 enum SettingsRow
 {
-    SET_RESOLUTION = 0,
+    SET_RENDER_SCALE = 0,
     SET_FULLSCREEN,
     SET_VSYNC,
     SET_HUD_SCALE,
@@ -194,38 +192,38 @@ void DrawRoundedRect(
     gfx::UseProgram(gfx::ProgramHandle());
 }
 
-void DrawCenteredText(GLFWwindow* window, const std::string& text, float ndcCx, float ndcCy, float scale, float r, float g, float b, float a)
+void DrawCenteredText(const std::string& text, float ndcCx, float ndcCy, float scale, float r, float g, float b, float a)
 {
     float w = 0.0f, h = 0.0f;
-    TextRendering_MeasureString(window, text, scale, w, h);
+    TextRendering_MeasureString(text, scale, w, h);
     const float drawX = ndcCx - 0.5f * w;
     const float drawY = ndcCy - 0.30f * h;
-    TextRendering_PrintStringColored(window, text, drawX, drawY, scale, r, g, b, a);
+    TextRendering_PrintStringColored(text, drawX, drawY, scale, r, g, b, a);
 }
 
-void DrawLeftText(GLFWwindow* window, const std::string& text, float ndcLeftX, float ndcCy, float scale, float r, float g, float b, float a)
+void DrawLeftText(const std::string& text, float ndcLeftX, float ndcCy, float scale, float r, float g, float b, float a)
 {
     float w = 0.0f, h = 0.0f;
-    TextRendering_MeasureString(window, text, scale, w, h);
+    TextRendering_MeasureString(text, scale, w, h);
     const float drawY = ndcCy - 0.30f * h;
-    TextRendering_PrintStringColored(window, text, ndcLeftX, drawY, scale, r, g, b, a);
+    TextRendering_PrintStringColored(text, ndcLeftX, drawY, scale, r, g, b, a);
 }
 
-void DrawLeftPalatinoText(GLFWwindow* window, const std::string& text, float ndcLeftX, float ndcCy, float scale, float r, float g, float b, float a)
+void DrawLeftPalatinoText(const std::string& text, float ndcLeftX, float ndcCy, float scale, float r, float g, float b, float a)
 {
     float w = 0.0f, h = 0.0f;
-    TextRendering_MeasurePalatino(window, text, scale, w, h);
+    TextRendering_MeasurePalatino(text, scale, w, h);
     const float drawY = ndcCy - 0.30f * h;
-    TextRendering_PrintPalatinoColored(window, text, ndcLeftX, drawY, scale, r, g, b, a);
+    TextRendering_PrintPalatinoColored(text, ndcLeftX, drawY, scale, r, g, b, a);
 }
 
-void DrawRightText(GLFWwindow* window, const std::string& text, float ndcRightX, float ndcCy, float scale, float r, float g, float b, float a)
+void DrawRightText(const std::string& text, float ndcRightX, float ndcCy, float scale, float r, float g, float b, float a)
 {
     float w = 0.0f, h = 0.0f;
-    TextRendering_MeasureString(window, text, scale, w, h);
+    TextRendering_MeasureString(text, scale, w, h);
     const float drawX = ndcRightX - w;
     const float drawY = ndcCy - 0.30f * h;
-    TextRendering_PrintStringColored(window, text, drawX, drawY, scale, r, g, b, a);
+    TextRendering_PrintStringColored(text, drawX, drawY, scale, r, g, b, a);
 }
 
 } // namespace
@@ -240,21 +238,13 @@ MenuSystem::MenuSystem()
     , m_BlurH(360)
     , m_SelectedIndex(0)
     , m_OpenAlpha(0.0f)
-    , m_ResolutionIndex(0)
     , m_ReflectionQuality(1)
     , m_ShadowQuality(0)
     , m_ItemCount(0)
-    , m_ResDropdownOpen(false)
-    , m_ResDropdownHover(0)
-    , m_ResDropdownScroll(0)
-    , m_DropdownVisibleCount(0)
     , m_VolumeTrackX0(0.0f)
     , m_VolumeTrackX1(0.0f)
     , m_VolumeDragging(false)
 {
-    m_DropdownBoxRect = ItemHitRect{ 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, false };
-    for (int i = 0; i < 10; ++i)
-        m_DropdownItemRects[i] = ItemHitRect{ 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, false };
     for (int i = 0; i < kMaxItems; ++i)
     {
         m_HoverAnim[i] = 0.0f;
@@ -315,16 +305,6 @@ void MenuSystem::Init(int fbW, int fbH)
     m_ReflectionQuality = std::max(0, std::min(2, g_Config.reflections));
     m_WaterQuality      = std::max(0, std::min(2, g_Config.water_quality));
     m_ShadowQuality     = g_Config.shadows;
-    m_ResolutionIndex   = 0;
-    for (int i = 0; i < static_cast<int>(g_AvailableResolutions.size()); ++i)
-    {
-        if (g_AvailableResolutions[i].width == g_Config.resolution_width &&
-            g_AvailableResolutions[i].height == g_Config.resolution_height)
-        {
-            m_ResolutionIndex = i;
-            break;
-        }
-    }
     ApplyReflectionQuality(m_ReflectionQuality);
     ApplyWaterQuality(m_WaterQuality);
 
@@ -391,7 +371,6 @@ void MenuSystem::OpenMainMenu()
     m_ReturnScreen    = MenuScreen::MainMenu;
     m_SelectedIndex   = 0;
     m_OpenAlpha       = 0.0f;
-    m_ResDropdownOpen = false;
 }
 
 void MenuSystem::OpenPauseMenu()
@@ -400,7 +379,6 @@ void MenuSystem::OpenPauseMenu()
     m_ReturnScreen    = MenuScreen::InGamePause;
     m_SelectedIndex   = 0;
     m_OpenAlpha       = 0.0f;
-    m_ResDropdownOpen = false;
     for (int i = 0; i < kMaxItems; ++i)
         m_HoverAnim[i] = 0.0f;
 }
@@ -413,7 +391,6 @@ void MenuSystem::CloseMenu()
         Config_Save(g_Config);
     }
     m_Screen          = MenuScreen::None;
-    m_ResDropdownOpen = false;
 }
 
 void MenuSystem::Update(double deltaT)
@@ -531,39 +508,6 @@ void MenuSystem::ComputeLayout(int fbW, int fbH)
         LogicalToNdcRect(0.0f, -246.0f, 220.0f, 40.0f, fbW, fbH, uiScale, bx0, by0, bx1, by1, bpxW, bpxH);
         m_HitRects[SET_BACK] = ItemHitRect{ bx0, by0, bx1, by1, bx0, bx1, true };
 
-        // Layout do dropdown de resolução
-        m_DropdownBoxRect.valid = false;
-        m_DropdownVisibleCount  = 0;
-        for (int k = 0; k < 10; ++k)
-            m_DropdownItemRects[k].valid = false;
-
-        if (m_ResDropdownOpen && !g_AvailableResolutions.empty())
-        {
-            const int total = static_cast<int>(g_AvailableResolutions.size());
-            m_DropdownVisibleCount = std::min(total, 8);
-            const int maxScroll = std::max(0, total - m_DropdownVisibleCount);
-            m_ResDropdownScroll = std::max(0, std::min(m_ResDropdownScroll, maxScroll));
-
-            const float dropW  = 236.0f;
-            const float itemH  = 32.0f;
-            const float padY   = 6.0f;
-            const float dropH  = m_DropdownVisibleCount * itemH + padY * 2.0f;
-            const float topY   = 161.0f;
-            const float dropCx = 310.0f - dropW * 0.5f;
-            const float dropCy = topY - dropH * 0.5f;
-
-            float dx0, dy0, dx1, dy1, dpxW, dpxH;
-            LogicalToNdcRect(dropCx, dropCy, dropW, dropH, fbW, fbH, uiScale, dx0, dy0, dx1, dy1, dpxW, dpxH);
-            m_DropdownBoxRect = ItemHitRect{ dx0, dy0, dx1, dy1, dx0, dx1, true };
-
-            for (int k = 0; k < m_DropdownVisibleCount; ++k)
-            {
-                const float itemCy = topY - padY - (k + 0.5f) * itemH;
-                float ix0, iy0, ix1, iy1, ipxW, ipxH;
-                LogicalToNdcRect(dropCx, itemCy, dropW - 8.0f, itemH, fbW, fbH, uiScale, ix0, iy0, ix1, iy1, ipxW, ipxH);
-                m_DropdownItemRects[k] = ItemHitRect{ ix0, iy0, ix1, iy1, ix0, ix1, true };
-            }
-        }
     }
     else
     {
@@ -571,13 +515,13 @@ void MenuSystem::ComputeLayout(int fbW, int fbH)
     }
 }
 
-void MenuSystem::Render(GLFWwindow* window)
+void MenuSystem::Render()
 {
     if (!m_Initialized || !IsOpen())
         return;
 
     int fbW = 0, fbH = 0;
-    glfwGetFramebufferSize(window, &fbW, &fbH);
+    platform::GetWindowPixelSize(fbW, fbH);
     if (fbW <= 0 || fbH <= 0)
         return;
 
@@ -652,14 +596,14 @@ void MenuSystem::Render(GLFWwindow* window)
         if (isMain)
         {
             const float titleY = (2.0f * 100.0f * uiScale) / static_cast<float>(fbH);
-            DrawLeftPalatinoText(window, "BRANQUINHO: ROTA DO VALE", leftNdc, titleY, 0.42f * uiScale, 0.97f, 0.97f, 0.98f, alpha);
+            DrawLeftPalatinoText("BRANQUINHO: ROTA DO VALE", leftNdc, titleY, 0.42f * uiScale, 0.97f, 0.97f, 0.98f, alpha);
         }
         else
         {
             const float titleY    = (2.0f * 116.0f * uiScale) / static_cast<float>(fbH);
             const float subtitleY = (2.0f * 72.0f * uiScale) / static_cast<float>(fbH);
-            DrawLeftText(window, "PAUSADO", leftNdc, titleY, 1.80f * uiScale, 0.97f, 0.97f, 0.98f, alpha);
-            DrawLeftText(window, "BRANQUINHO: ROTA DO VALE", leftNdc, subtitleY, 1.0f * uiScale, 0.70f, 0.73f, 0.78f, alpha);
+            DrawLeftText("PAUSADO", leftNdc, titleY, 1.80f * uiScale, 0.97f, 0.97f, 0.98f, alpha);
+            DrawLeftText("BRANQUINHO: ROTA DO VALE", leftNdc, subtitleY, 1.0f * uiScale, 0.70f, 0.73f, 0.78f, alpha);
         }
 
         // Linha divisória fina
@@ -719,7 +663,7 @@ void MenuSystem::Render(GLFWwindow* window)
             const float textOffsetNdc = (2.0f * (12.0f + 10.0f * h) * uiScale) / static_cast<float>(fbW);
             const float bright = 0.72f + 0.28f * h;
             DrawLeftText(
-                window, labels[i],
+                labels[i],
                 leftNdc + textOffsetNdc, 0.5f * (r.y0 + r.y1),
                 1.02f * uiScale,
                 bright, bright, bright, alpha
@@ -728,7 +672,6 @@ void MenuSystem::Render(GLFWwindow* window)
 
         const float hintY = (2.0f * -290.0f * uiScale) / static_cast<float>(fbH);
         DrawLeftText(
-            window,
             isMain ? "Enter: confirmar" : "ESC: voltar ao jogo",
             leftNdc, hintY, 0.68f * uiScale, 0.55f, 0.58f, 0.62f, alpha * 0.85f
         );
@@ -749,7 +692,7 @@ void MenuSystem::Render(GLFWwindow* window)
         );
 
         const float titleY = (2.0f * 250.0f * uiScale) / static_cast<float>(fbH);
-        DrawCenteredText(window, "CONFIGURACOES", 0.0f, titleY, 1.18f * uiScale, 0.96f, 0.96f, 0.97f, alpha);
+        DrawCenteredText("CONFIGURACOES", 0.0f, titleY, 1.18f * uiScale, 0.96f, 0.96f, 0.97f, alpha);
 
         // Divisória
         float dx0, dy0, dx1, dy1, dpxW, dpxH;
@@ -771,14 +714,14 @@ void MenuSystem::Render(GLFWwindow* window)
         else if (g_TreeDrawRadius <= kTreeRadiusLow + 1.0f)
             treeLabel = "Baixa";
 
-        char resBuf[32];
-        snprintf(resBuf, sizeof(resBuf), "%d x %d", g_Config.resolution_width, g_Config.resolution_height);
+        char scaleBuf[16];
+        snprintf(scaleBuf, sizeof(scaleBuf), "%d%%", static_cast<int>(std::lround(g_Config.render_scale * 100.0f)));
 
         char hudBuf[16];
         snprintf(hudBuf, sizeof(hudBuf), "%.1fx", g_HudScale);
 
         const char* rowNames[SET_BACK] = {
-            "Resolucao",
+            "Escala de Renderizacao",
             "Tela Cheia",
             "V-Sync",
             "Escala da HUD (Hi-DPI)",
@@ -793,8 +736,8 @@ void MenuSystem::Render(GLFWwindow* window)
         };
 
         std::string rowValues[SET_BACK] = {
-            resBuf,
-            g_IsFullscreen ? "Ativada" : "Desativada",
+            scaleBuf,
+            platform::IsFullscreen() ? "Ativada" : "Desativada",
             g_VsyncEnabled ? "Ativado" : "Desativado",
             hudBuf,
             g_AntiAliasing.GetModeLabel(),
@@ -833,7 +776,7 @@ void MenuSystem::Render(GLFWwindow* window)
             const float cy   = 0.5f * (r.y0 + r.y1);
 
             const float lblB = 0.76f + 0.24f * h;
-            DrawLeftText(window, rowNames[i], r.x0 + padX, cy, 0.84f * uiScale, lblB, lblB, lblB, alpha);
+            DrawLeftText(rowNames[i], r.x0 + padX, cy, 0.84f * uiScale, lblB, lblB, lblB, alpha);
 
             if (i == SET_VOLUME)
             {
@@ -843,7 +786,7 @@ void MenuSystem::Render(GLFWwindow* window)
 
                 // Encurta o trilho se o texto "100%" (que escala com a HUD) não couber à direita
                 float maxTxtW = 0.0f, maxTxtH = 0.0f;
-                TextRendering_MeasureString(window, "100%", 0.84f * uiScale, maxTxtW, maxTxtH);
+                TextRendering_MeasureString("100%", 0.84f * uiScale, maxTxtW, maxTxtH);
                 const float gapNdc = (2.0f * 14.0f * uiScale) / static_cast<float>(fbW);
                 const float minW   = (2.0f * 60.0f * uiScale) / static_cast<float>(fbW);
                 m_VolumeTrackX1 = std::max(m_VolumeTrackX0 + minW,
@@ -906,15 +849,13 @@ void MenuSystem::Render(GLFWwindow* window)
                 else
                     snprintf(volBuf, sizeof(volBuf), "%d%%", static_cast<int>(std::lround(vol * 100.0f)));
                 const float valB = 0.80f + 0.20f * h;
-                DrawRightText(window, volBuf, r.x1 - padX, cy, 0.84f * uiScale, valB, valB, valB, alpha);
+                DrawRightText(volBuf, r.x1 - padX, cy, 0.84f * uiScale, valB, valB, valB, alpha);
                 continue;
             }
 
-            const std::string valStr = (i == SET_RESOLUTION)
-                ? (rowValues[i] + (m_ResDropdownOpen ? "  ^" : "  v"))
-                : ("<  " + rowValues[i] + "  >");
+            const std::string valStr = "<  " + rowValues[i] + "  >";
             const float valB = 0.80f + 0.20f * h;
-            DrawRightText(window, valStr, r.x1 - padX, cy, 0.84f * uiScale, valB, valB, valB, alpha);
+            DrawRightText(valStr, r.x1 - padX, cy, 0.84f * uiScale, valB, valB, valB, alpha);
         }
 
         // Botão Voltar
@@ -937,61 +878,9 @@ void MenuSystem::Render(GLFWwindow* window)
             );
 
             const float tb = 0.80f + 0.20f * h;
-            DrawCenteredText(window, "Voltar", 0.5f * (r.x0 + r.x1), 0.5f * (r.y0 + r.y1), 0.92f * uiScale, tb, tb, tb, alpha);
+            DrawCenteredText("Voltar", 0.5f * (r.x0 + r.x1), 0.5f * (r.y0 + r.y1), 0.92f * uiScale, tb, tb, tb, alpha);
         }
 
-        // Dropdown de resolução desenhado por cima das linhas
-        if (m_ResDropdownOpen && m_DropdownBoxRect.valid && m_DropdownVisibleCount > 0)
-        {
-            const float dropW = 236.0f * uiScale;
-            const float dropH = (m_DropdownVisibleCount * 32.0f + 12.0f) * uiScale;
-
-            gfx::SetBlendMode(gfx::BlendMode::Alpha);
-
-            DrawRoundedRect(
-                m_PanelProgram, m_Quad,
-                m_PanelRectSizeLoc, m_PanelRadiusLoc, m_PanelFillLoc, m_PanelBorderLoc, m_PanelBorderWidthLoc, m_PanelAlphaLoc,
-                m_DropdownBoxRect.x0, m_DropdownBoxRect.y0, m_DropdownBoxRect.x1, m_DropdownBoxRect.y1,
-                dropW, dropH,
-                8.0f * uiScale, 1.0f * uiScale,
-                0.055f, 0.060f, 0.075f, 0.96f,
-                1.0f, 1.0f, 1.0f, 0.22f,
-                alpha
-            );
-
-            for (int k = 0; k < m_DropdownVisibleCount; ++k)
-            {
-                const int idx = m_ResDropdownScroll + k;
-                if (idx < 0 || idx >= static_cast<int>(g_AvailableResolutions.size()))
-                    continue;
-
-                const ItemHitRect& ir = m_DropdownItemRects[k];
-                const bool isHover  = (idx == m_ResDropdownHover);
-                const bool isActive = (idx == m_ResolutionIndex);
-
-                if (isHover)
-                {
-                    gfx::SetBlendMode(gfx::BlendMode::Alpha);
-                    DrawRoundedRect(
-                        m_PanelProgram, m_Quad,
-                        m_PanelRectSizeLoc, m_PanelRadiusLoc, m_PanelFillLoc, m_PanelBorderLoc, m_PanelBorderWidthLoc, m_PanelAlphaLoc,
-                        ir.x0, ir.y0, ir.x1, ir.y1, (236.0f - 8.0f) * uiScale, 32.0f * uiScale,
-                        5.0f * uiScale, 0.0f,
-                        1.0f, 1.0f, 1.0f, 0.14f,
-                        0.0f, 0.0f, 0.0f, 0.0f,
-                        alpha
-                    );
-                }
-
-                char optBuf[36];
-                const ResolutionOption& opt = g_AvailableResolutions[idx];
-                snprintf(optBuf, sizeof(optBuf), isActive ? "* %d x %d" : "  %d x %d", opt.width, opt.height);
-
-                const float padX = (2.0f * 14.0f * uiScale) / static_cast<float>(fbW);
-                const float tb = (isHover || isActive) ? 1.0f : 0.74f;
-                DrawLeftText(window, optBuf, ir.x0 + padX, 0.5f * (ir.y0 + ir.y1), 0.80f * uiScale, tb, tb, tb, alpha);
-            }
-        }
     }
 
     gfx::SetBlendMode(gfx::BlendMode::Opaque);
@@ -999,7 +888,7 @@ void MenuSystem::Render(GLFWwindow* window)
     gfx::SetDepthTest(true);
 }
 
-void MenuSystem::ActivateItem(GLFWwindow* window, int index, int dir)
+void MenuSystem::ActivateItem(int index, int dir)
 {
     if (m_Screen == MenuScreen::MainMenu)
     {
@@ -1012,7 +901,7 @@ void MenuSystem::ActivateItem(GLFWwindow* window, int index, int dir)
             m_SelectedIndex = 0;
         }
         else if (index == 2)
-            glfwSetWindowShouldClose(window, GLFW_TRUE);
+            platform::RequestQuit();
     }
     else if (m_Screen == MenuScreen::InGamePause)
     {
@@ -1025,27 +914,28 @@ void MenuSystem::ActivateItem(GLFWwindow* window, int index, int dir)
             m_SelectedIndex = 0;
         }
         else if (index == 2)
-            glfwSetWindowShouldClose(window, GLFW_TRUE);
+            platform::RequestQuit();
     }
     else if (m_Screen == MenuScreen::Settings)
     {
         bool changed = false;
         switch (index)
         {
-            case SET_RESOLUTION:
-                if (!g_AvailableResolutions.empty())
-                {
-                    m_ResDropdownOpen = !m_ResDropdownOpen;
-                    if (m_ResDropdownOpen)
-                    {
-                        m_ResDropdownHover  = m_ResolutionIndex;
-                        m_ResDropdownScroll = std::max(0, m_ResolutionIndex - 3);
-                    }
-                }
+            case SET_RENDER_SCALE:
+            {
+                // Escalas em ordem decrescente: "direita" diminui a resolução interna
+                int idx = 0;
+                for (int k = 0; k < kRenderScaleCount; ++k)
+                    if (std::fabs(kRenderScales[k] - g_Config.render_scale) < 0.01f)
+                        idx = k;
+                idx = (idx + dir + kRenderScaleCount) % kRenderScaleCount;
+                ApplyRenderScale(kRenderScales[idx]);
+                changed = true;
                 break;
+            }
 
             case SET_FULLSCREEN:
-                ToggleFullscreen(window);
+                ToggleFullscreen();
                 break;
 
             case SET_VSYNC:
@@ -1180,54 +1070,16 @@ void MenuSystem::SetVolumeFromNdcX(float ndcX)
     ApplyVolume(std::round(t * 100.0f) / 100.0f, false);
 }
 
-void MenuSystem::HandleInput(GLFWwindow* window)
+void MenuSystem::HandleInput()
 {
     using input::Action;
     if (!IsOpen())
         return;
 
-    if (m_Screen == MenuScreen::Settings && m_ResDropdownOpen)
-    {
-        const int total = static_cast<int>(g_AvailableResolutions.size());
-        auto scroll_to_hover = [&]() {
-            if (m_ResDropdownHover < m_ResDropdownScroll)
-                m_ResDropdownScroll = m_ResDropdownHover;
-            else if (m_ResDropdownHover >= m_ResDropdownScroll + 8)
-                m_ResDropdownScroll = m_ResDropdownHover - 7;
-        };
-        if (input::Pressed(Action::UiBack))
-        {
-            m_ResDropdownOpen = false;
-        }
-        else if (input::Triggered(Action::UiUp) && total > 0)
-        {
-            m_ResDropdownHover = (m_ResDropdownHover - 1 + total) % total;
-            scroll_to_hover();
-        }
-        else if (input::Triggered(Action::UiDown) && total > 0)
-        {
-            m_ResDropdownHover = (m_ResDropdownHover + 1) % total;
-            scroll_to_hover();
-        }
-        else if (input::Pressed(Action::UiConfirm))
-        {
-            if (m_ResDropdownHover >= 0 && m_ResDropdownHover < total)
-            {
-                m_ResolutionIndex = m_ResDropdownHover;
-                const ResolutionOption& opt = g_AvailableResolutions[m_ResolutionIndex];
-                ApplyVideoMode(window, opt.width, opt.height, g_IsFullscreen);
-                Config_Save(g_Config);
-            }
-            m_ResDropdownOpen = false;
-        }
-        return;
-    }
-
     if (input::Pressed(Action::UiBack))
     {
         if (m_Screen == MenuScreen::Settings)
         {
-            m_ResDropdownOpen = false;
             m_Screen          = m_ReturnScreen;
             m_SelectedIndex   = 1;
         }
@@ -1255,25 +1107,24 @@ void MenuSystem::HandleInput(GLFWwindow* window)
         // Esquerda/direita mudam o valor do item; segurando, só o slider de volume repete
         const int  dir    = input::Triggered(Action::UiLeft) ? -1 : 1;
         const bool repeat = !input::Pressed(Action::UiLeft) && !input::Pressed(Action::UiRight);
-        if (m_SelectedIndex != SET_BACK && m_SelectedIndex != SET_RESOLUTION &&
-            (!repeat || m_SelectedIndex == SET_VOLUME))
-            ActivateItem(window, m_SelectedIndex, dir);
+        if (m_SelectedIndex != SET_BACK && (!repeat || m_SelectedIndex == SET_VOLUME))
+            ActivateItem(m_SelectedIndex, dir);
     }
     else if (input::Pressed(Action::UiConfirm))
     {
         // O slider de volume só responde a esquerda/direita, mouse e roda
         if (!(m_Screen == MenuScreen::Settings && m_SelectedIndex == SET_VOLUME))
-            ActivateItem(window, m_SelectedIndex, 1);
+            ActivateItem(m_SelectedIndex, 1);
     }
 }
 
-void MenuSystem::OnCursorPos(GLFWwindow* window, double xpos, double ypos)
+void MenuSystem::OnCursorPos(double xpos, double ypos)
 {
     if (!IsOpen())
         return;
 
     int winW = 0, winH = 0;
-    glfwGetWindowSize(window, &winW, &winH);
+    platform::GetWindowPixelSize(winW, winH);
     if (winW <= 0 || winH <= 0)
         return;
 
@@ -1291,22 +1142,6 @@ void MenuSystem::OnCursorPos(GLFWwindow* window, double xpos, double ypos)
         Config_Save(g_Config);
     }
 
-    if (m_Screen == MenuScreen::Settings && m_ResDropdownOpen)
-    {
-        for (int k = 0; k < m_DropdownVisibleCount; ++k)
-        {
-            const ItemHitRect& ir = m_DropdownItemRects[k];
-            if (!ir.valid)
-                continue;
-            if (ndcX >= ir.x0 && ndcX <= ir.x1 && ndcY >= ir.y0 && ndcY <= ir.y1)
-            {
-                m_ResDropdownHover = m_ResDropdownScroll + k;
-                break;
-            }
-        }
-        return;
-    }
-
     for (int i = 0; i < m_ItemCount; ++i)
     {
         const ItemHitRect& r = m_HitRects[i];
@@ -1320,9 +1155,9 @@ void MenuSystem::OnCursorPos(GLFWwindow* window, double xpos, double ypos)
     }
 }
 
-void MenuSystem::OnMouseButton(GLFWwindow* window, int button, int action, double xpos, double ypos)
+void MenuSystem::OnMouseButton(input::MouseButton button, bool down, double xpos, double ypos)
 {
-    if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_RELEASE && m_VolumeDragging)
+    if (button == input::MouseButton::Left && !down && m_VolumeDragging)
     {
         // Fim do arraste do slider: salva uma única vez
         m_VolumeDragging = false;
@@ -1330,41 +1165,16 @@ void MenuSystem::OnMouseButton(GLFWwindow* window, int button, int action, doubl
         return;
     }
 
-    if (!IsOpen() || button != GLFW_MOUSE_BUTTON_LEFT || action != GLFW_PRESS)
+    if (!IsOpen() || button != input::MouseButton::Left || !down)
         return;
 
     int winW = 0, winH = 0;
-    glfwGetWindowSize(window, &winW, &winH);
+    platform::GetWindowPixelSize(winW, winH);
     if (winW <= 0 || winH <= 0)
         return;
 
     const float ndcX = 2.0f * static_cast<float>(xpos / winW) - 1.0f;
     const float ndcY = 1.0f - 2.0f * static_cast<float>(ypos / winH);
-
-    if (m_Screen == MenuScreen::Settings && m_ResDropdownOpen)
-    {
-        for (int k = 0; k < m_DropdownVisibleCount; ++k)
-        {
-            const ItemHitRect& ir = m_DropdownItemRects[k];
-            if (!ir.valid)
-                continue;
-            if (ndcX >= ir.x0 && ndcX <= ir.x1 && ndcY >= ir.y0 && ndcY <= ir.y1)
-            {
-                const int idx = m_ResDropdownScroll + k;
-                if (idx >= 0 && idx < static_cast<int>(g_AvailableResolutions.size()))
-                {
-                    m_ResolutionIndex = idx;
-                    const ResolutionOption& opt = g_AvailableResolutions[m_ResolutionIndex];
-                    ApplyVideoMode(window, opt.width, opt.height, g_IsFullscreen);
-                    Config_Save(g_Config);
-                }
-                m_ResDropdownOpen = false;
-                return;
-            }
-        }
-        m_ResDropdownOpen = false;
-        return;
-    }
 
     for (int i = 0; i < m_ItemCount; ++i)
     {
@@ -1388,14 +1198,14 @@ void MenuSystem::OnMouseButton(GLFWwindow* window, int button, int action, doubl
             }
 
             int dir = 1;
-            if (m_Screen == MenuScreen::Settings && i != SET_BACK && i != SET_RESOLUTION)
+            if (m_Screen == MenuScreen::Settings && i != SET_BACK)
             {
                 // Metade esquerda da área de valor decrementa, metade direita incrementa
                 const float mid = 0.5f * (r.valX0 + r.valX1);
                 if (ndcX >= r.valX0 && ndcX < mid)
                     dir = -1;
             }
-            ActivateItem(window, i, dir);
+            ActivateItem(i, dir);
             break;
         }
     }
@@ -1407,21 +1217,10 @@ void MenuSystem::OnScroll(double yoffset)
         return;
 
     // Roda do mouse sobre a linha de volume ajusta em passos de 5%
-    if (!m_ResDropdownOpen && m_SelectedIndex == SET_VOLUME && yoffset != 0.0)
+    if (m_SelectedIndex == SET_VOLUME && yoffset != 0.0)
     {
         const float steps = std::round(g_Audio.GetVolume() / kVolumeStep) + (yoffset > 0.0 ? 1.0f : -1.0f);
         ApplyVolume(steps * kVolumeStep, true);
         return;
     }
-
-    if (!m_ResDropdownOpen)
-        return;
-
-    const int total = static_cast<int>(g_AvailableResolutions.size());
-    if (total <= m_DropdownVisibleCount)
-        return;
-
-    const int maxScroll = total - m_DropdownVisibleCount;
-    const int step = (yoffset > 0.0) ? -1 : 1;
-    m_ResDropdownScroll = std::max(0, std::min(maxScroll, m_ResDropdownScroll + step));
 }

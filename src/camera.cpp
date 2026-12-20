@@ -26,7 +26,7 @@
 #include <cstdio>
 #include <limits>
 #include <algorithm>
-#include <GLFW/glfw3.h>
+#include "input/input.h"
 
 #include "bus.h"
 #include "matrices.h"
@@ -44,9 +44,6 @@ Camera::Camera(){
     farplane = -3500.0f;
     fov = 3.141592f / 3.0f;
     left_button_pressed = false;
-    last_cursor_x = 0.0;
-    last_cursor_y = 0.0;
-    cursor_reset_pending = true;
     mouse_sensitivity   = 0.002f;
     orbit_hold_duration = 2.0f;
     orbit_return_ramp   = 0.8f;
@@ -54,7 +51,6 @@ Camera::Camera(){
     orbit_default_phi   = phi;
     // Começa "ocioso" para já iniciar atrás do ônibus acompanhando sua rotação
     orbit_idle_time     = orbit_hold_duration + orbit_return_ramp;
-    cursor_captured     = false;
     mode = Orbit;
     previous_mode = Orbit;
     bumper_offset_local = glm::vec4(0.0f, 1.6f, -8.5f, 1.0f); // logo à frente do para-choque (z = -8.45)
@@ -82,90 +78,25 @@ static float WrapAngle(float a)
     return a - kPi;
 }
 
-void Camera::OnCursorPos(double xpos, double ypos)
+// Movimento do mouse em pixels. Orbit e Driver usam o mouse relativo (cursor oculto e preso):
+// qualquer movimento gira o olhar. Na câmera livre o cursor fica visível e só arrastar com o
+// botão esquerdo gira.
+void Camera::OnMouseMotion(float dx, float dy)
 {
-    // Só executa se câmera estiver em Orbit, Driver ou Free
-    if (mode == Bumper) return;
-
-    // Driver: cursor oculto/capturado; o movimento do mouse gira a cabeça do motorista
-    if (mode == Driver)
+    if (mode == Bumper || (dx == 0.0f && dy == 0.0f))
+        return;
+    if (mode == Free)
     {
-        if (cursor_reset_pending)
-        {
-            last_cursor_x = xpos;
-            last_cursor_y = ypos;
-            cursor_reset_pending = false;
-            return;
-        }
-
-        float dx = (float)(xpos - last_cursor_x);
-        float dy = (float)(ypos - last_cursor_y);
-        last_cursor_x = xpos;
-        last_cursor_y = ypos;
-
-        // Com zoom, a sensibilidade diminui na mesma proporção do campo de visão
-        const float zoom_sensitivity = mouse_sensitivity * (driver_fov / fov);
-        driver_yaw   -= zoom_sensitivity * dx;
-        driver_pitch -= zoom_sensitivity * dy;
-        driver_yaw   = std::max(-driver_yaw_limit, std::min(driver_yaw, driver_yaw_limit));
-        driver_pitch = std::max(-driver_pitch_limit_down, std::min(driver_pitch, driver_pitch_limit_up));
+        if (left_button_pressed)
+            ApplyLookInput(0.01f * dx, 0.01f * dy);
         return;
     }
-
-    // Orbit: o cursor fica oculto/capturado e qualquer movimento gira a câmera
-    if (mode == Orbit)
-    {
-        // Após capturar o cursor, a GLFW reposiciona-o; descarta esse salto
-        if (cursor_reset_pending)
-        {
-            last_cursor_x = xpos;
-            last_cursor_y = ypos;
-            cursor_reset_pending = false;
-            return;
-        }
-
-        float dx = (float)(xpos - last_cursor_x);
-        float dy = (float)(ypos - last_cursor_y);
-        last_cursor_x = xpos;
-        last_cursor_y = ypos;
-
-        if (dx == 0.0f && dy == 0.0f) return;
-
-        theta = WrapAngle(theta - mouse_sensitivity * dx);
-        phi  += mouse_sensitivity * dy;
-
-        const float phimax = 3.141592f / 2.0f - 0.05f;
-        const float phimin = 0.02f;
-        if (phi > phimax) phi = phimax;
-        if (phi < phimin) phi = phimin;
-
-        // Jogador moveu a câmera: reinicia a contagem de espera
-        orbit_idle_time = 0.0f;
-        return;
-    }
-
-    // Free: cursor visível; gira a câmera apenas arrastando com o botão esquerdo
-    if (left_button_pressed)
-    {
-        float dx = (float)(xpos - last_cursor_x);
-        float dy = (float)(ypos - last_cursor_y);
-
-        theta -= 0.01f * dx;
-        phi   += 0.01f * dy;
-
-        // Na câmera livre é possível olhar livremente para cima e para baixo
-        const float phimax = 3.141592f / 2.0f - 0.05f;
-        const float phimin = -phimax;
-        if (phi > phimax) phi = phimax;
-        if (phi < phimin) phi = phimin;
-
-        last_cursor_x = xpos;
-        last_cursor_y = ypos;
-    }
+    ApplyLookInput(mouse_sensitivity * dx, mouse_sensitivity * dy);
 }
 
-// Analógico direito do controle (gamepad.cpp): deslocamentos já multiplicados por Δt, em rad.
-// Mesmo sentido do mouse: dx > 0 olha para a direita, dy > 0 olha para baixo.
+// Giro do olhar em rad (mouse já multiplicado pela sensibilidade; analógico direito já com Δt).
+// dx > 0 olha para a direita, dy > 0 olha para baixo. Na Driver, com zoom, o giro diminui na
+// mesma proporção do campo de visão.
 void Camera::ApplyLookInput(float dx, float dy)
 {
     if (mode == Bumper) return;
@@ -205,21 +136,10 @@ void Camera::ResetLook(const Bus& bus)
     }
 }
 
-void Camera::OnMouseButton(int button, int action, int mods, double xpos, double ypos)
+void Camera::OnMouseButton(input::MouseButton button, bool down)
 {
-    if (button == GLFW_MOUSE_BUTTON_LEFT)
-    {
-        if (action == GLFW_PRESS)
-        {
-            last_cursor_x = xpos;
-            last_cursor_y = ypos;
-            left_button_pressed = true;
-        }
-        else if (action == GLFW_RELEASE)
-        {
-            left_button_pressed = false;
-        }
-    }
+    if (button == input::MouseButton::Left)
+        left_button_pressed = down;
 }
 
 void Camera::OnScroll(double xoffset, double yoffset)
@@ -303,21 +223,6 @@ void Camera::UpdateOrbitCamera(double deltaT, const Bus& bus)
     phi  += alpha * (orbit_default_phi - phi);
 }
 
-// Captura e oculta o cursor nas câmeras Orbit, Bumper e Driver (a câmera Livre usa cursor normal)
-void Camera::ApplyCursorMode(GLFWwindow* window)
-{
-    const bool want_captured = (mode == Orbit || mode == Bumper || mode == Driver);
-    if (want_captured == cursor_captured) return;
-
-    glfwSetInputMode(window, GLFW_CURSOR, want_captured ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
-    if (want_captured && glfwRawMouseMotionSupported())
-        glfwSetInputMode(window, GLFW_RAW_MOUSE_MOTION, GLFW_TRUE);
-
-    cursor_captured = want_captured;
-    cursor_reset_pending = true;
-    left_button_pressed = false;
-}
-
 void Camera::SetScreenRatio(int width, int height)
 {
     screen_ratio = (float)width / (float)height;
@@ -390,8 +295,6 @@ void Camera::ToggleCameraMode(){
         // Entra olhando para a frente, levemente para baixo (painel e pista)
         driver_yaw   = 0.0f;
         driver_pitch = -0.12f;
-        // Na Bumper o mouse é ignorado; descarta o primeiro evento para evitar salto
-        cursor_reset_pending = true;
     }
     else // nova condicional para a orbital
     {
@@ -399,9 +302,6 @@ void Camera::ToggleCameraMode(){
         if (phi < 0.02f) phi = 0.02f;
         // Volta acompanhando a traseira do ônibus (sem esperar os 2 s)
         orbit_idle_time = orbit_hold_duration;
-        // O cursor continua capturado vindo da Driver; descarta o primeiro
-        // evento para evitar um salto da câmera
-        cursor_reset_pending = true;
     }
 
     static const char* kNames[] = { "Orbit", "Bumper", "Driver", "Livre" };

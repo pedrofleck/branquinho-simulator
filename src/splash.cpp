@@ -16,6 +16,7 @@
 #include <stb_image.h>
 
 #include "scene.h"
+#include "platform/platform.h"
 #include "gfx/device.h"
 #include "gfx/render_state.h"
 #include "gfx/mesh.h"
@@ -193,11 +194,11 @@ bool SplashScreen::Init()
     return true;
 }
 
-void SplashScreen::Render(GLFWwindow* window, float alpha)
+void SplashScreen::Render(float alpha)
 {
     int fbW = 0;
     int fbH = 0;
-    glfwGetFramebufferSize(window, &fbW, &fbH);
+    platform::GetWindowPixelSize(fbW, fbH);
     if (fbW <= 0 || fbH <= 0)
         return;
 
@@ -255,18 +256,17 @@ void SplashScreen::Render(GLFWwindow* window, float alpha)
     gfx::SetBlendMode(gfx::BlendMode::Opaque);
 }
 
-void SplashScreen::Present(GLFWwindow* window, float alpha)
+void SplashScreen::Present(float alpha)
 {
-    Render(window, alpha);
-    gfx::Present(window);
-    glfwPollEvents();
+    Render(alpha);
+    gfx::Present();
 }
 
-void SplashScreen::RenderLoading(GLFWwindow* window, float progress, float alpha)
+void SplashScreen::RenderLoading(float progress, float alpha)
 {
     int fbW = 0;
     int fbH = 0;
-    glfwGetFramebufferSize(window, &fbW, &fbH);
+    platform::GetWindowPixelSize(fbW, fbH);
     if (fbW <= 0 || fbH <= 0)
         return;
 
@@ -327,11 +327,10 @@ void SplashScreen::RenderLoading(GLFWwindow* window, float progress, float alpha
     gfx::SetBlendMode(gfx::BlendMode::Opaque);
 }
 
-void SplashScreen::PresentLoading(GLFWwindow* window, float progress, float alpha)
+void SplashScreen::PresentLoading(float progress, float alpha)
 {
-    RenderLoading(window, progress, alpha);
-    gfx::Present(window);
-    glfwPollEvents();
+    RenderLoading(progress, alpha);
+    gfx::Present();
 }
 
 void SplashScreen::Destroy()

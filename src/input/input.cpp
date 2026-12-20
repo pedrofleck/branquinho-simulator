@@ -148,6 +148,11 @@ struct KeyState
 KeyState              g_Keys[kKeyCount];
 std::vector<KeyEvent> g_Events;
 
+// ----- Estado do mouse -----
+std::vector<MouseEvent> g_MouseEvents;
+glm::vec2               g_MousePos(0.0f);
+bool                    g_MouseButtons[(int)MouseButton::Count] = {};
+
 // ----- Estado do controle -----
 bool          g_SdlReady      = false;
 bool          g_RescanPending = true;
@@ -216,6 +221,74 @@ float ApplyTriggerDeadzone(float t)
 }
 
 Uint16 ToMotor(float v) { return (Uint16)std::lround(std::max(0.0f, std::min(1.0f, v)) * 65535.0f); }
+
+// Tecla física da SDL -> tecla do jogo
+Key TranslateScancode(SDL_Scancode sc)
+{
+    if (sc >= SDL_SCANCODE_A && sc <= SDL_SCANCODE_Z)   return (Key)((int)Key::A + (sc - SDL_SCANCODE_A));
+    if (sc >= SDL_SCANCODE_1 && sc <= SDL_SCANCODE_9)   return (Key)((int)Key::Num1 + (sc - SDL_SCANCODE_1));
+    if (sc >= SDL_SCANCODE_F1 && sc <= SDL_SCANCODE_F12) return (Key)((int)Key::F1 + (sc - SDL_SCANCODE_F1));
+    if (sc >= SDL_SCANCODE_KP_1 && sc <= SDL_SCANCODE_KP_9) return (Key)((int)Key::Kp1 + (sc - SDL_SCANCODE_KP_1));
+    switch (sc)
+    {
+    case SDL_SCANCODE_0:            return Key::Num0;
+    case SDL_SCANCODE_KP_0:         return Key::Kp0;
+    case SDL_SCANCODE_ESCAPE:       return Key::Escape;
+    case SDL_SCANCODE_RETURN:       return Key::Enter;
+    case SDL_SCANCODE_SPACE:        return Key::Space;
+    case SDL_SCANCODE_TAB:          return Key::Tab;
+    case SDL_SCANCODE_BACKSPACE:    return Key::Backspace;
+    case SDL_SCANCODE_DELETE:       return Key::Delete;
+    case SDL_SCANCODE_INSERT:       return Key::Insert;
+    case SDL_SCANCODE_HOME:         return Key::Home;
+    case SDL_SCANCODE_END:          return Key::End;
+    case SDL_SCANCODE_PAGEUP:       return Key::PageUp;
+    case SDL_SCANCODE_PAGEDOWN:     return Key::PageDown;
+    case SDL_SCANCODE_UP:           return Key::Up;
+    case SDL_SCANCODE_DOWN:         return Key::Down;
+    case SDL_SCANCODE_LEFT:         return Key::Left;
+    case SDL_SCANCODE_RIGHT:        return Key::Right;
+    case SDL_SCANCODE_LSHIFT:       return Key::LeftShift;
+    case SDL_SCANCODE_RSHIFT:       return Key::RightShift;
+    case SDL_SCANCODE_LCTRL:        return Key::LeftCtrl;
+    case SDL_SCANCODE_RCTRL:        return Key::RightCtrl;
+    case SDL_SCANCODE_LALT:         return Key::LeftAlt;
+    case SDL_SCANCODE_RALT:         return Key::RightAlt;
+    case SDL_SCANCODE_KP_PLUS:      return Key::KpAdd;
+    case SDL_SCANCODE_KP_MINUS:     return Key::KpSubtract;
+    case SDL_SCANCODE_KP_MULTIPLY:  return Key::KpMultiply;
+    case SDL_SCANCODE_KP_DIVIDE:    return Key::KpDivide;
+    case SDL_SCANCODE_KP_ENTER:     return Key::KpEnter;
+    case SDL_SCANCODE_KP_PERIOD:    return Key::KpDecimal;
+    case SDL_SCANCODE_MINUS:        return Key::Minus;
+    case SDL_SCANCODE_EQUALS:       return Key::Equals;
+    case SDL_SCANCODE_LEFTBRACKET:  return Key::LeftBracket;
+    case SDL_SCANCODE_RIGHTBRACKET: return Key::RightBracket;
+    case SDL_SCANCODE_BACKSLASH:    return Key::Backslash;
+    case SDL_SCANCODE_SEMICOLON:    return Key::Semicolon;
+    case SDL_SCANCODE_APOSTROPHE:   return Key::Apostrophe;
+    case SDL_SCANCODE_GRAVE:        return Key::Grave;
+    case SDL_SCANCODE_COMMA:        return Key::Comma;
+    case SDL_SCANCODE_PERIOD:       return Key::Period;
+    case SDL_SCANCODE_SLASH:        return Key::Slash;
+    default:                        return Key::Unknown;
+    }
+}
+
+// Coordenadas de janela da SDL -> pixels do framebuffer
+float PixelDensity(SDL_WindowID window_id)
+{
+    SDL_Window* window = SDL_GetWindowFromID(window_id);
+    const float density = window ? SDL_GetWindowPixelDensity(window) : 1.0f;
+    return (density > 0.0f) ? density : 1.0f;
+}
+
+MouseButton TranslateMouseButton(Uint8 button)
+{
+    if (button == SDL_BUTTON_RIGHT)  return MouseButton::Right;
+    if (button == SDL_BUTTON_MIDDLE) return MouseButton::Middle;
+    return MouseButton::Left;
+}
 
 // ----------------------------------------------------------------------------
 // Controle: escolha do dispositivo e leitura
@@ -400,14 +473,12 @@ float BindingValue(const Binding& b, std::uint8_t mods)
 // ============================================================================
 void Init()
 {
-    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
-    SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
-    if (!SDL_Init(SDL_INIT_GAMEPAD))
+    g_SdlReady = (SDL_WasInit(SDL_INIT_GAMEPAD) & SDL_INIT_GAMEPAD) != 0;
+    if (!g_SdlReady)
     {
-        printf("Controle: falha ao inicializar a SDL (%s); controles desativados\n", SDL_GetError());
+        printf("Controle: subsistema de gamepad da SDL indisponivel; controles desativados\n");
         return;
     }
-    g_SdlReady = true;
 
     // Mapeamentos extras no formato do SDL_GameControllerDB (opcional)
     const int added = SDL_AddGamepadMappingsFromFile("../../data/input/gamecontrollerdb.txt");
@@ -421,7 +492,6 @@ void Shutdown()
     if (!g_SdlReady)
         return;
     CloseDevice();
-    SDL_Quit();
     g_SdlReady = false;
 }
 
@@ -433,6 +503,97 @@ void BeginFrame()
         k.released = false;
     }
     g_Events.clear();
+    g_MouseEvents.clear();
+}
+
+void HandleEvent(const SDL_Event& event)
+{
+    switch (event.type)
+    {
+    case SDL_EVENT_KEY_DOWN:
+    case SDL_EVENT_KEY_UP:
+    {
+        KeyEvent e;
+        e.key    = TranslateScancode(event.key.scancode);
+        e.down   = event.key.down;
+        e.repeat = event.key.repeat;
+        // Caractere do layout: keycodes imprimíveis da SDL já são minúsculos e sem Shift
+        if (event.key.key >= 0x20 && event.key.key < 0x7F)
+            e.sym = (char32_t)event.key.key;
+        OnKeyEvent(e);
+        break;
+    }
+    case SDL_EVENT_MOUSE_MOTION:
+    {
+        const float d = PixelDensity(event.motion.windowID);
+        MouseEvent e;
+        e.type = MouseEvent::Type::Move;
+        e.x  = event.motion.x * d;
+        e.y  = event.motion.y * d;
+        e.dx = event.motion.xrel * d;
+        e.dy = event.motion.yrel * d;
+        OnMouseEvent(e);
+        break;
+    }
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+    {
+        const float d = PixelDensity(event.button.windowID);
+        MouseEvent e;
+        e.type   = MouseEvent::Type::Button;
+        e.button = TranslateMouseButton(event.button.button);
+        e.down   = event.button.down;
+        e.x      = event.button.x * d;
+        e.y      = event.button.y * d;
+        OnMouseEvent(e);
+        break;
+    }
+    case SDL_EVENT_MOUSE_WHEEL:
+    {
+        const float d = PixelDensity(event.wheel.windowID);
+        MouseEvent e;
+        e.type  = MouseEvent::Type::Wheel;
+        e.wheel = (event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED) ? -event.wheel.y : event.wheel.y;
+        e.x     = event.wheel.mouse_x * d;
+        e.y     = event.wheel.mouse_y * d;
+        OnMouseEvent(e);
+        break;
+    }
+    // Controles: conexões e remapeamentos pedem uma nova escolha de dispositivo
+    case SDL_EVENT_JOYSTICK_ADDED:
+    case SDL_EVENT_JOYSTICK_REMOVED:
+    case SDL_EVENT_GAMEPAD_ADDED:
+    case SDL_EVENT_GAMEPAD_REMOVED:
+    case SDL_EVENT_GAMEPAD_REMAPPED:
+        g_RescanPending = true;
+        break;
+    // A janela perdeu o foco: nada fica "preso" pressionado
+    case SDL_EVENT_WINDOW_FOCUS_LOST:
+        for (int k = 1; k < kKeyCount; ++k)
+            if (g_Keys[k].down)
+            {
+                KeyEvent e;
+                e.key  = (Key)k;
+                e.down = false;
+                OnKeyEvent(e);
+            }
+        for (bool& b : g_MouseButtons)
+            b = false;
+        break;
+    default:
+        break;
+    }
+}
+
+void OnMouseEvent(const MouseEvent& event)
+{
+    MouseEvent e = event;
+    e.mods = CurrentMods();
+    if (e.type == MouseEvent::Type::Button)
+        g_MouseButtons[(int)e.button] = e.down;
+    if (e.type != MouseEvent::Type::Wheel)
+        g_MousePos = glm::vec2(e.x, e.y);
+    g_MouseEvents.push_back(e);
 }
 
 void OnKeyEvent(const KeyEvent& event)
@@ -464,28 +625,10 @@ void OnKeyEvent(const KeyEvent& event)
 
 void Update(double deltaT)
 {
-    // Controle: conexões e remapeamentos pedem uma nova escolha de dispositivo
-    if (g_SdlReady)
+    if (g_SdlReady && g_RescanPending)
     {
-        SDL_Event event;
-        while (SDL_PollEvent(&event))
-        {
-            switch (event.type)
-            {
-            case SDL_EVENT_JOYSTICK_ADDED:   case SDL_EVENT_JOYSTICK_REMOVED:
-            case SDL_EVENT_GAMEPAD_ADDED:    case SDL_EVENT_GAMEPAD_REMOVED:
-            case SDL_EVENT_GAMEPAD_REMAPPED:
-                g_RescanPending = true;
-                break;
-            default:
-                break;
-            }
-        }
-        if (g_RescanPending)
-        {
-            g_RescanPending = false;
-            SelectDevice();
-        }
+        g_RescanPending = false;
+        SelectDevice();
     }
     ReadPad();
 
@@ -560,6 +703,10 @@ bool KeyDown(Key key)    { return key < Key::Count && g_Keys[(int)key].down; }
 bool KeyPressed(Key key) { return key < Key::Count && g_Keys[(int)key].pressed; }
 std::uint8_t Mods()      { return CurrentMods(); }
 const std::vector<KeyEvent>& KeyEvents() { return g_Events; }
+
+const std::vector<MouseEvent>& MouseEvents() { return g_MouseEvents; }
+glm::vec2 MousePosition() { return g_MousePos; }
+bool      MouseDown(MouseButton button) { return button < MouseButton::Count && g_MouseButtons[(int)button]; }
 
 bool GamepadConnected() { return PadConnected(); }
 

@@ -5,8 +5,8 @@
 // INF01047 Computação Gráfica e Visualização I - Prof. Eduardo Gastal
 //
 // Responsável por orquestrar a execução da aplicação gráfica:
-//   1. Inicialização da janela com GLFW e do dispositivo Vulkan (gfx::InitializeDevice);
-//   2. Registro de callbacks do sistema operacional (teclado, mouse, redimensionamento);
+//   1. Inicialização da SDL, da janela e do dispositivo Vulkan (platform::, gfx::InitializeDevice);
+//   2. Entrada por ações (input::) e eventos da janela (platform::PumpEvents);
 //   3. Carregamento dos shaders de GPU, texturas e malhas poligonais dos objetos;
 //   4. Loop principal de renderização:
 //      - Limpeza do framebuffer com a cor do céu atual;
@@ -25,7 +25,6 @@
 #include <string>
 #include <vector>
 
-#include <GLFW/glfw3.h>
 #include <glm/gtc/type_ptr.hpp>
 
 // Headers locais do projeto
@@ -61,125 +60,56 @@ extern float g_HudScale;
 
 // Variáveis de controle de execução
 bool g_VsyncEnabled = true;  // Sincronização vertical (V-Sync) ativa por padrão
-bool g_SplashActive = true;  // Bloqueia comandos de gameplay enquanto a splash screen está ativa
 bool g_ShowPoleIDs  = false; // Exibe rótulos "#ID" acima dos postes e props próximos (alternável com F9)
 bool g_DebugMode    = true;  // Habilita teclas F de debug, editores, IDs e métricas de FPS/AA
 
 // Movimento da câmera livre do quadro (preenchido por HandleGameplayInput)
 static Camera::FreeMove s_FreeMove;
 
-// Resoluções disponíveis detectadas do monitor primário
-std::vector<ResolutionOption> g_AvailableResolutions;
-int g_DesktopWidth  = 1280;
-int g_DesktopHeight = 720;
-
 // Configuração inicial do ônibus na cena (coordenadas do mapa e orientação em graus)
 constexpr float BUS_INITIAL_X       = -683.8f;
 constexpr float BUS_INITIAL_Z       = 392.0f;
 constexpr float BUS_INITIAL_YAW_DEG = 0.0f;
 
-// Variáveis globais de estado da janela e do modo de exibição
-bool g_IsFullscreen   = true;
-int  g_WindowedX      = 100;
-int  g_WindowedY      = 100;
-int  g_WindowedWidth  = 1280; // tamanho padrão ao sair do fullscreen pela 1ª vez
-int  g_WindowedHeight = 720;
-
 // ----------------------------------------------------------------------------
 // Declarações de Funções Auxiliares de Renderização de Texto (textrendering.cpp)
 // ----------------------------------------------------------------------------
 void TextRendering_Init();
-float TextRendering_LineHeight(GLFWwindow* window);
-float TextRendering_CharWidth(GLFWwindow* window);
-void TextRendering_PrintString(GLFWwindow* window, const std::string &str, float x, float y, float scale = 1.0f);
-void TextRendering_ShowFramesPerSecond(GLFWwindow* window);
-void TextRendering_ShowEngineInfo(GLFWwindow* window);
+float TextRendering_LineHeight();
+float TextRendering_CharWidth();
+void TextRendering_PrintString(const std::string &str, float x, float y, float scale = 1.0f);
+void TextRendering_ShowFramesPerSecond();
+void TextRendering_ShowEngineInfo();
 
 // ----------------------------------------------------------------------------
-// Declarações de Callbacks GLFW
+// Janela e entrada
 // ----------------------------------------------------------------------------
-void FramebufferSizeCallback(GLFWwindow* window, int width, int height);
-void ErrorCallback(int error, const char* description);
-void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mode);
-void HandleSystemActions(GLFWwindow* window);
-void HandleGameplayInput(GLFWwindow* window);
-void MouseButtonCallback(GLFWwindow* window, int button, int action, int mods);
-void CursorPosCallback(GLFWwindow* window, double xpos, double ypos);
-void ScrollCallback(GLFWwindow* window, double xoffset, double yoffset);
-void ToggleFullscreen(GLFWwindow* window);
-void ApplyVideoMode(GLFWwindow* window, int width, int height, bool fullscreen);
+void OnPixelSizeChanged(int width, int height);
+void HandleSystemActions();
+void HandleGameplayInput();
+void HandleMouseEvents(bool menu_open);
+void ToggleFullscreen();
+void ApplyRenderScale(float scale);
 void ApplyReflectionQuality(int quality);
 void ApplyWaterQuality(int quality);
 void ApplyDebugMode(bool enabled);
-void SetWorkingDirectoryToExecutable();
 
 int main(int argc, char* argv[])
 {
     // Todos os recursos (shaders, modelos, texturas, sons) são carregados com
     // caminhos relativos à pasta do executável ("../../src/shaders", "../../data").
     // Ajusta o diretório de trabalho para que o jogo rode de qualquer lugar.
-    SetWorkingDirectoryToExecutable();
+    platform::SetWorkingDirectoryToExecutable();
 
     // ------------------------------------------------------------------------
-    // 1. Inicialização da GLFW e Criação da Janela
+    // 1. SDL, configurações, janela e dispositivo Vulkan
     // ------------------------------------------------------------------------
-    int success = glfwInit();
-    if (!success)
-    {
-        fprintf(stderr, "ERROR: glfwInit() failed.\n");
+    if (!platform::Init())
         std::exit(EXIT_FAILURE);
-    }
 
-    glfwSetErrorCallback(ErrorCallback);
-
-    // Hints da janela (sem contexto OpenGL: a superfície é do Vulkan)
-    gfx::ConfigureWindowHints();
-
-    // Obtém o monitor primário e seu modo de vídeo atual (desktop)
-    GLFWmonitor* monitor = glfwGetPrimaryMonitor();
-    const GLFWvidmode* mode = glfwGetVideoMode(monitor);
-    g_DesktopWidth  = mode->width;
-    g_DesktopHeight = mode->height;
-
-    // Lista resoluções suportadas pelo monitor com o mesmo aspect ratio do desktop (>= 800x600 e <= desktop)
-    {
-        const double desktopAspect = static_cast<double>(g_DesktopWidth) / static_cast<double>(g_DesktopHeight);
-        int vmCount = 0;
-        const GLFWvidmode* modes = glfwGetVideoModes(monitor, &vmCount);
-        for (int i = 0; i < vmCount; ++i)
-        {
-            const int w = modes[i].width;
-            const int h = modes[i].height;
-            if (w < 800 || h < 600 || w > g_DesktopWidth || h > g_DesktopHeight)
-                continue;
-            const double aspect = static_cast<double>(w) / static_cast<double>(h);
-            if (std::fabs(aspect - desktopAspect) > 0.03)
-                continue;
-            bool dup = false;
-            for (const ResolutionOption& r : g_AvailableResolutions)
-            {
-                if (r.width == w && r.height == h) { dup = true; break; }
-            }
-            if (!dup)
-                g_AvailableResolutions.push_back(ResolutionOption{ w, h });
-        }
-        bool hasDesktop = false;
-        for (const ResolutionOption& r : g_AvailableResolutions)
-        {
-            if (r.width == g_DesktopWidth && r.height == g_DesktopHeight) { hasDesktop = true; break; }
-        }
-        if (!hasDesktop)
-            g_AvailableResolutions.push_back(ResolutionOption{ g_DesktopWidth, g_DesktopHeight });
-        std::sort(g_AvailableResolutions.begin(), g_AvailableResolutions.end(),
-            [](const ResolutionOption& a, const ResolutionOption& b) {
-                return (a.width != b.width) ? (a.width > b.width) : (a.height > b.height);
-            });
-    }
-
-    // Carrega configurações salvas em <Documentos>/Branquinho/settings.cfg (padrão = resolução do desktop)
-    Config_Load(g_Config, g_DesktopWidth, g_DesktopHeight);
-    g_IsFullscreen = g_Config.fullscreen;
-    g_VsyncEnabled = g_Config.vsync;
+    // Carrega configurações salvas (Windows: %LOCALAPPDATA%\Branquinho\settings.cfg)
+    Config_Load(g_Config);
+    g_VsyncEnabled      = g_Config.vsync;
     g_DebugMode         = g_Config.debug_mode;
     g_HudScale          = g_Config.hud_scale;
     g_TerrainPbrEnabled = g_Config.terrain_pbr;
@@ -187,69 +117,39 @@ int main(int argc, char* argv[])
     else if (g_Config.view_distance == 2) g_TreeDrawRadius = kTreeRadiusAll;
     else                                  g_TreeDrawRadius = kTreeRadiusMed;
 
-    g_Config.resolution_width  = std::max(800, std::min(g_Config.resolution_width, g_DesktopWidth));
-    g_Config.resolution_height = std::max(600, std::min(g_Config.resolution_height, g_DesktopHeight));
-
-    g_WindowedWidth  = g_Config.resolution_width;
-    g_WindowedHeight = g_Config.resolution_height;
-    g_WindowedX      = std::max(0, (g_DesktopWidth - g_WindowedWidth) / 2);
-    g_WindowedY      = std::max(30, (g_DesktopHeight - g_WindowedHeight) / 2);
-
-    // Mantém o mesmo formato de cor do desktop
-    glfwWindowHint(GLFW_RED_BITS, mode->redBits);
-    glfwWindowHint(GLFW_GREEN_BITS, mode->greenBits);
-    glfwWindowHint(GLFW_BLUE_BITS, mode->blueBits);
-    glfwWindowHint(GLFW_AUTO_ICONIFY, GLFW_FALSE);
-
-    GLFWwindow* window = glfwCreateWindow(
-        g_WindowedWidth, g_WindowedHeight,
-        "INF01047 - Branquinho Simulator", NULL, NULL);
-    if (!window)
+    // Janela redimensionável que volta ao último tamanho e posição; em tela cheia, sem borda
+    platform::WindowPlacement placement;
+    placement.width        = g_Config.window_width;
+    placement.height       = g_Config.window_height;
+    placement.x            = g_Config.window_x;
+    placement.y            = g_Config.window_y;
+    placement.has_position = g_Config.window_has_position;
+    placement.maximized    = g_Config.window_maximized;
+    if (!platform::CreateMainWindow("Branquinho: Rota do Vale", placement, g_Config.fullscreen))
     {
-        glfwTerminate();
-        fprintf(stderr, "ERROR: glfwCreateWindow() failed.\n");
+        platform::Shutdown();
         std::exit(EXIT_FAILURE);
     }
+    platform::SetPixelSizeChangedHandler(OnPixelSizeChanged);
 
-    // Registramos os tratadores de eventos de entrada e tamanho de framebuffer
-    glfwSetKeyCallback(window, KeyCallback);
-    glfwSetMouseButtonCallback(window, MouseButtonCallback);
-    glfwSetCursorPosCallback(window, CursorPosCallback);
-    glfwSetScrollCallback(window, ScrollCallback);
-    glfwSetFramebufferSizeCallback(window, FramebufferSizeCallback);
-
-    // Entrada por ações: teclado e controles (SDL3, conexão a quente, mapeamentos extras opcionais)
+    // Entrada por ações: teclado, mouse e controles (conexão a quente, mapeamentos extras opcionais)
     input::Init();
 
     // Cria o dispositivo Vulkan e a swapchain da janela
-    if (!gfx::InitializeDevice(window))
+    if (!gfx::InitializeDevice(platform::GetNativeWindow()))
     {
         fprintf(stderr, "ERROR: falha ao inicializar o Vulkan (ver mensagens acima).\n");
-        glfwTerminate();
+        platform::Shutdown();
         std::exit(EXIT_FAILURE);
     }
+    gfx::SetVsync(g_VsyncEnabled);
 
-    // Exibe e foca a janela antes de aplicar fullscreen (evita que o DWM/Windows reverta o modo ao exibir)
-    if (!g_IsFullscreen)
-        glfwSetWindowPos(window, g_WindowedX, g_WindowedY);
-    glfwShowWindow(window);
-    glfwFocusWindow(window);
-    glfwPollEvents();
-
-    if (g_IsFullscreen)
-        ApplyVideoMode(window, g_Config.resolution_width, g_Config.resolution_height, true);
-    else
-        gfx::SetVsync(g_VsyncEnabled);
-
-    glfwPollEvents();
-
-    // Garante sincronização imediata de viewport, câmera e subsistemas com o framebuffer real
+    // Sincroniza viewport, câmera e subsistemas com o tamanho real da janela
     int fbWidth = 0, fbHeight = 0;
-    glfwGetFramebufferSize(window, &fbWidth, &fbHeight);
-    FramebufferSizeCallback(window, fbWidth, fbHeight);
-    printf("Video: configurado %dx%d (%s), framebuffer real %dx%d\n",
-           g_Config.resolution_width, g_Config.resolution_height,
-           g_IsFullscreen ? "fullscreen" : "janela", fbWidth, fbHeight);
+    platform::GetWindowPixelSize(fbWidth, fbHeight);
+    OnPixelSizeChanged(fbWidth, fbHeight);
+    printf("Video: %s, %dx%d pixels (escala do monitor %.2f)\n",
+           platform::IsFullscreen() ? "tela cheia" : "janela", fbWidth, fbHeight, platform::GetDisplayScale());
 
     // Exibimos informações da GPU no terminal para diagnóstico
     const gfx::DeviceInfo gpu = gfx::GetDeviceInfo();
@@ -277,14 +177,14 @@ int main(int argc, char* argv[])
     // Fase 1: Splash inicial (logos INF e UFRGS em fundo branco, sem barra) por 5s enquanto carrega em segundo plano
     // Durante as telas de abertura só valem os atalhos do sistema (sair, tela cheia)
     auto pumpSplashInput = [&](double dt) {
+        platform::PumpEvents();
         input::Update(dt);
-        HandleSystemActions(window);
-        input::BeginFrame();
+        HandleSystemActions();
     };
 
     const double splash1Start = platform::Now();
     double splash1Last = 0.0;
-    while (!glfwWindowShouldClose(window))
+    while (!platform::QuitRequested())
     {
         const double elapsed = platform::Now() - splash1Start;
         pumpSplashInput(elapsed - splash1Last);
@@ -301,7 +201,7 @@ int main(int argc, char* argv[])
         if (!loader.IsDone())
             loader.PumpGpuUploadStep();
 
-        splash.Present(window, alpha);
+        splash.Present(alpha);
     }
 
     // Fase 2: Segunda splash com barra de carregamento centralizada na parte inferior
@@ -310,7 +210,7 @@ int main(int argc, char* argv[])
     double lastTime           = splash2Start;
     float  displayedProgress  = 0.0f;
 
-    while (!glfwWindowShouldClose(window))
+    while (!platform::QuitRequested())
     {
         const double now = platform::Now();
         const double dt  = std::max(0.0, now - lastTime);
@@ -325,7 +225,9 @@ int main(int argc, char* argv[])
             fprintf(stderr, "ERROR: %s\n", loader.GetError().c_str());
             loader.CancelAndJoin();
             splash.Destroy();
-            glfwTerminate();
+            gfx::ShutdownDevice();
+            input::Shutdown();
+            platform::Shutdown();
             return EXIT_FAILURE;
         }
 
@@ -334,18 +236,19 @@ int main(int argc, char* argv[])
             displayedProgress = std::min(targetProgress, displayedProgress + kMaxBarSpeed * static_cast<float>(dt));
 
         const float alpha = static_cast<float>(std::min(1.0, (now - splash2Start) / kFadeDuration));
-        splash.PresentLoading(window, displayedProgress, alpha);
+        splash.PresentLoading(displayedProgress, alpha);
 
         if (loader.IsDone() && displayedProgress >= 0.799f)
             break;
     }
 
-    if (glfwWindowShouldClose(window))
+    if (platform::QuitRequested())
     {
         loader.CancelAndJoin();
         splash.Destroy();
         gfx::ShutdownDevice();
-        glfwTerminate();
+        input::Shutdown();
+        platform::Shutdown();
         return 0;
     }
 
@@ -359,12 +262,12 @@ int main(int argc, char* argv[])
     // Carrega os postes de iluminação do mapa (ou usa poste de fallback caso o arquivo não exista)
     if (!g_Lighting.LoadStreetLampsFromFile("../../data/terrain/lightpoles.txt"))
         g_Lighting.AddStreetLamp(glm::vec3(-3.2f, 0.0f, -2.0f), 3.14159265f / 2.0f);
-    splash.PresentLoading(window, 0.83f, 1.0f);
+    splash.PresentLoading(0.83f, 1.0f);
 
     // Carrega catálogo e instâncias dos props 3D do cenário (paradas de ônibus, bancos, etc.)
     g_Props.Init("../../data/terrain/props_catalog.txt", "../../data/terrain/props.txt");
     g_Passengers.Init(g_Props, g_Lighting.GetTimeOfDayHours());
-    splash.PresentLoading(window, 0.88f, 1.0f);
+    splash.PresentLoading(0.88f, 1.0f);
 
     // Inicializamos o subsistema de rasterização de fontes para o HUD e o sistema de áudio
     TextRendering_Init();
@@ -372,16 +275,10 @@ int main(int argc, char* argv[])
     g_Audio.SetMuted(g_Config.audio_muted);
     g_Audio.SetVolume(g_Config.audio_volume);
     g_Audio.SetPaused(true);
-    splash.PresentLoading(window, 0.92f, 1.0f);
+    splash.PresentLoading(0.92f, 1.0f);
 
     int curFbW = 800, curFbH = 600;
-    glfwGetFramebufferSize(window, &curFbW, &curFbH);
-    if (g_IsFullscreen && (curFbW != g_Config.resolution_width || curFbH != g_Config.resolution_height))
-    {
-        ApplyVideoMode(window, g_Config.resolution_width, g_Config.resolution_height, true);
-        glfwPollEvents();
-        glfwGetFramebufferSize(window, &curFbW, &curFbH);
-    }
+    platform::GetWindowPixelSize(curFbW, curFbH);
     g_AntiAliasing.Init(curFbW, curFbH);
     {
         const AAMode modes[5] = {
@@ -480,7 +377,7 @@ int main(int argc, char* argv[])
 
     // Pré-aquecimento silencioso da GPU (shaders solares/glare, FBOs e pipeline states) antes do menu inicial
     g_Lighting.WarmupGpu(curFbW, curFbH);
-    splash.PresentLoading(window, 0.96f, 1.0f);
+    splash.PresentLoading(0.96f, 1.0f);
     {
         gfx::SetBlendMode(gfx::BlendMode::Opaque);
         gfx::SetDepthTest(true);
@@ -568,26 +465,24 @@ int main(int argc, char* argv[])
         g_Smoke.Draw(w_view, w_projection, w_cam_pos, g_Lighting, g_Bus, true, w_focus_pos);
         g_Lighting.CaptureSunDepth(g_AntiAliasing.GetActiveSceneTarget(), g_AntiAliasing.GetWidth(), g_AntiAliasing.GetHeight(), w_view, w_projection);
         g_AntiAliasing.EndScenePass();
-        g_Lighting.DrawSunPostEffects(window, w_view, w_projection);
-        g_Lighting.DrawCameraLightGlare(window, w_view, w_projection, w_cam_pos);
+        g_Lighting.DrawSunPostEffects(w_view, w_projection);
+        g_Lighting.DrawCameraLightGlare(w_view, w_projection, w_cam_pos);
         gfx::UseProgram(gfx::ProgramHandle());
         gfx::WaitIdle();
     }
 
     g_Menu.Init(curFbW, curFbH);
-    splash.PresentLoading(window, 1.0f, 1.0f);
+    splash.PresentLoading(1.0f, 1.0f);
 
     // Breve pausa com a barra em 100% mantendo a mesma imagem de fundo antes de exibir o menu inicial
     const double readyHoldStart = platform::Now();
-    while (!glfwWindowShouldClose(window) && (platform::Now() - readyHoldStart) < 0.15)
+    while (!platform::QuitRequested() && (platform::Now() - readyHoldStart) < 0.15)
     {
         pumpSplashInput(0.0);
-        splash.PresentLoading(window, 1.0f, 1.0f);
+        splash.PresentLoading(1.0f, 1.0f);
     }
 
     splash.Destroy();
-    g_SplashActive = false;
-    glfwSetWindowAttrib(window, GLFW_AUTO_ICONIFY, GLFW_TRUE);
 
     // ------------------------------------------------------------------------
     // 3. Configuração do estado global de renderização
@@ -607,22 +502,36 @@ int main(int argc, char* argv[])
     // ------------------------------------------------------------------------
     double prevTime = platform::Now();
 
-    while (!glfwWindowShouldClose(window))
+    while (!platform::QuitRequested())
     {
+        // Eventos do sistema (teclado, mouse, controles, janela)
+        platform::PumpEvents();
+
+        // Minimizada: não há o que desenhar; espera sem consumir CPU nem acumular Δt
+        if (platform::IsMinimized())
+        {
+            g_Audio.SetPaused(true);
+            platform::Sleep(50);
+            prevTime = platform::Now();
+            continue;
+        }
+
         // Atualização da cinemática baseada no tempo decorrido (Delta T)
         double curTime = platform::Now();
         double deltaT = curTime - prevTime;
         prevTime = curTime;
 
-        // Entrada do quadro (eventos entregues no glfwPollEvents do fim do quadro anterior).
-        // Com o menu aberto só valem as ações de UI; fechado, as de jogo (que podem abrir o menu).
+        // Entrada do quadro. Com o menu aberto só valem as ações de UI; fechado, as de jogo
+        // (que podem abrir o menu).
         input::Update(deltaT);
-        HandleSystemActions(window);
+        HandleSystemActions();
         g_Menu.Update(deltaT);
-        if (g_Menu.IsOpen())
-            g_Menu.HandleInput(window);
+        const bool menu_was_open = g_Menu.IsOpen();
+        HandleMouseEvents(menu_was_open);
+        if (menu_was_open)
+            g_Menu.HandleInput();
         else
-            HandleGameplayInput(window);
+            HandleGameplayInput();
 
         // Ao abrir ou fechar o menu, o que estava pressionado não vaza para o outro contexto
         const bool menu_open = g_Menu.IsOpen();
@@ -631,23 +540,19 @@ int main(int argc, char* argv[])
             input::SuppressHeldUntilRelease();
         s_PrevMenuOpen = menu_open;
 
+        // Mouse relativo (cursor oculto e preso) nas câmeras Orbit, Bumper e Driver; cursor
+        // visível nos menus e na câmera livre
+        platform::SetRelativeMouseMode(!menu_open && g_Camera.WantsRelativeMouse());
+
         if (menu_open)
         {
-            if (g_Camera.cursor_captured)
-            {
-                glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
-                g_Camera.cursor_captured      = false;
-                g_Camera.cursor_reset_pending = true;
-                g_Camera.left_button_pressed  = false;
-            }
+            g_Camera.left_button_pressed = false;
             g_Audio.SetPaused(true);
 
             if (g_Menu.IsMainMenuFlow())
             {
-                g_Menu.Render(window);
-                gfx::Present(window);
-                input::BeginFrame();
-                glfwPollEvents();
+                g_Menu.Render();
+                gfx::Present();
                 continue;
             }
         }
@@ -667,16 +572,13 @@ int main(int argc, char* argv[])
             g_Smoke.Update(deltaT, g_Bus);
             g_Camera.UpdateFreeCamera(deltaT, s_FreeMove);
             g_Camera.UpdateOrbitCamera(deltaT, g_Bus);
-            g_Props.Update(window, deltaT, g_Camera, g_Bus);
-            g_TerrainEditor.Update(window, deltaT, g_Camera);
+            g_Props.Update(deltaT, g_Camera, g_Bus);
+            g_TerrainEditor.Update(deltaT, g_Camera);
             g_Water.Update(deltaT);
             if (!g_TerrainEditor.IsActive())
                 g_Lighting.UpdateTime(deltaT);
             g_Passengers.Update(deltaT, g_Lighting.GetTimeOfDayHours(), g_Bus, g_Props);
             g_Bus.UpdateDoors(deltaT); // segue os alvos de porta definidos pelo embarque/desembarque
-
-            // Oculta/captura o cursor nas câmeras Orbit, Bumper e Driver e o libera na câmera Livre
-            g_Camera.ApplyCursorMode(window);
         }
 
         // Atualiza a posição e direção dos faróis frontais e luzes traseiras do ônibus
@@ -869,53 +771,56 @@ int main(int argc, char* argv[])
         g_AntiAliasing.EndScenePass();
 
         // God Rays volumétricos e Lens Flare solar (ocluídos pelo depth) + glare de faróis/postes
-        g_Lighting.DrawSunPostEffects(window, view, projection);
-        g_Lighting.DrawCameraLightGlare(window, view, projection, glm::vec3(cam_pos.x, cam_pos.y, cam_pos.z));
+        g_Lighting.DrawSunPostEffects(view, projection);
+        g_Lighting.DrawCameraLightGlare(view, projection, glm::vec3(cam_pos.x, cam_pos.y, cam_pos.z));
 
         if (menu_open)
         {
             int pauseFbW = 0, pauseFbH = 0;
-            glfwGetFramebufferSize(window, &pauseFbW, &pauseFbH);
+            platform::GetWindowPixelSize(pauseFbW, pauseFbH);
             g_Menu.CaptureAndBlurBackground(pauseFbW, pauseFbH);
-            g_Menu.Render(window);
-            gfx::Present(window);
-            input::BeginFrame();
-            glfwPollEvents();
+            g_Menu.Render();
+            gfx::Present();
             continue;
         }
 
         // Ícones redondos semitransparentes de lotação/espera nas paradas e no ônibus
-        g_Props.DrawStopPassengerBadges(window, view, projection, active_focus_pos, is_free_cam ? 140.0f : 80.0f);
-        g_Bus.DrawPassengerBadge(window, view, projection, g_Camera.IsHudFixedCamera());
-        g_Passengers.DrawNavArrowOverlay(window, view, g_Bus, g_Camera.IsHudFixedCamera());
-        g_Passengers.DrawMissedStopWarning(window, g_Bus);
+        g_Props.DrawStopPassengerBadges(view, projection, active_focus_pos, is_free_cam ? 140.0f : 80.0f);
+        g_Bus.DrawPassengerBadge(view, projection, g_Camera.IsHudFixedCamera());
+        g_Passengers.DrawNavArrowOverlay(view, g_Bus, g_Camera.IsHudFixedCamera());
+        g_Passengers.DrawMissedStopWarning(g_Bus);
 
         // Exibe rótulos "#ID" flutuantes acima dos postes e props próximos quando Modo Debug estiver ativo (F9)
         if (g_DebugMode && g_ShowPoleIDs)
-            g_Lighting.DrawLightPoleIDs(window, view, projection, active_focus_pos, is_free_cam ? 220.0f : 130.0f);
+            g_Lighting.DrawLightPoleIDs(view, projection, active_focus_pos, is_free_cam ? 220.0f : 130.0f);
 
         if (g_DebugMode && (g_ShowPoleIDs || g_Props.IsEditorActive()))
-            g_Props.DrawPropLabels(window, view, projection, active_focus_pos, is_free_cam ? 260.0f : 150.0f);
+            g_Props.DrawPropLabels(view, projection, active_focus_pos, is_free_cam ? 260.0f : 150.0f);
 
         if (g_DebugMode)
         {
-            g_Props.DrawEditorHUD(window);
-            g_TerrainEditor.DrawHUD(window);
-            TextRendering_ShowFramesPerSecond(window);
+            g_Props.DrawEditorHUD();
+            g_TerrainEditor.DrawHUD();
+            TextRendering_ShowFramesPerSecond();
         }
 
-        TextRendering_ShowEngineInfo(window);
+        TextRendering_ShowEngineInfo();
 
-        // Troca os buffers de tela (Double Buffering) para exibir o quadro renderizado
-        gfx::Present(window);
-
-        // Processa eventos da fila do sistema operacional (teclado, mouse, fechar janela)
-        input::BeginFrame();
-        glfwPollEvents();
+        // Termina o quadro e o exibe na janela
+        gfx::Present();
     }
 
     // Sincroniza configurações que podem ter sido alteradas via atalhos e salva em disco
-    g_Config.fullscreen  = g_IsFullscreen;
+    g_Config.fullscreen  = platform::IsFullscreen();
+    {
+        const platform::WindowPlacement wp = platform::GetWindowedPlacement();
+        g_Config.window_width        = wp.width;
+        g_Config.window_height       = wp.height;
+        g_Config.window_x            = wp.x;
+        g_Config.window_y            = wp.y;
+        g_Config.window_has_position = wp.has_position;
+        g_Config.window_maximized    = wp.maximized;
+    }
     g_Config.vsync       = g_VsyncEnabled;
     g_Config.debug_mode  = g_DebugMode;
     g_Config.audio_muted = g_Audio.IsMuted();
@@ -930,7 +835,7 @@ int main(int argc, char* argv[])
     else                                            g_Config.view_distance = 1;
     Config_Save(g_Config);
 
-    // Finalizamos e liberamos recursos de menu, iluminação, áudio, retrovisores, fumaça, água, AA e da GLFW
+    // Finalizamos e liberamos recursos de menu, iluminação, áudio, retrovisores, fumaça, água, AA e da janela
     g_Menu.Destroy();
     g_Props.Destroy();
     DestroyTreeImpostors();
@@ -944,15 +849,16 @@ int main(int argc, char* argv[])
     g_Water.Destroy();
     g_AntiAliasing.Destroy();
     gfx::ShutdownDevice();
-    glfwTerminate();
+    platform::Shutdown();
     return 0;
 }
 
 // ----------------------------------------------------------------------------
-// Implementações dos Callbacks GLFW
+// Janela e mouse
 // ----------------------------------------------------------------------------
 
-void FramebufferSizeCallback(GLFWwindow* window, int width, int height)
+// Tamanho da janela em pixels mudou (redimensionar, tela cheia, mudança de monitor)
+void OnPixelSizeChanged(int width, int height)
 {
     if (width <= 0 || height <= 0)
         return;
@@ -960,7 +866,7 @@ void FramebufferSizeCallback(GLFWwindow* window, int width, int height)
     // Mapeamento das coordenadas normalizadas de dispositivo (NDC) para pixels da tela
     gfx::SetViewport(0, 0, width, height);
 
-    // Atualiza a razão de aspecto da câmera, os FBOs de anti-aliasing, água e menu
+    // Atualiza a razão de aspecto da câmera, os alvos de anti-aliasing, água e menu
     g_Camera.SetScreenRatio(width, height);
     g_AntiAliasing.Resize(width, height);
     g_Water.Resize(width, height);
@@ -968,65 +874,57 @@ void FramebufferSizeCallback(GLFWwindow* window, int width, int height)
     g_Menu.Resize(width, height);
 }
 
-void MouseButtonCallback(GLFWwindow* window, int button, int action, int mods)
+// Eventos de mouse do quadro: menu aberto, ou editores e câmera em jogo
+void HandleMouseEvents(bool menu_open)
 {
-    if (g_SplashActive)
-        return;
-
-    double xpos, ypos;
-    glfwGetCursorPos(window, &xpos, &ypos);
-
-    if (g_Menu.IsOpen())
+    for (const input::MouseEvent& e : input::MouseEvents())
     {
-        g_Menu.OnMouseButton(window, button, action, xpos, ypos);
-        return;
-    }
+        switch (e.type)
+        {
+        case input::MouseEvent::Type::Move:
+            if (menu_open)
+            {
+                g_Menu.OnCursorPos(e.x, e.y);
+                break;
+            }
+            g_Props.OnCursorPos(e.x, e.y);
+            g_TerrainEditor.OnCursorPos(e.x, e.y);
+            g_Camera.OnMouseMotion(e.dx, e.dy);
+            break;
 
-    // Encaminha cliques de mouse para o menu/editor de terreno primeiro; se clicou no menu UI, não gira a câmera
-    if (g_TerrainEditor.IsActive())
-    {
-        if (g_TerrainEditor.OnMouseButton(window, button, action, mods, xpos, ypos, g_Camera))
-            return;
+        case input::MouseEvent::Type::Button:
+            if (menu_open)
+            {
+                g_Menu.OnMouseButton(e.button, e.down, e.x, e.y);
+                break;
+            }
+            // Clique no painel do editor de terreno não gira a câmera
+            if (g_TerrainEditor.IsActive() &&
+                g_TerrainEditor.OnMouseButton(e.button, e.down, e.x, e.y, g_Camera))
+                break;
+            g_Camera.OnMouseButton(e.button, e.down);
+            if (g_Props.IsEditorActive())
+                g_Props.OnMouseButton(e.button, e.down, e.x, e.y, g_Camera, g_Bus);
+            break;
+
+        case input::MouseEvent::Type::Wheel:
+            if (menu_open)
+                g_Menu.OnScroll(e.wheel);
+            else if (g_Props.IsEditorActive() && g_Camera.mode == Camera::Free)
+                g_Props.OnScroll(e.wheel);
+            else if (g_TerrainEditor.IsActive() && g_Camera.mode == Camera::Free)
+                g_TerrainEditor.OnScroll(e.wheel);
+            else
+                g_Camera.OnScroll(0.0, e.wheel);
+            break;
+        }
     }
-    g_Camera.OnMouseButton(button, action, mods, xpos, ypos);
-    if (g_Props.IsEditorActive())
-        g_Props.OnMouseButton(window, button, action, mods, xpos, ypos, g_Camera, g_Bus);
 }
 
-void CursorPosCallback(GLFWwindow* window, double xpos, double ypos)
+// Escala da resolução interna da cena (menu de configurações)
+void ApplyRenderScale(float scale)
 {
-    if (g_SplashActive)
-        return;
-
-    if (g_Menu.IsOpen())
-    {
-        g_Menu.OnCursorPos(window, xpos, ypos);
-        return;
-    }
-
-    // Encaminha a movimentação do cursor para atualizar ângulos theta/phi da câmera Look-At e raycast do editor
-    g_Props.OnCursorPos(xpos, ypos);
-    g_TerrainEditor.OnCursorPos(xpos, ypos);
-    g_Camera.OnCursorPos(xpos, ypos);
-}
-
-void ScrollCallback(GLFWwindow* window, double xoffset, double yoffset)
-{
-    if (g_SplashActive)
-        return;
-
-    if (g_Menu.IsOpen())
-    {
-        g_Menu.OnScroll(yoffset);
-        return;
-    }
-
-    if (g_Props.IsEditorActive() && g_Camera.mode == Camera::Free)
-        g_Props.OnScroll(window, yoffset);
-    else if (g_TerrainEditor.IsActive() && g_Camera.mode == Camera::Free)
-        g_TerrainEditor.OnScroll(yoffset);
-    else
-        g_Camera.OnScroll(xoffset, yoffset);
+    g_Config.render_scale = SnapRenderScale(scale);
 }
 
 void ApplyReflectionQuality(int quality)
@@ -1081,164 +979,27 @@ void ApplyDebugMode(bool enabled)
     printf("Modo Debug: %s\n", g_DebugMode ? "ATIVADO" : "DESATIVADO");
 }
 
-static int FindBestRefreshRate(GLFWmonitor* monitor, int width, int height, int preferredRefresh)
+// Tela cheia sem borda <-> janela (Alt+Enter e menu)
+void ToggleFullscreen()
 {
-    if (!monitor)
-        return GLFW_DONT_CARE;
-
-    int vmCount = 0;
-    const GLFWvidmode* modes = glfwGetVideoModes(monitor, &vmCount);
-    int bestRefresh = -1;
-    for (int i = 0; i < vmCount; ++i)
-    {
-        if (modes[i].width == width && modes[i].height == height)
-        {
-            if (modes[i].refreshRate == preferredRefresh)
-                return preferredRefresh;
-            if (modes[i].refreshRate > bestRefresh)
-                bestRefresh = modes[i].refreshRate;
-        }
-    }
-    return (bestRefresh > 0) ? bestRefresh : GLFW_DONT_CARE;
-}
-
-void ApplyVideoMode(GLFWwindow* window, int width, int height, bool fullscreen)
-{
-    width  = std::max(800, std::min(width, g_DesktopWidth));
-    height = std::max(600, std::min(height, g_DesktopHeight));
-
-    g_Config.resolution_width  = width;
-    g_Config.resolution_height = height;
-    g_Config.fullscreen        = fullscreen;
-    g_IsFullscreen             = fullscreen;
-
-    GLFWmonitor* monitor = glfwGetPrimaryMonitor();
-    const GLFWvidmode* mode = glfwGetVideoMode(monitor);
-
-    if (fullscreen)
-    {
-        int targetRefresh = FindBestRefreshRate(monitor, width, height, mode ? mode->refreshRate : GLFW_DONT_CARE);
-        // Com VK_EXT_full_screen_exclusive a swapchain é criada com DISALLOWED e o modo pode ser
-        // trocado direto (src/gfx/vulkan/device.cpp). Sem a extensão, o "fullscreen exclusive"
-        // automático do driver restauraria o modo antigo: passar antes pelo modo janela faz o
-        // driver soltar o monitor.
-        if (gfx::FullscreenModeChangeNeedsWindowedStep() &&
-            glfwGetWindowMonitor(window) != nullptr && mode && (mode->width != width || mode->height != height))
-            glfwSetWindowMonitor(window, nullptr, g_WindowedX, g_WindowedY, g_WindowedWidth, g_WindowedHeight, 0);
-        glfwSetWindowMonitor(window, monitor, 0, 0, width, height, targetRefresh);
-    }
-    else
-    {
-        g_WindowedWidth  = width;
-        g_WindowedHeight = height;
-        g_WindowedX      = std::max(0, (g_DesktopWidth - width) / 2);
-        g_WindowedY      = std::max(30, (g_DesktopHeight - height) / 2);
-        glfwSetWindowMonitor(window, nullptr, g_WindowedX, g_WindowedY, width, height, 0);
-    }
-
-    // Reaplica V-Sync, pois alguns drivers resetam ao trocar de modo
-    gfx::SetVsync(g_VsyncEnabled);
-
-    int fbW = 0, fbH = 0;
-    glfwGetFramebufferSize(window, &fbW, &fbH);
-    FramebufferSizeCallback(window, fbW, fbH);
-}
-
-void ToggleFullscreen(GLFWwindow* window)
-{
-    ApplyVideoMode(window, g_Config.resolution_width, g_Config.resolution_height, !g_IsFullscreen);
+    platform::SetFullscreen(!platform::IsFullscreen());
+    g_Config.fullscreen = platform::IsFullscreen();
     Config_Save(g_Config);
-}
-
-// Tecla da GLFW -> tecla física do jogo
-static input::Key TranslateGlfwKey(int key)
-{
-    using input::Key;
-    if (key >= GLFW_KEY_A && key <= GLFW_KEY_Z)       return (Key)((int)Key::A + (key - GLFW_KEY_A));
-    if (key >= GLFW_KEY_0 && key <= GLFW_KEY_9)       return (Key)((int)Key::Num0 + (key - GLFW_KEY_0));
-    if (key >= GLFW_KEY_F1 && key <= GLFW_KEY_F12)    return (Key)((int)Key::F1 + (key - GLFW_KEY_F1));
-    if (key >= GLFW_KEY_KP_0 && key <= GLFW_KEY_KP_9) return (Key)((int)Key::Kp0 + (key - GLFW_KEY_KP_0));
-    switch (key)
-    {
-    case GLFW_KEY_ESCAPE:        return Key::Escape;
-    case GLFW_KEY_ENTER:         return Key::Enter;
-    case GLFW_KEY_SPACE:         return Key::Space;
-    case GLFW_KEY_TAB:           return Key::Tab;
-    case GLFW_KEY_BACKSPACE:     return Key::Backspace;
-    case GLFW_KEY_DELETE:        return Key::Delete;
-    case GLFW_KEY_INSERT:        return Key::Insert;
-    case GLFW_KEY_HOME:          return Key::Home;
-    case GLFW_KEY_END:           return Key::End;
-    case GLFW_KEY_PAGE_UP:       return Key::PageUp;
-    case GLFW_KEY_PAGE_DOWN:     return Key::PageDown;
-    case GLFW_KEY_UP:            return Key::Up;
-    case GLFW_KEY_DOWN:          return Key::Down;
-    case GLFW_KEY_LEFT:          return Key::Left;
-    case GLFW_KEY_RIGHT:         return Key::Right;
-    case GLFW_KEY_LEFT_SHIFT:    return Key::LeftShift;
-    case GLFW_KEY_RIGHT_SHIFT:   return Key::RightShift;
-    case GLFW_KEY_LEFT_CONTROL:  return Key::LeftCtrl;
-    case GLFW_KEY_RIGHT_CONTROL: return Key::RightCtrl;
-    case GLFW_KEY_LEFT_ALT:      return Key::LeftAlt;
-    case GLFW_KEY_RIGHT_ALT:     return Key::RightAlt;
-    case GLFW_KEY_KP_ADD:        return Key::KpAdd;
-    case GLFW_KEY_KP_SUBTRACT:   return Key::KpSubtract;
-    case GLFW_KEY_KP_MULTIPLY:   return Key::KpMultiply;
-    case GLFW_KEY_KP_DIVIDE:     return Key::KpDivide;
-    case GLFW_KEY_KP_ENTER:      return Key::KpEnter;
-    case GLFW_KEY_KP_DECIMAL:    return Key::KpDecimal;
-    case GLFW_KEY_MINUS:         return Key::Minus;
-    case GLFW_KEY_EQUAL:         return Key::Equals;
-    case GLFW_KEY_LEFT_BRACKET:  return Key::LeftBracket;
-    case GLFW_KEY_RIGHT_BRACKET: return Key::RightBracket;
-    case GLFW_KEY_BACKSLASH:     return Key::Backslash;
-    case GLFW_KEY_SEMICOLON:     return Key::Semicolon;
-    case GLFW_KEY_APOSTROPHE:    return Key::Apostrophe;
-    case GLFW_KEY_GRAVE_ACCENT:  return Key::Grave;
-    case GLFW_KEY_COMMA:         return Key::Comma;
-    case GLFW_KEY_PERIOD:        return Key::Period;
-    case GLFW_KEY_SLASH:         return Key::Slash;
-    default:                     return Key::Unknown;
-    }
-}
-
-// Caractere da tecla no layout atual (um caractere ASCII; o teclado numérico fica de fora)
-static char32_t GlfwKeySym(int key, int scancode)
-{
-    if (key >= GLFW_KEY_KP_0 && key <= GLFW_KEY_KP_EQUAL)
-        return 0;
-    const char* name = glfwGetKeyName(key, scancode);
-    if (name == nullptr || name[0] == '\0' || name[1] != '\0' || (unsigned char)name[0] >= 0x80)
-        return 0;
-    char c = name[0];
-    if (c >= 'A' && c <= 'Z')
-        c = (char)(c - 'A' + 'a');
-    return (char32_t)c;
-}
-
-void KeyCallback(GLFWwindow* /*window*/, int key, int scancode, int action, int /*mods*/)
-{
-    input::KeyEvent e;
-    e.key    = TranslateGlfwKey(key);
-    e.sym    = GlfwKeySym(key, scancode);
-    e.down   = (action != GLFW_RELEASE);
-    e.repeat = (action == GLFW_REPEAT);
-    input::OnKeyEvent(e);
 }
 
 // Atalhos do sistema, válidos em qualquer tela (inclusive na abertura): Shift+Esc fecha o jogo
 // (Alt+F4 também, pelo sistema) e Alt+Enter alterna entre tela cheia e janela
-void HandleSystemActions(GLFWwindow* window)
+void HandleSystemActions()
 {
     using input::Action;
     if (input::Pressed(Action::Quit))
-        glfwSetWindowShouldClose(window, GLFW_TRUE);
+        platform::RequestQuit();
     if (input::Pressed(Action::ToggleFullscreen))
-        ToggleFullscreen(window);
+        ToggleFullscreen();
 }
 
 // Comandos de jogo (menu fechado)
-void HandleGameplayInput(GLFWwindow* /*window*/)
+void HandleGameplayInput()
 {
     using input::Action;
     using input::Key;
@@ -1420,15 +1181,10 @@ void HandleGameplayInput(GLFWwindow* /*window*/)
     }
 }
 
-void ErrorCallback(int error, const char* description)
-{
-    fprintf(stderr, "ERROR: GLFW: %s\n", description);
-}
-
 // ----------------------------------------------------------------------------
 // Medição e Exibição da Taxa de Quadros por Segundo (Frames Per Second - FPS)
 // ----------------------------------------------------------------------------
-void TextRendering_ShowFramesPerSecond(GLFWwindow* window)
+void TextRendering_ShowFramesPerSecond()
 {
     static float old_seconds = (float)platform::Now();
     static int   ellapsed_frames = 0;
@@ -1451,23 +1207,23 @@ void TextRendering_ShowFramesPerSecond(GLFWwindow* window)
 
     numchars = snprintf(buffer, sizeof(buffer), "%.1f fps [VSync %s]", current_fps, g_VsyncEnabled ? "ON" : "OFF");
 
-    float lineheight = TextRendering_LineHeight(window);
-    float charwidth = TextRendering_CharWidth(window);
+    float lineheight = TextRendering_LineHeight();
+    float charwidth = TextRendering_CharWidth();
 
-    TextRendering_PrintString(window, buffer, 1.0f - (numchars + 1) * charwidth, 1.0f - lineheight, 1.0f);
+    TextRendering_PrintString(buffer, 1.0f - (numchars + 1) * charwidth, 1.0f - lineheight, 1.0f);
 
     char aa_buf[48];
     int  aa_len = snprintf(aa_buf, sizeof(aa_buf), "AA: %s (F12)", g_AntiAliasing.GetModeLabel());
-    TextRendering_PrintString(window, aa_buf, 1.0f - (aa_len + 1) * charwidth, 1.0f - 2.0f * lineheight, 1.0f);
+    TextRendering_PrintString(aa_buf, 1.0f - (aa_len + 1) * charwidth, 1.0f - 2.0f * lineheight, 1.0f);
 }
 
 // ----------------------------------------------------------------------------
 // Exibição do estado do motor (RPM, marcha do câmbio automático e som)
 // ----------------------------------------------------------------------------
-void TextRendering_ShowEngineInfo(GLFWwindow* window)
+void TextRendering_ShowEngineInfo()
 {
-    float lineheight = TextRendering_LineHeight(window);
-    float charwidth  = TextRendering_CharWidth(window);
+    float lineheight = TextRendering_LineHeight();
+    float charwidth  = TextRendering_CharWidth();
 
     float next_hud_row = g_DebugMode ? 3.0f : 1.0f;
 
@@ -1489,26 +1245,26 @@ void TextRendering_ShowEngineInfo(GLFWwindow* window)
         case BusAudio::Stopping:
         case BusAudio::Off:      len = snprintf(buf, sizeof(buf), "Motor: desligado (E)");  break;
     }
-    TextRendering_PrintString(window, buf, 1.0f - (len + 1) * charwidth, 1.0f - next_hud_row * lineheight, 1.0f);
+    TextRendering_PrintString(buf, 1.0f - (len + 1) * charwidth, 1.0f - next_hud_row * lineheight, 1.0f);
     next_hud_row += 1.0f;
 
     const char* sound = !g_Audio.HasDevice() ? "Som: indisponivel" : (g_Audio.IsMuted() ? "Som: MUDO (M)" : "Som: ON (M)");
     len = (int)strlen(sound);
-    TextRendering_PrintString(window, sound, 1.0f - (len + 1) * charwidth, 1.0f - next_hud_row * lineheight, 1.0f);
+    TextRendering_PrintString(sound, 1.0f - (len + 1) * charwidth, 1.0f - next_hud_row * lineheight, 1.0f);
     next_hud_row += 1.0f;
 
     char time_buf[64];
     std::string time_str = g_Lighting.GetFormattedTime();
     int time_len = snprintf(time_buf, sizeof(time_buf), "Hora: %s [%s] (T)",
                             time_str.c_str(), g_Lighting.GetTimeModeLabel());
-    TextRendering_PrintString(window, time_buf, 1.0f - (time_len + 1) * charwidth, 1.0f - next_hud_row * lineheight, 1.0f);
+    TextRendering_PrintString(time_buf, 1.0f - (time_len + 1) * charwidth, 1.0f - next_hud_row * lineheight, 1.0f);
     next_hud_row += 1.0f;
 
     if (g_Bus.handbrake_engaged)
     {
         const char* hb = "Freio de mao: ON (Espaco)";
         int hb_len = (int)strlen(hb);
-        TextRendering_PrintString(window, hb, 1.0f - (hb_len + 1) * charwidth, 1.0f - next_hud_row * lineheight, 1.0f);
+        TextRendering_PrintString(hb, 1.0f - (hb_len + 1) * charwidth, 1.0f - next_hud_row * lineheight, 1.0f);
         next_hud_row += 1.0f;
     }
 
@@ -1531,56 +1287,7 @@ void TextRendering_ShowEngineInfo(GLFWwindow* window)
         {
             stop_len = snprintf(stop_buf, sizeof(stop_buf), "Na parada: #%d", g_Bus.stop_status.stop_id);
         }
-        TextRendering_PrintString(window, stop_buf, 1.0f - (stop_len + 1) * charwidth, 1.0f - next_hud_row * lineheight, 1.0f);
+        TextRendering_PrintString(stop_buf, 1.0f - (stop_len + 1) * charwidth, 1.0f - next_hud_row * lineheight, 1.0f);
     }
 }
 
-// ----------------------------------------------------------------------------
-// Ajusta o diretório de trabalho para a pasta onde está o executável.
-// Os headers do sistema ficam no fim do arquivo para que suas macros
-// (ex.: min/max, near/far, PlaySound) não interfiram no restante do código.
-// ----------------------------------------------------------------------------
-#if defined(_WIN32)
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-
-void SetWorkingDirectoryToExecutable()
-{
-    wchar_t path[MAX_PATH];
-    DWORD len = GetModuleFileNameW(NULL, path, MAX_PATH);
-    if (len == 0 || len >= MAX_PATH)
-        return;
-    while (len > 0 && path[len - 1] != L'\\' && path[len - 1] != L'/')
-        --len;
-    if (len == 0)
-        return;
-    path[len] = L'\0';
-    if (!SetCurrentDirectoryW(path))
-        fprintf(stderr, "WARNING: nao foi possivel mudar o diretorio de trabalho para a pasta do executavel.\n");
-}
-#elif defined(__linux__)
-#include <unistd.h>
-#include <climits>
-
-void SetWorkingDirectoryToExecutable()
-{
-    char path[PATH_MAX];
-    ssize_t len = readlink("/proc/self/exe", path, sizeof(path) - 1);
-    if (len <= 0)
-        return;
-    path[len] = '\0';
-    char* slash = strrchr(path, '/');
-    if (slash == NULL)
-        return;
-    *slash = '\0';
-    if (chdir(path) != 0)
-        fprintf(stderr, "WARNING: nao foi possivel mudar o diretorio de trabalho para a pasta do executavel.\n");
-}
-#else
-void SetWorkingDirectoryToExecutable() {}
-#endif

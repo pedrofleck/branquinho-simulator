@@ -13,7 +13,6 @@ class BusPhysics;
 
 struct ObjModel;    // declaração antecipada no lugar de #include "scene.h"
 struct SceneObject; // declaração antecipada no lugar de #include "scene.h"
-struct GLFWwindow;
 
 // Classe que encapsula o estado e a renderização do ônibus
 class Bus
@@ -210,7 +209,6 @@ public:
 
     // Renderiza o ícone redondo flutuante com a lotação atual do ônibus
     void DrawPassengerBadge(
-        GLFWwindow*      window,
         const glm::mat4& view,
         const glm::mat4& projection,
         bool             is_bumper_cam

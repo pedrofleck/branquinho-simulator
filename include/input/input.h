@@ -13,18 +13,21 @@
 // modificador ficam inativas com Ctrl ou Alt pressionado (Ctrl+S dos editores
 // não freia o ônibus, Alt+Enter não confirma no menu).
 //
-// Ciclo por quadro: BeginFrame() antes de entregar os eventos do quadro,
-// OnKeyEvent() para cada evento de tecla, Update(dt) depois (lê o controle e
-// calcula as ações); então o jogo consulta.
+// Ciclo por quadro: platform::PumpEvents() chama BeginFrame() e entrega cada
+// evento da SDL a HandleEvent(); depois Update(dt) lê o controle e calcula as
+// ações, e o jogo consulta.
 //
 // Ferramentas de teclado e mouse (editores F4/F5, teclas F de debug) usam as
 // teclas cruas: KeyDown/KeyPressed e a lista de eventos do quadro (KeyEvents).
+// O mouse (menus, editores, câmera) chega pela lista MouseEvents(), em pixels.
 // ============================================================================
 
 #include <cstdint>
 #include <vector>
 
 #include <glm/vec2.hpp>
+
+union SDL_Event;
 
 namespace input
 {
@@ -62,6 +65,20 @@ struct KeyEvent
     bool          down   = false;        // pressionou (true) ou soltou (false)
     bool          repeat = false;        // repetição automática do sistema com a tecla segurada
     std::uint8_t  mods   = ModNone;      // modificadores no momento do evento
+};
+
+enum class MouseButton : std::uint8_t { Left, Right, Middle, Count };
+
+struct MouseEvent
+{
+    enum class Type : std::uint8_t { Move, Button, Wheel };
+    Type         type   = Type::Move;
+    MouseButton  button = MouseButton::Left; // Button
+    bool         down   = false;             // Button: pressionou (true) ou soltou
+    float        x = 0.0f, y = 0.0f;         // posição do cursor em pixels (origem no canto superior esquerdo)
+    float        dx = 0.0f, dy = 0.0f;       // Move: deslocamento em pixels (vale também com o mouse relativo)
+    float        wheel  = 0.0f;              // Wheel: cliques da roda (+ = para cima / afastar do usuário)
+    std::uint8_t mods   = 0;                 // modificadores no momento do evento
 };
 
 enum class Action : std::uint8_t
@@ -105,14 +122,16 @@ enum class Action : std::uint8_t
     Count
 };
 
-// Inicializa a entrada (subsistema de gamepad da SDL) e encerra
+// Inicializa a entrada (mapeamentos de controles; a SDL já foi iniciada pela plataforma) e encerra
 void Init();
 void Shutdown();
 
 // ----- Ciclo do quadro -----
-void BeginFrame();                      // limpa as bordas do quadro anterior (antes dos eventos)
-void OnKeyEvent(const KeyEvent& event); // entrega um evento de tecla da janela
-void Update(double deltaT);             // lê o controle e calcula as ações (depois dos eventos)
+void BeginFrame();                          // limpa as bordas do quadro anterior (antes dos eventos)
+void HandleEvent(const SDL_Event& event);   // teclado, mouse e conexão de controles
+void OnKeyEvent(const KeyEvent& event);     // entrega um evento de tecla já traduzido
+void OnMouseEvent(const MouseEvent& event); // entrega um evento de mouse já traduzido
+void Update(double deltaT);                 // lê o controle e calcula as ações (depois dos eventos)
 
 // ----- Ações -----
 float Value(Action action);     // eixo: 0..1 (ou -1..1 em Steer); botões: 0 ou 1
@@ -136,6 +155,11 @@ bool         KeyDown(Key key);
 bool         KeyPressed(Key key);            // pressionada neste quadro (sem repetição)
 std::uint8_t Mods();                         // modificadores pressionados agora
 const std::vector<KeyEvent>& KeyEvents();    // eventos de tecla deste quadro, em ordem
+
+// ----- Mouse -----
+const std::vector<MouseEvent>& MouseEvents(); // eventos de mouse deste quadro, em ordem
+glm::vec2 MousePosition();                    // posição atual do cursor em pixels
+bool      MouseDown(MouseButton button);
 
 // ----- Controle -----
 bool GamepadConnected();
