@@ -36,7 +36,7 @@ O jogo foi feito com muito trabalho manual, mas, contou com o uso de IAs generat
 - **Shift + Esc / Alt + F4:** fecha o jogo imediatamente.
 
 ### Controle (Xbox e genéricos)
-Controles de Xbox e os demais reconhecidos pela GLFW (banco SDL_GameControllerDB embutido) usam o layout abaixo; podem ser conectados com o jogo aberto. Joysticks sem mapeamento usam um layout genérico (eixos 0/1 e 2/3 como analógicos, botões na ordem A, B, X, Y, LB, RB, LT, RT, Back, Start). Mapeamentos extras podem ser colocados em `data/input/gamecontrollerdb.txt`.
+Lidos pela SDL3. Controles de Xbox, PlayStation, Switch Pro e os demais reconhecidos pela SDL usam o layout abaixo, pela posição dos botões (A = botão de baixo, B = da direita, X = da esquerda, Y = de cima); podem ser conectados com o jogo aberto. Joysticks sem mapeamento usam um layout genérico (eixos 0/1 e 2/3 como analógicos, 4/5 como gatilhos, botões na ordem A, B, X, Y, LB, RB, LT, RT, Back, Start, L3, R3). Mapeamentos extras podem ser colocados em `data/input/gamecontrollerdb.txt` (formato do SDL_GameControllerDB).
 
 - **RT / LT:** acelerador e freio analógicos (em ré, `LT` acelera para trás e `RT` freia), como `W`/`S`.
 - **Analógico esquerdo:** direção analógica.

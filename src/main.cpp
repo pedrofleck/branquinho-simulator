@@ -213,7 +213,7 @@ int main(int argc, char* argv[])
     glfwSetScrollCallback(window, ScrollCallback);
     glfwSetFramebufferSizeCallback(window, FramebufferSizeCallback);
 
-    // Controles de Xbox e genéricos (conexão a quente, mapeamentos extras opcionais)
+    // Controles de Xbox e genéricos pela SDL3 (conexão a quente, mapeamentos extras opcionais)
     g_Gamepad.Init();
 
     // Cria o dispositivo Vulkan e a swapchain da janela
@@ -906,6 +906,7 @@ int main(int argc, char* argv[])
     g_Lighting.Destroy();
     gfx::DestroySharedUniformBuffers();
     g_Audio.Shutdown();
+    g_Gamepad.Shutdown();
     g_Mirrors.Destroy();
     g_Smoke.Destroy();
     g_Water.Destroy();

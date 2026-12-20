@@ -29,7 +29,7 @@ set(SOURCES
   src/ducks.cpp         # Patos nadando em rotas de Bézier cúbica na represa (interagem com os ripples da água)
   src/menu.cpp          # Menu inicial, menu em jogo (pause) com blur e tela de configurações
   src/config.cpp        # Persistência de configurações em Documentos/Branquinho/settings.cfg
-  src/gamepad.cpp       # Controles de Xbox e genéricos (API de gamepad da GLFW)
+  src/gamepad.cpp       # Controles de Xbox e genéricos (subsistema de gamepad da SDL3)
 
   # Camada gráfica (gfx::), parte comum aos backends
   src/gfx/shader_source.cpp  # Leitura dos shaders de arquivo (#include)
@@ -329,6 +329,46 @@ else()
   set(BRANQUINHO_JOLT_TARGET Jolt)
 endif()
 
+# =============================================================================
+# SDL 3.4.22 (zlib): só os controles (src/gamepad.cpp): gamepads, joysticks, vibração e
+# força (haptic) para volantes. A janela, o teclado e o mouse continuam na GLFW, então os
+# subsistemas de vídeo, áudio, render, GPU, câmera, diálogos e bandeja ficam desligados.
+# Compilada estática, como o resto do executável.
+# =============================================================================
+if(BRANQUINHO_USE_SYSTEM_DEPS)
+  find_package(SDL3 CONFIG REQUIRED)
+  set(BRANQUINHO_SDL_TARGET SDL3::SDL3)
+else()
+  set(SDL_SHARED       OFF CACHE BOOL "" FORCE)
+  set(SDL_STATIC       ON  CACHE BOOL "" FORCE)
+  set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
+  set(SDL_TESTS        OFF CACHE BOOL "" FORCE)
+  set(SDL_EXAMPLES     OFF CACHE BOOL "" FORCE)
+  set(SDL_INSTALL      OFF CACHE BOOL "" FORCE)
+  foreach(_sdl_off SDL_VIDEO SDL_GPU SDL_RENDER SDL_CAMERA SDL_DIALOG SDL_TRAY
+                   SDL_DBUS SDL_IBUS SDL_LIBURING SDL_PIPEWIRE)
+    set(${_sdl_off} OFF CACHE BOOL "" FORCE)
+  endforeach()
+  foreach(_sdl_on SDL_JOYSTICK SDL_HAPTIC SDL_HIDAPI SDL_SENSOR SDL_POWER)
+    set(${_sdl_on} ON CACHE BOOL "" FORCE)
+  endforeach()
+  if(WIN32)
+    # O DirectInput (joysticks genéricos e força dos volantes) depende de SDL_DIRECTX, que a SDL
+    # só oferece com o áudio ou o vídeo compilados. O áudio da SDL é compilado só por isso e
+    # nunca é inicializado (o som do jogo é do miniaudio).
+    set(SDL_AUDIO   ON CACHE BOOL "" FORCE)
+    set(SDL_DIRECTX ON CACHE BOOL "" FORCE)
+  else()
+    set(SDL_AUDIO OFF CACHE BOOL "" FORCE)
+  endif()
+  FetchContent_Declare(SDL3
+    URL      https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-3.4.22.zip
+    URL_HASH SHA256=a1835e60125cce9a84ebc6f8cc45895b548d6d4303ff6a35567440b21d3d0fe8
+  )
+  FetchContent_MakeAvailable(SDL3)
+  set(BRANQUINHO_SDL_TARGET SDL3::SDL3-static)
+endif()
+
 set(THREADS_PREFER_PTHREAD_FLAG ON)
 find_package(Threads REQUIRED)
 
@@ -350,6 +390,7 @@ target_link_libraries(${EXECUTABLE_NAME} PRIVATE
   glfw
   glm::glm
   ${BRANQUINHO_JOLT_TARGET}
+  ${BRANQUINHO_SDL_TARGET}
   Threads::Threads
   ${CMAKE_DL_LIBS}
 )
