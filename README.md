@@ -227,7 +227,7 @@ Veja mais em [docs/PROP_EDITOR_GUIDE.md](docs/PROP_EDITOR_GUIDE.md) e [docs/TERR
 * **Vegetação complementar (`data/trees/`):** `anthurium` (`anthurium_botany_01_1k`) e `palm_tree` (`realistic-palm-tree-4-free`).
 * **Texturas do terreno e HDRIs do céu (`data/textures/`, `data/terrain/`, `data/sky/`):** texturas base (`rocky_terrain_02`, `red_brick` listadas em `data/textures/FONTES.txt`), conjuntos PBR do terreno (albedo, normal e ARM) e mapas HDRI de céu diurno, pôr do sol e crepúsculo obtidos do [Poly Haven](https://polyhaven.com/) (licença CC0).
 * **Mapa estelar do céu noturno (`data/sky/starmap_nasa.hdr`):** mapa estelar da NASA (domínio público).
-* **Modelo e sons do ônibus (`data/branquinho_v2/`):** Mascarello Gran Midi 2005 (VW 17-230 EOD) adaptado de pacote comunitário do OMSI 2 para uso acadêmico, com identidade visual do circular "Branquinho" da UFRGS.
+* **Modelo e sons do ônibus (`data/branquinho/`):** Mascarello Gran Midi 2005 (VW 17-230 EOD) adaptado de pacote comunitário do OMSI 2 para uso acadêmico, com identidade visual do circular "Branquinho" da UFRGS.
 * **Pato na represa (`data/duck/`):** modelo `duck.obj` com textura `mallard-hen.jpg`.
 * **Prédios e estruturas do Campus do Vale:** pórtico, RU6, IPH, LAMEF, prédio do Vale, paradas, ponte/barragem, guarda-peitos, cercas e letreiro UFRGS modelados pela dupla.
 * **Bibliotecas e código-base:** template da disciplina ([cgvis-base-trabalho-final](https://github.com/cgvis-inf-ufrgs/cgvis-base-trabalho-final)), `GLFW`, `GLM`, `volk`, `vk-bootstrap`, `Vulkan Memory Allocator`, `glslang`, `Jolt Physics`, `tiny_obj_loader`, `stb_image`, `miniaudio` (MIT-0 / domínio público) e fontes bitmap adaptadas de `freetype-gl`.

@@ -69,7 +69,7 @@ O ponto ideal para o *Branquinho* é **Rasterização Híbrida + `VK_KHR_ray_que
 
 Revisando a seção de créditos do [README.md](README.md#L212-L221), a maior parte está livre (Poly Haven CC0, mapa NASA domínio público, árvores CC-BY-4.0, prédios autorais da dupla, bibliotecas MIT/zlib). **Há 3 itens que exigem atenção antes de distribuir como jogo independente fora da UFRGS:**
 
-1. **Pacote do ônibus e sons derivados de mod do OMSI 2 (`data/branquinho_v2/`):** mods da comunidade OMSI 2 quase nunca têm licença livre para redistribuição em outros jogos ("uso acadêmico" é tolerado em aula, publicação pública não). Será necessário **obter permissão explícita por escrito dos autores originais** ou **substituir gradualmente** por modelagem e gravações próprias / bancos CC0.
+1. **Pacote do ônibus e sons derivados de mod do OMSI 2 (`data/branquinho/`):** mods da comunidade OMSI 2 quase nunca têm licença livre para redistribuição em outros jogos ("uso acadêmico" é tolerado em aula, publicação pública não). Será necessário **obter permissão explícita por escrito dos autores originais** ou **substituir gradualmente** por modelagem e gravações próprias / bancos CC0.
 2. **Modelos e animações do Mixamo (para pedestres):** a licença da Adobe permite usar personagens/animações exportados dentro de jogos lançados, mas **proíbe redistribuir os arquivos crus como pacote de assets open-source** num repositório Git público. Se o repositório continuar público, mantenha esses binários fora do Git ou use personagens **MakeHuman / MPFB2 (CC0)** + animações livres.
 3. **Marca e identidade visual da UFRGS:** para lançamento público oficial, vale consultar a comunicação/SECOM da UFRGS ou manter uma opção configurável de identidade alternativa.
 

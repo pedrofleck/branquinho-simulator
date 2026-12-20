@@ -5839,7 +5839,7 @@ struct SceneAsyncLoader::Impl
             if (cancelled()) { cpu_done.store(true); return; }
 
             // 5. Modelo do ônibus Mascarello Gran Midi (Branquinho v2)
-            bus_model.reset(new ObjModel("../../data/branquinho_v2/branquinho_v2.obj"));
+            bus_model.reset(new ObjModel("../../data/branquinho/branquinho.obj"));
             progress.store(0.76f);
             if (cancelled()) { cpu_done.store(true); return; }
 

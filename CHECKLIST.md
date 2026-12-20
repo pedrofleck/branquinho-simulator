@@ -9,7 +9,7 @@ Legenda: ✅ feito · 🟡 parcial · ⬜ pendente
 ## 1. Requisitos da especificação
 
 ### Malhas poligonais complexas
-- [x] ✅ Ônibus Mascarello Gran Midi com interior (`data/branquinho_v2`)
+- [x] ✅ Ônibus Mascarello Gran Midi com interior (`data/branquinho`)
 - [x] ✅ Cenário do Campus do Vale: prédios, pórtico e props (`props.txt`, `props_catalog.txt`)
 
 ### Transformações geométricas controladas pelo usuário

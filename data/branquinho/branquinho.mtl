@@ -1,4 +1,4 @@
-# Blender 5.3.1 MTL File: 'branquinho_v2.blend'
+# Blender 5.3.1 MTL File: 'branquinho.blend'
 # www.blender.org
 
 newmtl -140
@@ -19,7 +19,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/17230od.png
+map_Kd textures/17230od.png
 
 newmtl Adesivo-prefixo
 Ns 250.000000
@@ -28,8 +28,8 @@ Ks 0.500000 0.500000 0.500000
 Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 illum 2
-map_Kd Texture/Adesivo-Prefixo.png
-map_d Texture/Adesivo-Prefixo.png
+map_Kd textures/adesivo-prefixo.png
+map_d textures/adesivo-prefixo.png
 
 newmtl Adesivos.png-110
 Ns 1000.000000
@@ -39,17 +39,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/adesivos.png
-
-newmtl Adesivos.png-113
-Ns 1000.000000
-Ka 1.000000 1.000000 1.000000
-Ks 0.000000 0.000000 0.000000
-Ke 0.000000 0.000000 0.000000
-Ni 1.500000
-d 1.000000
-illum 1
-map_Kd texture/adesivos.png
+map_Kd textures/adesivos.png
 
 newmtl Adesivos.png-157
 Ns 1000.000000
@@ -58,8 +48,8 @@ Ks 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/adesivos.png
-map_Ke texture/adesivos.png
+map_Kd textures/adesivos.png
+map_Ke textures/adesivos.png
 
 newmtl Adesivos.png-158
 Ns 1000.000000
@@ -69,7 +59,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/adesivos.png
+map_Kd textures/adesivos.png
 
 newmtl Adesivos.png-163
 Ns 1000.000000
@@ -79,7 +69,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/adesivos.png
+map_Kd textures/adesivos.png
 
 newmtl Adesivos.png-168
 Ns 1000.000000
@@ -89,7 +79,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/adesivos.png
+map_Kd textures/adesivos.png
 
 newmtl Adesivos.png-193
 Ns 980.100037
@@ -98,8 +88,8 @@ Ks 0.040000 0.040000 0.040000
 Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 illum 9
-map_Kd texture/adesivos.png
-map_d texture/adesivos.png
+map_Kd textures/adesivos.png
+map_d textures/adesivos.png
 
 newmtl Adesivos.png-196
 Ns 980.100037
@@ -108,8 +98,8 @@ Ks 0.040000 0.040000 0.040000
 Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 illum 9
-map_Kd texture/adesivos.png
-map_d texture/adesivos.png
+map_Kd textures/adesivos.png
+map_d textures/adesivos.png
 
 newmtl Adesivos.png-66
 Ns 1000.000000
@@ -119,7 +109,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/adesivos.png
+map_Kd textures/adesivos.png
 
 newmtl Balaustres.png-94
 Ns 1000.000000
@@ -129,7 +119,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/balaustres.png
+map_Kd textures/balaustres.png
 
 newmtl Bancomotora.png-97
 Ns 1000.000000
@@ -139,7 +129,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/bancomotora.png
+map_Kd textures/bancomotora.png
 
 newmtl Bancos.png-100
 Ns 1000.000000
@@ -149,7 +139,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/bancos.png
+map_Kd textures/bancos.png
 
 newmtl Bancos.png-101
 Ns 1000.000000
@@ -159,7 +149,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/bancos.png
+map_Kd textures/bancos.png
 
 newmtl Bancos.png-102
 Ns 1000.000000
@@ -169,7 +159,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/bancos.png
+map_Kd textures/bancos.png
 
 newmtl Bancos.png-103
 Ns 1000.000000
@@ -179,7 +169,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/bancos.png
+map_Kd textures/bancos.png
 
 newmtl Bancos.png-104
 Ns 1000.000000
@@ -189,7 +179,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/bancos.png
+map_Kd textures/bancos.png
 
 newmtl Bancos.png-105
 Ns 1000.000000
@@ -199,7 +189,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/bancos.png
+map_Kd textures/bancos.png
 
 newmtl Bancos.png-106
 Ns 1000.000000
@@ -209,7 +199,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/bancos.png
+map_Kd textures/bancos.png
 
 newmtl Bancos.png-107
 Ns 1000.000000
@@ -219,7 +209,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/bancos.png
+map_Kd textures/bancos.png
 
 newmtl Bancos.png-98
 Ns 1000.000000
@@ -229,7 +219,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/bancos.png
+map_Kd textures/bancos.png
 
 newmtl Bancos.png-99
 Ns 1000.000000
@@ -239,7 +229,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/bancos.png
+map_Kd textures/bancos.png
 
 newmtl Base_Volante.png-25
 Ns 1000.000000
@@ -249,7 +239,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/base_volante.png
+map_Kd textures/base_volante.png
 
 newmtl Base_Volante.png-28
 Ns 1000.000000
@@ -259,7 +249,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/base_volante.png
+map_Kd textures/base_volante.png
 
 newmtl Base_Volante.png-29
 Ns 1000.000000
@@ -269,7 +259,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/base_volante.png
+map_Kd textures/base_volante.png
 
 newmtl Base_Volante.png-30
 Ns 1000.000000
@@ -279,7 +269,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/base_volante.png
+map_Kd textures/base_volante.png
 
 newmtl Base_Volante.png-34
 Ns 1000.000000
@@ -289,7 +279,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/base_volante.png
+map_Kd textures/base_volante.png
 
 newmtl Base_Volante.png-36
 Ns 1000.000000
@@ -299,7 +289,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/base_volante.png
+map_Kd textures/base_volante.png
 
 newmtl Binstrumental.png-26
 Ns 1000.000000
@@ -309,7 +299,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/binstrumental.png
+map_Kd textures/binstrumental.png
 
 newmtl Binstrumental.png-31
 Ns 1000.000000
@@ -319,7 +309,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/binstrumental.png
+map_Kd textures/binstrumental.png
 
 newmtl Binstrumental.png-32
 Ns 1000.000000
@@ -329,7 +319,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/binstrumental.png
+map_Kd textures/binstrumental.png
 
 newmtl Binstrumental.png-35
 Ns 1000.000000
@@ -339,7 +329,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/binstrumental.png
+map_Kd textures/binstrumental.png
 
 newmtl Binstrumental.png-38
 Ns 1000.000000
@@ -349,7 +339,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/binstrumental.png
+map_Kd textures/binstrumental.png
 
 newmtl Binstrumental.png-39
 Ns 1000.000000
@@ -359,7 +349,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/binstrumental.png
+map_Kd textures/binstrumental.png
 
 newmtl Binstrumental.png-40
 Ns 1000.000000
@@ -369,7 +359,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/binstrumental.png
+map_Kd textures/binstrumental.png
 
 newmtl Binstrumental.png-42
 Ns 1000.000000
@@ -378,8 +368,8 @@ Ks 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/binstrumental.png
-map_Ke texture/binstrumental.png
+map_Kd textures/binstrumental.png
+map_Ke textures/binstrumental.png
 
 newmtl Binstrumental.png-43
 Ns 1000.000000
@@ -389,7 +379,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/binstrumental.png
+map_Kd textures/binstrumental.png
 
 newmtl Binstrumental.png-44
 Ns 1000.000000
@@ -399,7 +389,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/binstrumental.png
+map_Kd textures/binstrumental.png
 
 newmtl Binstrumental.png-45
 Ns 1000.000000
@@ -409,7 +399,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/binstrumental.png
+map_Kd textures/binstrumental.png
 
 newmtl Binstrumental.png-46
 Ns 1000.000000
@@ -419,7 +409,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/binstrumental.png
+map_Kd textures/binstrumental.png
 
 newmtl Binstrumental.png-47
 Ns 1000.000000
@@ -429,7 +419,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/binstrumental.png
+map_Kd textures/binstrumental.png
 
 newmtl Binstrumental.png-48
 Ns 1000.000000
@@ -439,7 +429,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/binstrumental.png
+map_Kd textures/binstrumental.png
 
 newmtl Binstrumental.png-49
 Ns 1000.000000
@@ -449,7 +439,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/binstrumental.png
+map_Kd textures/binstrumental.png
 
 newmtl Borrachas.png-194
 Ns 1000.000000
@@ -459,7 +449,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/borrachas.png
+map_Kd textures/borrachas.png
 
 newmtl Borrachas.png-197
 Ns 1000.000000
@@ -469,7 +459,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/borrachas.png
+map_Kd textures/borrachas.png
 
 newmtl Borrachas.png-199
 Ns 1000.000000
@@ -479,7 +469,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/borrachas.png
+map_Kd textures/borrachas.png
 
 newmtl Borrachas.png-201
 Ns 1000.000000
@@ -489,7 +479,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/borrachas.png
+map_Kd textures/borrachas.png
 
 newmtl Borrachas.png-67
 Ns 1000.000000
@@ -499,7 +489,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/borrachas.png
+map_Kd textures/borrachas.png
 
 newmtl CaixaPortas.png-108
 Ns 1000.000000
@@ -509,7 +499,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/caixaportas.png
+map_Kd textures/caixaportas.png
 
 newmtl CaixaPortas.png-109
 Ns 1000.000000
@@ -519,7 +509,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/caixaportas.png
+map_Kd textures/caixaportas.png
 
 newmtl CapoPainel.png-33
 Ns 1000.000000
@@ -529,7 +519,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/capopainel.png
+map_Kd textures/capopainel.png
 
 newmtl Carroceria.png-161
 Ns 980.100037
@@ -539,7 +529,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 2
-map_Kd texture/carroceria.png
+map_Kd textures/carroceria.png
 
 newmtl Carroceria.png-166
 Ns 980.100037
@@ -549,7 +539,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 2
-map_Kd texture/carroceria.png
+map_Kd textures/carroceria.png
 
 newmtl Carroceria.png-171
 Ns 980.100037
@@ -559,7 +549,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 2
-map_Kd texture/carroceria.png
+map_Kd textures/carroceria.png
 
 newmtl Carroceria.png-175
 Ns 980.100037
@@ -569,7 +559,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 2
-map_Kd texture/carroceria.png
+map_Kd textures/carroceria.png
 
 newmtl Carroceria.png-71
 Ns 980.100037
@@ -579,7 +569,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 2
-map_Kd texture/carroceria.png
+map_Kd textures/carroceria.png
 
 newmtl Carroceria.png-74
 Ns 980.100037
@@ -589,7 +579,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 2
-map_Kd texture/carroceria.png
+map_Kd textures/carroceria.png
 
 newmtl Carroceria.png-75
 Ns 980.100037
@@ -599,7 +589,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 2
-map_Kd texture/carroceria.png
+map_Kd textures/carroceria.png
 
 newmtl Carroceria.png-mascara-farol
 Ns 575.768250
@@ -609,7 +599,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 3
-map_Kd texture/carroceria.png
+map_Kd textures/carroceria.png
 
 newmtl Carroceria_Lanternas.png-78
 Ns 1000.000000
@@ -618,8 +608,8 @@ Ks 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/carroceria_lanternas.png
-map_Ke texture/carroceria_lanternas_on.png
+map_Kd textures/carroceria_lanternas.png
+map_Ke textures/carroceria_lanternas_on.png
 
 newmtl Carroceria_Lanternas.png-79
 Ns 1000.000000
@@ -628,8 +618,8 @@ Ks 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/carroceria_lanternas.png
-map_Ke texture/carroceria_lanternas_on.png
+map_Kd textures/carroceria_lanternas.png
+map_Ke textures/carroceria_lanternas_on.png
 
 newmtl Carroceria_Lanternas.png-80
 Ns 1000.000000
@@ -638,8 +628,8 @@ Ks 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/carroceria_lanternas.png
-map_Ke texture/carroceria_lanternas_on.png
+map_Kd textures/carroceria_lanternas.png
+map_Ke textures/carroceria_lanternas_on.png
 
 newmtl Carroceria_Lanternas.png-81
 Ns 1000.000000
@@ -648,8 +638,8 @@ Ks 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/carroceria_lanternas.png
-map_Ke texture/carroceria_lanternas_on.png
+map_Kd textures/carroceria_lanternas.png
+map_Ke textures/carroceria_lanternas_on.png
 
 newmtl Carroceria_Lanternas.png-82
 Ns 1000.000000
@@ -658,8 +648,8 @@ Ks 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/carroceria_lanternas.png
-map_Ke texture/carroceria_lanternas_on.png
+map_Kd textures/carroceria_lanternas.png
+map_Ke textures/carroceria_lanternas_on.png
 
 newmtl Carroceria_Lanternas.png-83
 Ns 1000.000000
@@ -668,8 +658,8 @@ Ks 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/carroceria_lanternas.png
-map_Ke texture/carroceria_lanternas_on.png
+map_Kd textures/carroceria_lanternas.png
+map_Ke textures/carroceria_lanternas_on.png
 
 newmtl Carroceria_Lanternas.png-84
 Ns 1000.000000
@@ -679,7 +669,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/carroceria_lanternas.png
+map_Kd textures/carroceria_lanternas.png
 
 newmtl Carroceria_Lanternas.png-85
 Ns 1000.000000
@@ -689,7 +679,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/carroceria_lanternas.png
+map_Kd textures/carroceria_lanternas.png
 
 newmtl Chassis.png-65
 Ns 1000.000000
@@ -699,7 +689,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/chassis.png
+map_Kd textures/chassis.png
 
 newmtl D_wagennummer.bmp-144
 Ns 1000.000000
@@ -729,7 +719,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/elevador.png
+map_Kd textures/elevador.png
 
 newmtl Elevador.png-115
 Ns 1000.000000
@@ -739,7 +729,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/elevador.png
+map_Kd textures/elevador.png
 
 newmtl Elevador.png-125
 Ns 1000.000000
@@ -749,7 +739,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/elevador.png
+map_Kd textures/elevador.png
 
 newmtl Elevador.png-134
 Ns 1000.000000
@@ -759,7 +749,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/elevador.png
+map_Kd textures/elevador.png
 
 newmtl Exaustor_Saidas.png-135
 Ns 1000.000000
@@ -769,7 +759,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/exaustor_saidas.png
+map_Kd textures/exaustor_saidas.png
 
 newmtl FerroJanela.png-77
 Ns 1000.000000
@@ -779,7 +769,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/ferrojanela.png
+map_Kd textures/ferrojanela.png
 
 newmtl FrisosPisos.png-136
 Ns 1000.000000
@@ -789,7 +779,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/frisospisos.png
+map_Kd textures/frisospisos.png
 
 newmtl GarraBalaustre.png-146
 Ns 1000.000000
@@ -799,7 +789,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/garrabalaustre.png
+map_Kd textures/garrabalaustre.png
 
 newmtl GarraBalaustre.png-147
 Ns 1000.000000
@@ -809,7 +799,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/garrabalaustre.png
+map_Kd textures/garrabalaustre.png
 
 newmtl GarraBalaustre.png-148
 Ns 1000.000000
@@ -819,7 +809,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/garrabalaustre.png
+map_Kd textures/garrabalaustre.png
 
 newmtl GarraBalaustre.png-149
 Ns 1000.000000
@@ -829,7 +819,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/garrabalaustre.png
+map_Kd textures/garrabalaustre.png
 
 newmtl GarraBalaustre.png-95
 Ns 1000.000000
@@ -839,7 +829,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/garrabalaustre.png
+map_Kd textures/garrabalaustre.png
 
 newmtl InstrumentalVolksOFF.png-10
 Ns 1000.000000
@@ -848,8 +838,8 @@ Ks 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/instrumentalvolksoff.png
-map_Ke texture/instrumentalvolkson.png
+map_Kd textures/instrumentalvolksoff.png
+map_Ke textures/instrumentalvolkson.png
 
 newmtl InstrumentalVolksOFF.png-11
 Ns 1000.000000
@@ -858,8 +848,8 @@ Ks 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/instrumentalvolksoff.png
-map_Ke texture/instrumentalvolkson.png
+map_Kd textures/instrumentalvolksoff.png
+map_Ke textures/instrumentalvolkson.png
 
 newmtl InstrumentalVolksOFF.png-12
 Ns 1000.000000
@@ -868,8 +858,8 @@ Ks 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/instrumentalvolksoff.png
-map_Ke texture/instrumentalvolkson.png
+map_Kd textures/instrumentalvolksoff.png
+map_Ke textures/instrumentalvolkson.png
 
 newmtl InstrumentalVolksOFF.png-13
 Ns 1000.000000
@@ -878,8 +868,8 @@ Ks 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/instrumentalvolksoff.png
-map_Ke texture/instrumentalvolkson.png
+map_Kd textures/instrumentalvolksoff.png
+map_Ke textures/instrumentalvolkson.png
 
 newmtl InstrumentalVolksOFF.png-14
 Ns 1000.000000
@@ -888,8 +878,8 @@ Ks 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/instrumentalvolksoff.png
-map_Ke texture/instrumentalvolkson.png
+map_Kd textures/instrumentalvolksoff.png
+map_Ke textures/instrumentalvolkson.png
 
 newmtl InstrumentalVolksOFF.png-15
 Ns 1000.000000
@@ -898,8 +888,8 @@ Ks 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/instrumentalvolksoff.png
-map_Ke texture/instrumentalvolkson.png
+map_Kd textures/instrumentalvolksoff.png
+map_Ke textures/instrumentalvolkson.png
 
 newmtl InstrumentalVolksOFF.png-16
 Ns 1000.000000
@@ -908,8 +898,8 @@ Ks 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/instrumentalvolksoff.png
-map_Ke texture/instrumentalvolkson.png
+map_Kd textures/instrumentalvolksoff.png
+map_Ke textures/instrumentalvolkson.png
 
 newmtl InstrumentalVolksOFF.png-17
 Ns 1000.000000
@@ -918,8 +908,8 @@ Ks 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/instrumentalvolksoff.png
-map_Ke texture/instrumentalvolkson.png
+map_Kd textures/instrumentalvolksoff.png
+map_Ke textures/instrumentalvolkson.png
 
 newmtl InstrumentalVolksOFF.png-18
 Ns 1000.000000
@@ -928,8 +918,8 @@ Ks 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/instrumentalvolksoff.png
-map_Ke texture/instrumentalvolkson.png
+map_Kd textures/instrumentalvolksoff.png
+map_Ke textures/instrumentalvolkson.png
 
 newmtl InstrumentalVolksOFF.png-19
 Ns 1000.000000
@@ -938,8 +928,8 @@ Ks 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/instrumentalvolksoff.png
-map_Ke texture/instrumentalvolkson.png
+map_Kd textures/instrumentalvolksoff.png
+map_Ke textures/instrumentalvolkson.png
 
 newmtl InstrumentalVolksOFF.png-20
 Ns 1000.000000
@@ -948,8 +938,8 @@ Ks 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/instrumentalvolksoff.png
-map_Ke texture/instrumentalvolkson.png
+map_Kd textures/instrumentalvolksoff.png
+map_Ke textures/instrumentalvolkson.png
 
 newmtl InstrumentalVolksOFF.png-21
 Ns 1000.000000
@@ -958,8 +948,8 @@ Ks 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/instrumentalvolksoff.png
-map_Ke texture/instrumentalvolkson.png
+map_Kd textures/instrumentalvolksoff.png
+map_Ke textures/instrumentalvolkson.png
 
 newmtl InstrumentalVolksOFF.png-22
 Ns 1000.000000
@@ -968,8 +958,8 @@ Ks 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/instrumentalvolksoff.png
-map_Ke texture/instrumentalvolkson.png
+map_Kd textures/instrumentalvolksoff.png
+map_Ke textures/instrumentalvolkson.png
 
 newmtl InstrumentalVolksOFF.png-23
 Ns 1000.000000
@@ -978,8 +968,8 @@ Ks 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/instrumentalvolksoff.png
-map_Ke texture/instrumentalvolkson.png
+map_Kd textures/instrumentalvolksoff.png
+map_Ke textures/instrumentalvolkson.png
 
 newmtl InstrumentalVolksOFF.png-24
 Ns 1000.000000
@@ -988,8 +978,8 @@ Ks 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/instrumentalvolksoff.png
-map_Ke texture/instrumentalvolkson.png
+map_Kd textures/instrumentalvolksoff.png
+map_Ke textures/instrumentalvolkson.png
 
 newmtl InstrumentalVolksOFF.png-37
 Ns 1000.000000
@@ -999,7 +989,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/instrumentalvolksoff.png
+map_Kd textures/instrumentalvolksoff.png
 
 newmtl InstrumentalVolksOFF.png-50
 Ns 1000.000000
@@ -1008,8 +998,8 @@ Ks 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/instrumentalvolksoff.png
-map_Ke texture/instrumentalvolkson.png
+map_Kd textures/instrumentalvolksoff.png
+map_Ke textures/instrumentalvolkson.png
 
 newmtl InstrumentalVolksOFF.png-51
 Ns 1000.000000
@@ -1018,8 +1008,8 @@ Ks 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/instrumentalvolksoff.png
-map_Ke texture/instrumentalvolkson.png
+map_Kd textures/instrumentalvolksoff.png
+map_Ke textures/instrumentalvolkson.png
 
 newmtl InstrumentalVolksOFF.png-52
 Ns 1000.000000
@@ -1028,8 +1018,8 @@ Ks 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/instrumentalvolksoff.png
-map_Ke texture/instrumentalvolkson.png
+map_Kd textures/instrumentalvolksoff.png
+map_Ke textures/instrumentalvolkson.png
 
 newmtl InstrumentalVolksOFF.png-53
 Ns 1000.000000
@@ -1038,8 +1028,8 @@ Ks 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/instrumentalvolksoff.png
-map_Ke texture/instrumentalvolkson.png
+map_Kd textures/instrumentalvolksoff.png
+map_Ke textures/instrumentalvolkson.png
 
 newmtl InstrumentalVolksOFF.png-54
 Ns 1000.000000
@@ -1048,8 +1038,8 @@ Ks 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/instrumentalvolksoff.png
-map_Ke texture/instrumentalvolkson.png
+map_Kd textures/instrumentalvolksoff.png
+map_Ke textures/instrumentalvolkson.png
 
 newmtl InstrumentalVolksOFF.png-55
 Ns 1000.000000
@@ -1058,8 +1048,8 @@ Ks 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/instrumentalvolksoff.png
-map_Ke texture/instrumentalvolkson.png
+map_Kd textures/instrumentalvolksoff.png
+map_Ke textures/instrumentalvolkson.png
 
 newmtl InstrumentalVolksOFF.png-9
 Ns 1000.000000
@@ -1068,8 +1058,8 @@ Ks 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/instrumentalvolksoff.png
-map_Ke texture/instrumentalvolkson.png
+map_Kd textures/instrumentalvolksoff.png
+map_Ke textures/instrumentalvolkson.png
 
 newmtl Interior.png-150
 Ns 1000.000000
@@ -1079,7 +1069,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/interior.png
+map_Kd textures/interior.png
 
 newmtl Letreiro
 Ns 250.000000
@@ -1088,8 +1078,8 @@ Ks 0.500000 0.500000 0.500000
 Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 illum 2
-map_Kd Texture/Letreiro.png
-map_d Texture/Letreiro.png
+map_Kd textures/letreiro.png
+map_d textures/letreiro.png
 
 newmtl LuminariasInterior.png-151
 Ns 1000.000000
@@ -1099,7 +1089,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/luminariasinterior.png
+map_Kd textures/luminariasinterior.png
 
 newmtl LuminariasInterior.png-152
 Ns 1000.000000
@@ -1109,7 +1099,7 @@ Ke 0.500000 0.500000 0.500000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/luminariasinterior.png
+map_Kd textures/luminariasinterior.png
 
 newmtl LuminariasInterior.png-153
 Ns 1000.000000
@@ -1119,7 +1109,7 @@ Ke 0.500000 0.500000 0.500000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/luminariasinterior.png
+map_Kd textures/luminariasinterior.png
 
 newmtl LuminariasInterior.png-154
 Ns 1000.000000
@@ -1129,7 +1119,7 @@ Ke 0.500000 0.500000 0.500000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/luminariasinterior.png
+map_Kd textures/luminariasinterior.png
 
 newmtl Monitores.png-41
 Ns 1000.000000
@@ -1139,7 +1129,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/monitores.png
+map_Kd textures/monitores.png
 
 newmtl Outros.png-155
 Ns 1000.000000
@@ -1149,7 +1139,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/outros.png
+map_Kd textures/outros.png
 
 newmtl Pneu_Dianteiro.png-60
 Ns 1000.000000
@@ -1159,7 +1149,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/pneu_dianteiro.png
+map_Kd textures/pneu_dianteiro.png
 
 newmtl Pneu_Dianteiro.png-61
 Ns 1000.000000
@@ -1169,7 +1159,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/pneu_dianteiro.png
+map_Kd textures/pneu_dianteiro.png
 
 newmtl Pneu_Traseiro_STD.png-62
 Ns 1000.000000
@@ -1179,7 +1169,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/pneu_traseiro_std.png
+map_Kd textures/pneu_traseiro_std.png
 
 newmtl Pneu_Traseiro_STD.png-63
 Ns 1000.000000
@@ -1189,7 +1179,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/pneu_traseiro_std.png
+map_Kd textures/pneu_traseiro_std.png
 
 newmtl Portas.png-160
 Ns 1000.000000
@@ -1199,7 +1189,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/portas.png
+map_Kd textures/portas.png
 
 newmtl Portas.png-165
 Ns 1000.000000
@@ -1209,7 +1199,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/portas.png
+map_Kd textures/portas.png
 
 newmtl Portas.png-170
 Ns 1000.000000
@@ -1219,7 +1209,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/portas.png
+map_Kd textures/portas.png
 
 newmtl Portas.png-174
 Ns 1000.000000
@@ -1229,7 +1219,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/portas.png
+map_Kd textures/portas.png
 
 newmtl Real.png-223
 Ns 1000.000000
@@ -1239,7 +1229,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/real.png
+map_Kd textures/real.png
 
 newmtl Real.png-224
 Ns 1000.000000
@@ -1249,7 +1239,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/real.png
+map_Kd textures/real.png
 
 newmtl Real.png-225
 Ns 1000.000000
@@ -1259,7 +1249,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/real.png
+map_Kd textures/real.png
 
 newmtl Real.png-226
 Ns 1000.000000
@@ -1269,7 +1259,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/real.png
+map_Kd textures/real.png
 
 newmtl Retrovisores.png-185
 Ns 1000.000000
@@ -1279,7 +1269,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/retrovisores.png
+map_Kd textures/retrovisores.png
 
 newmtl Svelto_Base.png-96
 Ns 1000.000000
@@ -1289,7 +1279,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/svelto_base.png
+map_Kd textures/svelto_base.png
 
 newmtl TetoInterior.png-159
 Ns 1000.000000
@@ -1299,7 +1289,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/tetointerior.png
+map_Kd textures/tetointerior.png
 
 newmtl Validador2.png-139
 Ns 1000.000000
@@ -1309,7 +1299,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/validador2.png
+map_Kd textures/validador2.png
 
 newmtl Vip_Base.png-69
 Ns 1000.000000
@@ -1319,7 +1309,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/vip_base.png
+map_Kd textures/vip_base.png
 
 newmtl Vip_Base.png-70
 Ns 1000.000000
@@ -1329,7 +1319,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/vip_base.png
+map_Kd textures/vip_base.png
 
 newmtl Volante_Volks.png-27
 Ns 1000.000000
@@ -1339,7 +1329,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/volante_volks.png
+map_Kd textures/volante_volks.png
 
 newmtl catraca.png-92
 Ns 1000.000000
@@ -1349,7 +1339,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/catraca.png
+map_Kd textures/catraca.png
 
 newmtl catraca.png-93
 Ns 1000.000000
@@ -1359,7 +1349,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/catraca.png
+map_Kd textures/catraca.png
 
 newmtl crome.png-76
 Ns 980.100037
@@ -1369,7 +1359,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 3
-map_Kd texture/crome.png
+map_Kd textures/crome.png
 
 newmtl elevador1.png-116
 Ns 1000.000000
@@ -1379,7 +1369,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/elevador1.png
+map_Kd textures/elevador1.png
 
 newmtl elevador1.png-126
 Ns 1000.000000
@@ -1389,7 +1379,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/elevador1.png
+map_Kd textures/elevador1.png
 
 newmtl fkn-caixcob.bmp-1
 Ns 1000.000000
@@ -1399,7 +1389,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/fkn-caixcob.bmp
+map_Kd textures/fkn-caixcob.bmp
 
 newmtl fkn-caixcob.bmp-2
 Ns 1000.000000
@@ -1409,7 +1399,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/fkn-caixcob.bmp
+map_Kd textures/fkn-caixcob.bmp
 
 newmtl fkn-caixcob.bmp-217
 Ns 1000.000000
@@ -1419,7 +1409,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/fkn-caixcob.bmp
+map_Kd textures/fkn-caixcob.bmp
 
 newmtl fkn-caixcob.bmp-218
 Ns 1000.000000
@@ -1429,7 +1419,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/fkn-caixcob.bmp
+map_Kd textures/fkn-caixcob.bmp
 
 newmtl fkn-caixcob.bmp-219
 Ns 1000.000000
@@ -1439,7 +1429,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/fkn-caixcob.bmp
+map_Kd textures/fkn-caixcob.bmp
 
 newmtl fkn-caixcob.bmp-220
 Ns 1000.000000
@@ -1449,7 +1439,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/fkn-caixcob.bmp
+map_Kd textures/fkn-caixcob.bmp
 
 newmtl fkn-caixcob.bmp-221
 Ns 1000.000000
@@ -1459,7 +1449,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/fkn-caixcob.bmp
+map_Kd textures/fkn-caixcob.bmp
 
 newmtl fkn-caixcob.bmp-222
 Ns 1000.000000
@@ -1469,7 +1459,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/fkn-caixcob.bmp
+map_Kd textures/fkn-caixcob.bmp
 
 newmtl luzes.png-138
 Ns 1000.000000
@@ -1479,7 +1469,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/luzes.png
+map_Kd textures/luzes.png
 
 newmtl luzes.png-141
 Ns 1000.000000
@@ -1488,8 +1478,8 @@ Ks 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/luzes.png
-map_Ke texture/luzes acesas.png
+map_Kd textures/luzes.png
+map_Ke textures/luzes_acesas.png
 
 newmtl luzes.png-142
 Ns 1000.000000
@@ -1498,8 +1488,8 @@ Ks 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/luzes.png
-map_Ke texture/luzes acesas.png
+map_Kd textures/luzes.png
+map_Ke textures/luzes_acesas.png
 
 newmtl luzes.png-143
 Ns 1000.000000
@@ -1508,8 +1498,8 @@ Ks 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/luzes.png
-map_Ke texture/luzes acesas.png
+map_Kd textures/luzes.png
+map_Ke textures/luzes_acesas.png
 
 newmtl partes_escuras.bmp-3
 Ns 1000.000000
@@ -1519,7 +1509,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/partes_escuras.bmp
+map_Kd textures/partes_escuras.bmp
 
 newmtl partes_escuras.bmp-4
 Ns 1000.000000
@@ -1529,7 +1519,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/partes_escuras.bmp
+map_Kd textures/partes_escuras.bmp
 
 newmtl partes_escuras.bmp-5
 Ns 1000.000000
@@ -1539,7 +1529,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/partes_escuras.bmp
+map_Kd textures/partes_escuras.bmp
 
 newmtl partes_escuras.bmp-6
 Ns 1000.000000
@@ -1549,7 +1539,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/partes_escuras.bmp
+map_Kd textures/partes_escuras.bmp
 
 newmtl partes_escuras.bmp-7
 Ns 1000.000000
@@ -1559,7 +1549,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/partes_escuras.bmp
+map_Kd textures/partes_escuras.bmp
 
 newmtl partes_escuras.bmp-8
 Ns 1000.000000
@@ -1569,7 +1559,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/partes_escuras.bmp
+map_Kd textures/partes_escuras.bmp
 
 newmtl piso2.png-156
 Ns 1000.000000
@@ -1579,7 +1569,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/piso2.png
+map_Kd textures/piso2.png
 
 newmtl reflexion0.bmp-186
 Ns 1000.000000
@@ -1638,8 +1628,8 @@ Ks 0.000000 0.000000 0.000000
 Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 illum 1
-map_Kd texture/regen.tga
-map_d texture/regen.tga
+map_Kd textures/regen.tga
+map_d textures/regen.tga
 
 newmtl regen.tga-169
 Ns 1000.000000
@@ -1648,8 +1638,8 @@ Ks 0.000000 0.000000 0.000000
 Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 illum 1
-map_Kd texture/regen.tga
-map_d texture/regen.tga
+map_Kd textures/regen.tga
+map_d textures/regen.tga
 
 newmtl regen.tga-173
 Ns 1000.000000
@@ -1658,8 +1648,8 @@ Ks 0.000000 0.000000 0.000000
 Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 illum 1
-map_Kd texture/regen.tga
-map_d texture/regen.tga
+map_Kd textures/regen.tga
+map_d textures/regen.tga
 
 newmtl regen.tga-177
 Ns 1000.000000
@@ -1668,8 +1658,8 @@ Ks 0.000000 0.000000 0.000000
 Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 illum 1
-map_Kd texture/regen.tga
-map_d texture/regen.tga
+map_Kd textures/regen.tga
+map_d textures/regen.tga
 
 newmtl validador.png-137
 Ns 1000.000000
@@ -1679,7 +1669,7 @@ Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 d 1.000000
 illum 1
-map_Kd texture/validador.png
+map_Kd textures/validador.png
 
 newmtl vidro.tga-162
 Ns 980.100037
@@ -1688,8 +1678,8 @@ Ks 0.250000 0.250000 0.250000
 Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 illum 9
-map_Kd texture/vidro.tga
-map_d texture/vidro.tga
+map_Kd textures/vidro.tga
+map_d textures/vidro.tga
 
 newmtl vidro.tga-167
 Ns 980.100037
@@ -1698,8 +1688,8 @@ Ks 0.250000 0.250000 0.250000
 Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 illum 9
-map_Kd texture/vidro.tga
-map_d texture/vidro.tga
+map_Kd textures/vidro.tga
+map_d textures/vidro.tga
 
 newmtl vidro.tga-172
 Ns 980.100037
@@ -1708,8 +1698,8 @@ Ks 0.250000 0.250000 0.250000
 Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 illum 9
-map_Kd texture/vidro.tga
-map_d texture/vidro.tga
+map_Kd textures/vidro.tga
+map_d textures/vidro.tga
 
 newmtl vidro.tga-176
 Ns 980.100037
@@ -1718,8 +1708,8 @@ Ks 0.250000 0.250000 0.250000
 Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 illum 9
-map_Kd texture/vidro.tga
-map_d texture/vidro.tga
+map_Kd textures/vidro.tga
+map_d textures/vidro.tga
 
 newmtl vidro.tga-192
 Ns 980.100037
@@ -1728,8 +1718,8 @@ Ks 0.250000 0.250000 0.250000
 Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 illum 9
-map_Kd texture/vidro.tga
-map_d texture/vidro.tga
+map_Kd textures/vidro.tga
+map_d textures/vidro.tga
 
 newmtl vidro.tga-195
 Ns 980.100037
@@ -1738,8 +1728,8 @@ Ks 0.250000 0.250000 0.250000
 Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 illum 9
-map_Kd texture/vidro.tga
-map_d texture/vidro.tga
+map_Kd textures/vidro.tga
+map_d textures/vidro.tga
 
 newmtl vidro.tga-198
 Ns 980.100037
@@ -1748,8 +1738,8 @@ Ks 0.250000 0.250000 0.250000
 Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 illum 9
-map_Kd texture/vidro.tga
-map_d texture/vidro.tga
+map_Kd textures/vidro.tga
+map_d textures/vidro.tga
 
 newmtl vidro.tga-200
 Ns 980.100037
@@ -1758,8 +1748,8 @@ Ks 0.250000 0.250000 0.250000
 Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 illum 9
-map_Kd texture/vidro.tga
-map_d texture/vidro.tga
+map_Kd textures/vidro.tga
+map_d textures/vidro.tga
 
 newmtl vidro.tga-202
 Ns 980.100037
@@ -1768,5 +1758,5 @@ Ks 0.250000 0.250000 0.250000
 Ke 0.000000 0.000000 0.000000
 Ni 1.500000
 illum 9
-map_Kd texture/vidro.tga
-map_d texture/vidro.tga
+map_Kd textures/vidro.tga
+map_d textures/vidro.tga

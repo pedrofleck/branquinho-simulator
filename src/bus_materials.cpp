@@ -3,7 +3,7 @@
 //
 // Cada entrada associa o nome-base de um material do Blender (usemtl, sem o
 // sufixo "-NN") aos seus parâmetros de iluminação. A textura de cada material
-// vem do map_Kd do .mtl (pasta data/branquinho_v2/Texture). Para ajustar a
+// vem do map_Kd do .mtl (pasta data/branquinho/textures). Para ajustar a
 // aparência de uma peça, altere os valores aqui; não é preciso mexer no shader
 // nem reexportar o modelo.
 //

@@ -671,3 +671,11 @@ PROMPT: Quando o onibus colide com o meio fio, sua velocidade diminui drasticame
 # Suporte a controles
 
 PROMPT: Implemente suporte a controles de XBox e outros genéricos.
+
+---
+
+# Renomeação da pasta do ônibus e texturas no Linux
+
+PROMPT: Atualmente tem um bug que não permite que o jogo carregue a maioria das texturas do branquinho no Linux devido ao path conter letras maiusculas (tanto na pasta Texture quanto no nome dos arquivos de textura). Primeiro, quero que vc troque o nome da pasta de Texture para textures, para padronisar igual está nas outras pastas dentro de data/. E aproveite já que vc está mexendo em nome de pastas, troque o nome de "branquinho_v2" para apenas "branquinho" em todos as pastas e arquivos que possuem esse nome. Segundo, me dê sugestões de como podemos resolver o problema de case-sensitive no Linux. Uma solução que pensei seria renomear todos os arquivos para apenas minúsculas. Assim, fica o mesmo padrão em todos os arquivos do jogo. Porém, não sei exatamente o que aconteceria ao abrir o arquivo .blend no Blender. Acredito que todas as texturas que tiveram seu nome trocado deixam de funcionar no Blender, e não sei como posso resolver isso facilmente de maneira automática/automatizada, sem que eu precise consertar todas as referências. Essa é a minha única preocupação acerca dessa solução, se vc sabe que existe um jeito de resolver isso no Blender, prefira ela. Mas ainda assim, sugira outras possíveis soluções.
+
+PROMPT: Renomeie todas as texturas para minúsculas e substitua o espaço por um underscore. O .mtl será gerado novamente quando eu re-exportar o modelo no Blender.

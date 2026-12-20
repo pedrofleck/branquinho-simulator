@@ -12,7 +12,7 @@
 //     para o pitch exato (interpolação linear) e mistura tudo, com rampas de
 //     ganho por bloco para evitar estalos.
 //
-// Amostras (data/branquinho_v2/sound):
+// Amostras (data/branquinho/sound):
 //   engine_rpm_N_{loaded,unloaded}.wav     : loops do motor em RPM crescente (N = 1..9, 12, 14)
 //   engine_start.wav / engine_stop.wav     : partida e desligamento
 //   (rotação de cada amostra em kSampleRpm, do .cfg de som original do OMSI)

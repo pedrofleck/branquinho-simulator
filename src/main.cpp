@@ -352,7 +352,7 @@ int main(int argc, char* argv[])
 
     // Inicializamos o subsistema de rasterização de fontes para o HUD e o sistema de áudio
     TextRendering_Init();
-    g_Audio.Init("../../data/branquinho_v2/sound/");
+    g_Audio.Init("../../data/branquinho/sound/");
     g_Audio.SetMuted(g_Config.audio_muted);
     g_Audio.SetVolume(g_Config.audio_volume);
     g_Audio.SetPaused(true);
