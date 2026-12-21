@@ -247,7 +247,15 @@ MenuSystem::MenuSystem()
     , m_VolumeTrackX0(0.0f)
     , m_VolumeTrackX1(0.0f)
     , m_VolumeDragging(false)
+    , m_ResDropdownOpen(false)
+    , m_ResDropdownHover(0)
+    , m_ResDropdownScroll(0)
+    , m_ResCurrentIndex(0)
+    , m_DropdownVisibleCount(0)
 {
+    m_DropdownBoxRect = ItemHitRect{ 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, false };
+    for (int i = 0; i < kDropdownVisible; ++i)
+        m_DropdownItemRects[i] = ItemHitRect{ 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, false };
     for (int i = 0; i < kMaxItems; ++i)
     {
         m_HoverAnim[i] = 0.0f;
@@ -374,6 +382,7 @@ void MenuSystem::OpenMainMenu()
     m_ReturnScreen    = MenuScreen::MainMenu;
     m_SelectedIndex   = 0;
     m_OpenAlpha       = 0.0f;
+    m_ResDropdownOpen = false;
 }
 
 void MenuSystem::OpenPauseMenu()
@@ -382,6 +391,7 @@ void MenuSystem::OpenPauseMenu()
     m_ReturnScreen    = MenuScreen::InGamePause;
     m_SelectedIndex   = 0;
     m_OpenAlpha       = 0.0f;
+    m_ResDropdownOpen = false;
     for (int i = 0; i < kMaxItems; ++i)
         m_HoverAnim[i] = 0.0f;
 }
@@ -394,6 +404,7 @@ void MenuSystem::CloseMenu()
         Config_Save(g_Config);
     }
     m_Screen          = MenuScreen::None;
+    m_ResDropdownOpen = false;
 }
 
 void MenuSystem::Update(double deltaT)
@@ -511,6 +522,36 @@ void MenuSystem::ComputeLayout(int fbW, int fbH)
         LogicalToNdcRect(0.0f, -252.0f, 220.0f, 40.0f, fbW, fbH, uiScale, bx0, by0, bx1, by1, bpxW, bpxH);
         m_HitRects[SET_BACK] = ItemHitRect{ bx0, by0, bx1, by1, bx0, bx1, true };
 
+        // Lista suspensa de resolução: logo abaixo da linha, alinhada à direita dela
+        m_DropdownBoxRect.valid = false;
+        m_DropdownVisibleCount  = 0;
+        for (int k = 0; k < kDropdownVisible; ++k)
+            m_DropdownItemRects[k].valid = false;
+        if (m_ResDropdownOpen && !m_ResOptions.empty())
+        {
+            const int total = static_cast<int>(m_ResOptions.size());
+            m_DropdownVisibleCount = std::min(total, static_cast<int>(kDropdownVisible));
+            m_ResDropdownScroll = std::max(0, std::min(m_ResDropdownScroll, total - m_DropdownVisibleCount));
+
+            const float dropW  = 260.0f;
+            const float itemH  = 32.0f;
+            const float padY   = 6.0f;
+            const float dropH  = m_DropdownVisibleCount * itemH + padY * 2.0f;
+            const float topY   = SettingsRowCy(SET_RESOLUTION) - 0.5f * kSettingsRowH - 1.0f;
+            const float dropCx = 0.5f * kSettingsRowW - 0.5f * dropW;
+
+            float dx0, dy0, dx1, dy1, dpxW, dpxH;
+            LogicalToNdcRect(dropCx, topY - 0.5f * dropH, dropW, dropH, fbW, fbH, uiScale, dx0, dy0, dx1, dy1, dpxW, dpxH);
+            m_DropdownBoxRect = ItemHitRect{ dx0, dy0, dx1, dy1, dx0, dx1, true };
+            for (int k = 0; k < m_DropdownVisibleCount; ++k)
+            {
+                const float itemCy = topY - padY - (k + 0.5f) * itemH;
+                float ix0, iy0, ix1, iy1, ipxW, ipxH;
+                LogicalToNdcRect(dropCx, itemCy, dropW - 8.0f, itemH, fbW, fbH, uiScale, ix0, iy0, ix1, iy1, ipxW, ipxH);
+                m_DropdownItemRects[k] = ItemHitRect{ ix0, iy0, ix1, iy1, ix0, ix1, true };
+            }
+        }
+
     }
     else
     {
@@ -527,6 +568,11 @@ void MenuSystem::Render()
     platform::GetWindowPixelSize(fbW, fbH);
     if (fbW <= 0 || fbH <= 0)
         return;
+
+    // A lista de resolução só existe na tela cheia exclusiva (Alt+Enter pode sair dela)
+    if (m_ResDropdownOpen && (m_Screen != MenuScreen::Settings ||
+                              platform::GetWindowMode() != platform::WindowMode::Exclusive))
+        m_ResDropdownOpen = false;
 
     ComputeLayout(fbW, fbH);
 
@@ -887,7 +933,9 @@ void MenuSystem::Render()
                 continue;
             }
 
-            const std::string valStr = "<  " + rowValues[i] + "  >";
+            const std::string valStr = (i == SET_RESOLUTION)
+                ? (rowValues[i] + (m_ResDropdownOpen ? "  ^" : "  v"))
+                : ("<  " + rowValues[i] + "  >");
             const float valB = 0.80f + 0.20f * h;
             DrawRightText(valStr, r.x1 - padX, cy, 0.84f * uiScale, valB, valB, valB, alpha);
         }
@@ -913,6 +961,57 @@ void MenuSystem::Render()
 
             const float tb = 0.80f + 0.20f * h;
             DrawCenteredText("Voltar", 0.5f * (r.x0 + r.x1), 0.5f * (r.y0 + r.y1), 0.92f * uiScale, tb, tb, tb, alpha);
+        }
+
+        // Lista suspensa de resolução, por cima das linhas
+        if (m_ResDropdownOpen && m_DropdownBoxRect.valid && m_DropdownVisibleCount > 0)
+        {
+            const float dropW = 260.0f * uiScale;
+            const float dropH = (m_DropdownVisibleCount * 32.0f + 12.0f) * uiScale;
+            gfx::SetBlendMode(gfx::BlendMode::Alpha);
+            DrawRoundedRect(
+                m_PanelProgram, m_Quad,
+                m_PanelRectSizeLoc, m_PanelRadiusLoc, m_PanelFillLoc, m_PanelBorderLoc, m_PanelBorderWidthLoc, m_PanelAlphaLoc,
+                m_DropdownBoxRect.x0, m_DropdownBoxRect.y0, m_DropdownBoxRect.x1, m_DropdownBoxRect.y1,
+                dropW, dropH,
+                8.0f * uiScale, 1.0f * uiScale,
+                0.055f, 0.060f, 0.075f, 0.96f,
+                1.0f, 1.0f, 1.0f, 0.22f,
+                alpha
+            );
+
+            const platform::Resolution desktop = platform::GetDesktopResolution();
+            for (int k = 0; k < m_DropdownVisibleCount; ++k)
+            {
+                const int idx = m_ResDropdownScroll + k;
+                if (idx < 0 || idx >= static_cast<int>(m_ResOptions.size()))
+                    continue;
+                const ItemHitRect& ir = m_DropdownItemRects[k];
+                const bool isHover  = (idx == m_ResDropdownHover);
+                const bool isActive = (idx == m_ResCurrentIndex);
+                if (isHover)
+                {
+                    gfx::SetBlendMode(gfx::BlendMode::Alpha); // o texto dos itens anteriores muda o blend
+                    DrawRoundedRect(
+                        m_PanelProgram, m_Quad,
+                        m_PanelRectSizeLoc, m_PanelRadiusLoc, m_PanelFillLoc, m_PanelBorderLoc, m_PanelBorderWidthLoc, m_PanelAlphaLoc,
+                        ir.x0, ir.y0, ir.x1, ir.y1, (260.0f - 8.0f) * uiScale, 32.0f * uiScale,
+                        5.0f * uiScale, 0.0f,
+                        1.0f, 1.0f, 1.0f, 0.14f,
+                        0.0f, 0.0f, 0.0f, 0.0f,
+                        alpha
+                    );
+                }
+
+                const platform::Resolution& opt = m_ResOptions[idx];
+                const bool native = (opt.width == desktop.width && opt.height == desktop.height);
+                char optBuf[48];
+                snprintf(optBuf, sizeof(optBuf), "%s%d x %d%s", isActive ? "* " : "  ",
+                         opt.width, opt.height, native ? " (nativa)" : "");
+                const float padX = (2.0f * 14.0f * uiScale) / static_cast<float>(fbW);
+                const float tb = (isHover || isActive) ? 1.0f : 0.74f;
+                DrawLeftText(optBuf, ir.x0 + padX, 0.5f * (ir.y0 + ir.y1), 0.80f * uiScale, tb, tb, tb, alpha);
+            }
         }
 
     }
@@ -983,30 +1082,12 @@ void MenuSystem::ActivateItem(int index, int dir)
             }
 
             case SET_RESOLUTION:
-            {
-                // Só na tela cheia exclusiva; lista da maior para a menor, "direita" diminui
-                if (platform::GetWindowMode() != platform::WindowMode::Exclusive)
-                    break;
-                const std::vector<platform::Resolution> list = platform::GetExclusiveResolutions();
-                if (list.empty())
-                    break;
-                const platform::Resolution desktop = platform::GetDesktopResolution();
-                platform::Resolution cur = platform::GetExclusiveResolution();
-                if (cur.width <= 0 || cur.height <= 0)
-                    cur = desktop;
-                int idx = -1;
-                for (int k = 0; k < static_cast<int>(list.size()); ++k)
-                    if (list[k].width == cur.width && list[k].height == cur.height)
-                        idx = k;
-                const int n = static_cast<int>(list.size());
-                idx = (idx < 0) ? 0 : (idx + dir + n) % n;
-                // A resolução do desktop fica como 0 x 0 ("nativa"), que acompanha o monitor
-                platform::Resolution next = list[idx];
-                if (next.width == desktop.width && next.height == desktop.height)
-                    next = platform::Resolution{};
-                ApplyExclusiveResolution(next);
+                // Abre/fecha a lista suspensa (só na tela cheia exclusiva)
+                if (m_ResDropdownOpen)
+                    m_ResDropdownOpen = false;
+                else
+                    OpenResolutionDropdown();
                 break;
-            }
 
             case SET_VSYNC:
                 g_VsyncEnabled = !g_VsyncEnabled;
@@ -1115,6 +1196,40 @@ void MenuSystem::ActivateItem(int index, int dir)
     }
 }
 
+void MenuSystem::OpenResolutionDropdown()
+{
+    if (platform::GetWindowMode() != platform::WindowMode::Exclusive)
+        return;
+    m_ResOptions = platform::GetExclusiveResolutions();
+    if (m_ResOptions.empty())
+        return;
+
+    platform::Resolution cur = platform::GetExclusiveResolution();
+    if (cur.width <= 0 || cur.height <= 0)
+        cur = platform::GetDesktopResolution();
+    m_ResCurrentIndex = 0;
+    for (int k = 0; k < static_cast<int>(m_ResOptions.size()); ++k)
+        if (m_ResOptions[k].width == cur.width && m_ResOptions[k].height == cur.height)
+            m_ResCurrentIndex = k;
+
+    m_ResDropdownOpen   = true;
+    m_ResDropdownHover  = m_ResCurrentIndex;
+    m_ResDropdownScroll = std::max(0, m_ResCurrentIndex - 3);
+}
+
+void MenuSystem::ChooseResolution(int index)
+{
+    m_ResDropdownOpen = false;
+    if (index < 0 || index >= static_cast<int>(m_ResOptions.size()))
+        return;
+    // A resolução do desktop fica como 0 x 0 ("nativa"), que acompanha o monitor
+    platform::Resolution next = m_ResOptions[index];
+    const platform::Resolution desktop = platform::GetDesktopResolution();
+    if (next.width == desktop.width && next.height == desktop.height)
+        next = platform::Resolution{};
+    ApplyExclusiveResolution(next); // salva
+}
+
 void MenuSystem::ApplyVolume(float v, bool save)
 {
     g_Audio.SetVolume(v);
@@ -1146,6 +1261,33 @@ void MenuSystem::HandleInput()
     using input::Action;
     if (!IsOpen())
         return;
+
+    // Lista de resolução aberta: cima/baixo escolhem, Enter aplica, Esc fecha
+    if (m_Screen == MenuScreen::Settings && m_ResDropdownOpen)
+    {
+        const int total = static_cast<int>(m_ResOptions.size());
+        auto scroll_to_hover = [&]() {
+            if (m_ResDropdownHover < m_ResDropdownScroll)
+                m_ResDropdownScroll = m_ResDropdownHover;
+            else if (m_ResDropdownHover >= m_ResDropdownScroll + kDropdownVisible)
+                m_ResDropdownScroll = m_ResDropdownHover - (kDropdownVisible - 1);
+        };
+        if (input::Pressed(Action::UiBack) || total <= 0)
+            m_ResDropdownOpen = false;
+        else if (input::Triggered(Action::UiUp))
+        {
+            m_ResDropdownHover = (m_ResDropdownHover - 1 + total) % total;
+            scroll_to_hover();
+        }
+        else if (input::Triggered(Action::UiDown))
+        {
+            m_ResDropdownHover = (m_ResDropdownHover + 1) % total;
+            scroll_to_hover();
+        }
+        else if (input::Pressed(Action::UiConfirm))
+            ChooseResolution(m_ResDropdownHover);
+        return;
+    }
 
     if (input::Pressed(Action::UiBack))
     {
@@ -1213,6 +1355,20 @@ void MenuSystem::OnCursorPos(double xpos, double ypos)
         Config_Save(g_Config);
     }
 
+    if (m_Screen == MenuScreen::Settings && m_ResDropdownOpen)
+    {
+        for (int k = 0; k < m_DropdownVisibleCount; ++k)
+        {
+            const ItemHitRect& ir = m_DropdownItemRects[k];
+            if (ir.valid && ndcX >= ir.x0 && ndcX <= ir.x1 && ndcY >= ir.y0 && ndcY <= ir.y1)
+            {
+                m_ResDropdownHover = m_ResDropdownScroll + k;
+                break;
+            }
+        }
+        return;
+    }
+
     for (int i = 0; i < m_ItemCount; ++i)
     {
         const ItemHitRect& r = m_HitRects[i];
@@ -1247,6 +1403,22 @@ void MenuSystem::OnMouseButton(input::MouseButton button, bool down, double xpos
     const float ndcX = 2.0f * static_cast<float>(xpos / winW) - 1.0f;
     const float ndcY = 1.0f - 2.0f * static_cast<float>(ypos / winH);
 
+    // Lista de resolução aberta: clique num item aplica; fora dela, só fecha
+    if (m_Screen == MenuScreen::Settings && m_ResDropdownOpen)
+    {
+        for (int k = 0; k < m_DropdownVisibleCount; ++k)
+        {
+            const ItemHitRect& ir = m_DropdownItemRects[k];
+            if (ir.valid && ndcX >= ir.x0 && ndcX <= ir.x1 && ndcY >= ir.y0 && ndcY <= ir.y1)
+            {
+                ChooseResolution(m_ResDropdownScroll + k);
+                return;
+            }
+        }
+        m_ResDropdownOpen = false;
+        return;
+    }
+
     for (int i = 0; i < m_ItemCount; ++i)
     {
         const ItemHitRect& r = m_HitRects[i];
@@ -1269,7 +1441,7 @@ void MenuSystem::OnMouseButton(input::MouseButton button, bool down, double xpos
             }
 
             int dir = 1;
-            if (m_Screen == MenuScreen::Settings && i != SET_BACK)
+            if (m_Screen == MenuScreen::Settings && i != SET_BACK && i != SET_RESOLUTION)
             {
                 // Metade esquerda da área de valor decrementa, metade direita incrementa
                 const float mid = 0.5f * (r.valX0 + r.valX1);
@@ -1286,6 +1458,15 @@ void MenuSystem::OnScroll(double yoffset)
 {
     if (!IsOpen() || m_Screen != MenuScreen::Settings)
         return;
+
+    // Roda do mouse rola a lista de resolução aberta
+    if (m_ResDropdownOpen)
+    {
+        const int maxScroll = static_cast<int>(m_ResOptions.size()) - m_DropdownVisibleCount;
+        if (maxScroll > 0 && yoffset != 0.0)
+            m_ResDropdownScroll = std::max(0, std::min(maxScroll, m_ResDropdownScroll + (yoffset > 0.0 ? -1 : 1)));
+        return;
+    }
 
     // Roda do mouse sobre a linha de volume ajusta em passos de 5%
     if (m_SelectedIndex == SET_VOLUME && yoffset != 0.0)

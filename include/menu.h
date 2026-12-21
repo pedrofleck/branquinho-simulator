@@ -9,7 +9,7 @@
 //   - Menu em Jogo (Pause) sobreposto à cena congelada com blur Gaussiano de fundo
 //   - Tela de Configurações unificada:
 //       * Modo de Tela: Tela Cheia sem Borda (padrao) / Tela Cheia Exclusiva / Janela
-//       * Resolucao da tela cheia exclusiva (modos do monitor com a proporcao do desktop)
+//       * Resolucao da tela cheia exclusiva: lista suspensa com os modos do monitor na proporcao do desktop
 //       * Escala de Renderizacao: 100% / 85% / 75% / 67% / 50% da resolucao da janela
 //       * V-Sync (funcional)
 //       * Escala da HUD (Hi-DPI): Automatica (escala do monitor, padrao) / 1.0x / 1.5x / 2.0x
@@ -26,6 +26,9 @@
 #include "gfx/program.h"
 #include "gfx/texture.h"
 #include "gfx/render_target.h"
+#include "platform/platform.h"
+
+#include <vector>
 
 namespace input { enum class MouseButton : unsigned char; }
 
@@ -93,6 +96,8 @@ private:
     void ActivateItem(int index, int dir);
     void SetVolumeFromNdcX(float ndcX);
     void ApplyVolume(float v, bool save);
+    void OpenResolutionDropdown();
+    void ChooseResolution(int index);
 
     MenuScreen m_Screen;
     MenuScreen m_ReturnScreen;
@@ -148,6 +153,17 @@ private:
     float       m_VolumeTrackX0;
     float       m_VolumeTrackX1;
     bool        m_VolumeDragging;
+
+    // Lista suspensa de resolução da tela cheia exclusiva (até kDropdownVisible itens visíveis, com rolagem)
+    static const int kDropdownVisible = 8;
+    bool        m_ResDropdownOpen;
+    int         m_ResDropdownHover;      // item destacado (índice em m_ResOptions)
+    int         m_ResDropdownScroll;     // primeiro item visível
+    int         m_ResCurrentIndex;       // resolução em uso
+    int         m_DropdownVisibleCount;
+    ItemHitRect m_DropdownBoxRect;
+    ItemHitRect m_DropdownItemRects[kDropdownVisible];
+    std::vector<platform::Resolution> m_ResOptions; // lida do monitor ao abrir a lista
 };
 
 extern MenuSystem g_Menu;
