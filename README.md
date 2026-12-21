@@ -32,7 +32,7 @@ O jogo foi feito com muito trabalho manual, mas, contou com o uso de IAs generat
 - **J / K:** retrocede (`J`) ou avança (`K`) a hora do dia em 15 minutos no modo Livre.
 - **V:** ativa ou desativa o V-Sync.
 - **Esc:** abre o menu de pausa (ou volta/fecha o menu).
-- **Alt + Enter:** alterna entre tela cheia (sem borda, na resolução do monitor) e modo janela.
+- **Alt + Enter:** alterna entre tela cheia (do tipo escolhido no menu: sem borda ou exclusiva) e modo janela.
 - **Shift + Esc / Alt + F4:** fecha o jogo imediatamente.
 
 ### Controle (Xbox e genéricos)
@@ -102,7 +102,7 @@ Lidos pela SDL3. Controles de Xbox, PlayStation, Switch Pro e os demais reconhec
 * **Iluminação veicular:** Ônibus possui farol baixo/alto, lanternas trasieras, luzes de freio, ré, pisca(alerta) e letreiro iluminado.
 * **Anti-aliasing:** Opções de MSAA (2x, 4x e 8x), FXAA (pós-processamento) e desligado.
 
-* **Menu, splash screen e persistência de configurações:** Tela de abertura com barra de progresso, menu inicial, menu de pausa e menu de configurações funcionais com opções de qualidade gráfica e preferências. Em vídeo: tela cheia sem borda, janela redimensionável que lembra tamanho e posição, escala de renderização (100% a 50% da resolução da janela, ampliada com filtro bilinear) e escala da HUD automática pela escala do monitor.
+* **Menu, splash screen e persistência de configurações:** Tela de abertura com barra de progresso, menu inicial, menu de pausa e menu de configurações funcionais com opções de qualidade gráfica e preferências. Em vídeo: modo de tela (tela cheia sem borda na resolução do monitor, tela cheia exclusiva com escolha de resolução, ou janela), janela redimensionável que lembra tamanho e posição, escala de renderização (100% a 50% da resolução da janela, ampliada com filtro bilinear) e escala da HUD automática pela escala do monitor.
 
 * **Editores de terreno e props:** Inclusão de editores in-game e offline de terreno, ruas, relevo (F5) e um editor de props para colocação de objetos 3D com gravação em arquivo de texto instanciado pelo jogo. 
 

@@ -5,7 +5,9 @@
 #include "platform/platform.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 
 #include <SDL3/SDL.h>
@@ -32,7 +34,81 @@ SDL_Window*     g_Window          = nullptr;
 bool            g_QuitRequested   = false;
 bool            g_Minimized       = false;
 WindowPlacement g_Windowed;                 // último tamanho/posição fora da tela cheia e sem maximizar
+Resolution      g_ExclusiveResolution;      // tela cheia exclusiva (0 x 0 = a do desktop)
 void          (*g_PixelSizeHandler)(int, int) = nullptr;
+
+SDL_DisplayID WindowDisplay()
+{
+    const SDL_DisplayID display = g_Window ? SDL_GetDisplayForWindow(g_Window) : 0;
+    return display ? display : SDL_GetPrimaryDisplay();
+}
+
+// Tamanho em pixels de um modo de vídeo (em alguns sistemas os modos vêm em pontos)
+Resolution ModePixels(const SDL_DisplayMode& mode)
+{
+    const float density = (mode.pixel_density > 0.0f) ? mode.pixel_density : 1.0f;
+    return Resolution{ static_cast<int>(std::lround(mode.w * density)),
+                       static_cast<int>(std::lround(mode.h * density)) };
+}
+
+// Modo de vídeo da tela cheia exclusiva: a resolução pedida (ou a mais próxima oferecida) e,
+// entre os modos com essa resolução, a frequência mais próxima da do desktop
+bool FindExclusiveDisplayMode(SDL_DisplayMode& out)
+{
+    const SDL_DisplayID display = WindowDisplay();
+    const SDL_DisplayMode* desktop = SDL_GetDesktopDisplayMode(display);
+    if (!desktop)
+        return false;
+    Resolution want = g_ExclusiveResolution;
+    if (want.width <= 0 || want.height <= 0)
+        want = ModePixels(*desktop);
+
+    int count = 0;
+    SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(display, &count);
+    if (!modes)
+        return false;
+    int   best_index = -1;
+    int   best_size  = 0;
+    float best_hz    = 0.0f;
+    for (int i = 0; i < count; ++i)
+    {
+        const Resolution px = ModePixels(*modes[i]);
+        const int   size = std::abs(px.width - want.width) + std::abs(px.height - want.height);
+        const float hz   = std::fabs(modes[i]->refresh_rate - desktop->refresh_rate);
+        if (best_index < 0 || size < best_size || (size == best_size && hz < best_hz))
+        {
+            best_index = i;
+            best_size  = size;
+            best_hz    = hz;
+        }
+    }
+    if (best_index >= 0)
+        out = *modes[best_index];
+    SDL_free(modes);
+    return best_index >= 0;
+}
+
+// Define o modo de vídeo que a janela usa em tela cheia: o do desktop (sem borda) ou um modo
+// próprio (exclusiva). Se a janela já estiver em tela cheia, a SDL aplica na hora.
+void ApplyFullscreenDisplayMode(bool exclusive)
+{
+    if (exclusive)
+    {
+        SDL_DisplayMode mode;
+        if (FindExclusiveDisplayMode(mode))
+        {
+            if (SDL_SetWindowFullscreenMode(g_Window, &mode))
+                return;
+            fprintf(stderr, "WARNING: tela cheia exclusiva %dx%d falhou (%s); usando tela cheia sem borda.\n",
+                    mode.w, mode.h, SDL_GetError());
+        }
+        else
+        {
+            fprintf(stderr, "WARNING: o monitor nao oferece modos de video; usando tela cheia sem borda.\n");
+        }
+    }
+    SDL_SetWindowFullscreenMode(g_Window, nullptr);
+}
 
 // Guarda o tamanho e a posição da janela quando ela está no modo janela "normal"
 void RememberWindowedPlacement()
@@ -86,8 +162,9 @@ bool Init()
     return true;
 }
 
-bool CreateMainWindow(const char* title, const WindowPlacement& placement, bool fullscreen)
+bool CreateMainWindow(const char* title, const WindowPlacement& placement, WindowMode mode, Resolution exclusive)
 {
+    g_ExclusiveResolution = exclusive;
     // Tamanho padrão: 75% da área útil do monitor principal
     SDL_Rect usable{ 0, 0, 1280, 720 };
     SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &usable);
@@ -117,9 +194,11 @@ bool CreateMainWindow(const char* title, const WindowPlacement& placement, bool 
     if (g_Windowed.maximized)
         SDL_MaximizeWindow(g_Window);
 
-    // Tela cheia sem borda (mode = nullptr): ocupa o monitor sem trocar o modo de vídeo
-    SDL_SetWindowFullscreenMode(g_Window, nullptr);
-    SDL_SetWindowFullscreen(g_Window, fullscreen);
+    // Sem borda (modo de vídeo nullptr): ocupa o monitor sem trocar o modo de vídeo.
+    // Exclusiva: a SDL troca o modo de vídeo ao entrar e o restaura ao sair ou ao perder o foco
+    // (Alt+Tab minimiza a janela).
+    ApplyFullscreenDisplayMode(mode == WindowMode::Exclusive);
+    SDL_SetWindowFullscreen(g_Window, mode != WindowMode::Windowed);
     SDL_ShowWindow(g_Window);
     SDL_SyncWindow(g_Window);
     return true;
@@ -209,15 +288,82 @@ bool IsFullscreen()
     return g_Window && (SDL_GetWindowFlags(g_Window) & SDL_WINDOW_FULLSCREEN) != 0;
 }
 
-void SetFullscreen(bool fullscreen)
+WindowMode GetWindowMode()
 {
-    if (!g_Window || fullscreen == IsFullscreen())
+    if (!IsFullscreen())
+        return WindowMode::Windowed;
+    return SDL_GetWindowFullscreenMode(g_Window) ? WindowMode::Exclusive : WindowMode::Borderless;
+}
+
+void SetWindowMode(WindowMode mode)
+{
+    if (!g_Window || mode == GetWindowMode())
         return;
-    if (fullscreen)
-        RememberWindowedPlacement();
-    SDL_SetWindowFullscreenMode(g_Window, nullptr);
-    SDL_SetWindowFullscreen(g_Window, fullscreen);
+    if (mode != WindowMode::Windowed)
+    {
+        if (!IsFullscreen())
+            RememberWindowedPlacement();
+        ApplyFullscreenDisplayMode(mode == WindowMode::Exclusive);
+    }
+    SDL_SetWindowFullscreen(g_Window, mode != WindowMode::Windowed);
     SDL_SyncWindow(g_Window);
+}
+
+void SetExclusiveResolution(Resolution resolution)
+{
+    g_ExclusiveResolution = resolution;
+    if (g_Window && GetWindowMode() == WindowMode::Exclusive)
+    {
+        ApplyFullscreenDisplayMode(true);
+        SDL_SyncWindow(g_Window);
+    }
+}
+
+Resolution GetExclusiveResolution()
+{
+    return g_ExclusiveResolution;
+}
+
+Resolution GetDesktopResolution()
+{
+    const SDL_DisplayMode* desktop = SDL_GetDesktopDisplayMode(WindowDisplay());
+    return desktop ? ModePixels(*desktop) : Resolution{};
+}
+
+std::vector<Resolution> GetExclusiveResolutions()
+{
+    std::vector<Resolution> list;
+    const Resolution desktop = GetDesktopResolution();
+    if (desktop.width <= 0 || desktop.height <= 0)
+        return list;
+    const double desktop_aspect = static_cast<double>(desktop.width) / desktop.height;
+
+    int count = 0;
+    SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(WindowDisplay(), &count);
+    for (int i = 0; modes && i < count; ++i)
+    {
+        const Resolution px = ModePixels(*modes[i]);
+        if (px.width < 800 || px.height < 600 || px.width > desktop.width || px.height > desktop.height)
+            continue;
+        if (std::fabs(static_cast<double>(px.width) / px.height - desktop_aspect) > 0.03)
+            continue;
+        const bool dup = std::any_of(list.begin(), list.end(), [&](const Resolution& r) {
+            return r.width == px.width && r.height == px.height;
+        });
+        if (!dup)
+            list.push_back(px);
+    }
+    SDL_free(modes);
+
+    const bool has_desktop = std::any_of(list.begin(), list.end(), [&](const Resolution& r) {
+        return r.width == desktop.width && r.height == desktop.height;
+    });
+    if (!has_desktop)
+        list.push_back(desktop);
+    std::sort(list.begin(), list.end(), [](const Resolution& a, const Resolution& b) {
+        return (a.width != b.width) ? (a.width > b.width) : (a.height > b.height);
+    });
+    return list;
 }
 
 WindowPlacement GetWindowedPlacement()

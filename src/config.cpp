@@ -194,6 +194,22 @@ bool Config_Load(GameConfig& cfg)
         {
             cfg.fullscreen = ParseBool(val, cfg.fullscreen);
         }
+        else if (key == "fullscreen_exclusive")
+        {
+            cfg.fullscreen_exclusive = ParseBool(val, cfg.fullscreen_exclusive);
+        }
+        else if (key == "exclusive_width")
+        {
+            int v = std::atoi(val.c_str());
+            if (v >= 0 && v <= 16384)
+                cfg.exclusive_width = v;
+        }
+        else if (key == "exclusive_height")
+        {
+            int v = std::atoi(val.c_str());
+            if (v >= 0 && v <= 16384)
+                cfg.exclusive_height = v;
+        }
         else if (key == "vsync")
         {
             cfg.vsync = ParseBool(val, cfg.vsync);
@@ -299,6 +315,9 @@ bool Config_Save(const GameConfig& cfg)
     }
     std::fprintf(f, "window_maximized=%d\n", cfg.window_maximized ? 1 : 0);
     std::fprintf(f, "fullscreen=%d\n", cfg.fullscreen ? 1 : 0);
+    std::fprintf(f, "fullscreen_exclusive=%d\n", cfg.fullscreen_exclusive ? 1 : 0);
+    std::fprintf(f, "exclusive_width=%d\n", cfg.exclusive_width);
+    std::fprintf(f, "exclusive_height=%d\n", cfg.exclusive_height);
     std::fprintf(f, "render_scale=%.2f\n", SnapRenderScale(cfg.render_scale));
     std::fprintf(f, "vsync=%d\n", cfg.vsync ? 1 : 0);
     std::fprintf(f, "hud_scale=%.1f\n", SnapHudScale(cfg.hud_scale));

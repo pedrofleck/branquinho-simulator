@@ -40,7 +40,8 @@ void UpdateHudScale();
 void ApplyRenderScale(float scale);
 void ApplyReflectionQuality(int quality);
 void ApplyWaterQuality(int quality);
-void ToggleFullscreen();
+void ApplyWindowMode(platform::WindowMode mode);
+void ApplyExclusiveResolution(platform::Resolution resolution);
 void ApplyDebugMode(bool enabled);
 
 void TextRendering_MeasureString(const std::string& str, float scale, float& out_width_ndc, float& out_height_ndc);
@@ -76,8 +77,9 @@ const int kNumShadows = 3;
 
 enum SettingsRow
 {
-    SET_RENDER_SCALE = 0,
-    SET_FULLSCREEN,
+    SET_WINDOW_MODE = 0,
+    SET_RESOLUTION,
+    SET_RENDER_SCALE,
     SET_VSYNC,
     SET_HUD_SCALE,
     SET_AA,
@@ -95,7 +97,7 @@ enum SettingsRow
 // Layout das linhas de configuração (coordenadas lógicas 1280x720, origem no centro)
 const float kSettingsRowW      = 620.0f;
 const float kSettingsRowH      = 30.0f;
-const float kSettingsRowGap    = 3.5f;
+const float kSettingsRowGap    = 2.0f;
 const float kSettingsRowStartY = 192.0f;
 
 // Slider de volume: trilho dentro da linha, porcentagem alinhada à direita
@@ -506,7 +508,7 @@ void MenuSystem::ComputeLayout(int fbW, int fbH)
 
         // Botão Voltar na base
         float bx0, by0, bx1, by1, bpxW, bpxH;
-        LogicalToNdcRect(0.0f, -246.0f, 220.0f, 40.0f, fbW, fbH, uiScale, bx0, by0, bx1, by1, bpxW, bpxH);
+        LogicalToNdcRect(0.0f, -252.0f, 220.0f, 40.0f, fbW, fbH, uiScale, bx0, by0, bx1, by1, bpxW, bpxH);
         m_HitRects[SET_BACK] = ItemHitRect{ bx0, by0, bx1, by1, bx0, bx1, true };
 
     }
@@ -724,9 +726,29 @@ void MenuSystem::Render()
         else
             snprintf(hudBuf, sizeof(hudBuf), "%.1fx", g_Config.hud_scale);
 
+        // Modo de tela e resolução da tela cheia exclusiva (só editável nela)
+        const platform::WindowMode windowMode = platform::GetWindowMode();
+        const bool exclusive = (windowMode == platform::WindowMode::Exclusive);
+        const char* windowModeLabel = (windowMode == platform::WindowMode::Exclusive)  ? "Tela Cheia Exclusiva" :
+                                      (windowMode == platform::WindowMode::Borderless) ? "Tela Cheia sem Borda" : "Janela";
+        char resBuf[48];
+        {
+            platform::Resolution res = platform::GetExclusiveResolution();
+            const platform::Resolution desktop = platform::GetDesktopResolution();
+            if (res.width <= 0 || res.height <= 0)
+                res = desktop;
+            if (!exclusive)
+                snprintf(resBuf, sizeof(resBuf), "So na tela cheia exclusiva");
+            else if (res.width == desktop.width && res.height == desktop.height)
+                snprintf(resBuf, sizeof(resBuf), "%d x %d (nativa)", res.width, res.height);
+            else
+                snprintf(resBuf, sizeof(resBuf), "%d x %d", res.width, res.height);
+        }
+
         const char* rowNames[SET_BACK] = {
+            "Modo de Tela",
+            "Resolucao",
             "Escala de Renderizacao",
-            "Tela Cheia",
             "V-Sync",
             "Escala da HUD (Hi-DPI)",
             "Anti-Aliasing",
@@ -740,8 +762,9 @@ void MenuSystem::Render()
         };
 
         std::string rowValues[SET_BACK] = {
+            windowModeLabel,
+            resBuf,
             scaleBuf,
-            platform::IsFullscreen() ? "Ativada" : "Desativada",
             g_VsyncEnabled ? "Ativado" : "Desativado",
             hudBuf,
             g_AntiAliasing.GetModeLabel(),
@@ -779,8 +802,15 @@ void MenuSystem::Render()
             const float padX = (2.0f * 16.0f * uiScale) / static_cast<float>(fbW);
             const float cy   = 0.5f * (r.y0 + r.y1);
 
-            const float lblB = 0.76f + 0.24f * h;
+            // Linha desativada (resolução fora da tela cheia exclusiva): apagada e sem setas
+            const bool disabled = (i == SET_RESOLUTION && !exclusive);
+            const float lblB = disabled ? 0.46f : 0.76f + 0.24f * h;
             DrawLeftText(rowNames[i], r.x0 + padX, cy, 0.84f * uiScale, lblB, lblB, lblB, alpha);
+            if (disabled)
+            {
+                DrawRightText(rowValues[i], r.x1 - padX, cy, 0.84f * uiScale, 0.46f, 0.46f, 0.46f, alpha);
+                continue;
+            }
 
             if (i == SET_VOLUME)
             {
@@ -938,9 +968,45 @@ void MenuSystem::ActivateItem(int index, int dir)
                 break;
             }
 
-            case SET_FULLSCREEN:
-                ToggleFullscreen();
+            case SET_WINDOW_MODE:
+            {
+                // Sem borda -> exclusiva -> janela (ApplyWindowMode salva)
+                const platform::WindowMode modes[3] = {
+                    platform::WindowMode::Borderless, platform::WindowMode::Exclusive, platform::WindowMode::Windowed
+                };
+                int cur = 0;
+                for (int k = 0; k < 3; ++k)
+                    if (modes[k] == platform::GetWindowMode())
+                        cur = k;
+                ApplyWindowMode(modes[(cur + dir + 3) % 3]);
                 break;
+            }
+
+            case SET_RESOLUTION:
+            {
+                // Só na tela cheia exclusiva; lista da maior para a menor, "direita" diminui
+                if (platform::GetWindowMode() != platform::WindowMode::Exclusive)
+                    break;
+                const std::vector<platform::Resolution> list = platform::GetExclusiveResolutions();
+                if (list.empty())
+                    break;
+                const platform::Resolution desktop = platform::GetDesktopResolution();
+                platform::Resolution cur = platform::GetExclusiveResolution();
+                if (cur.width <= 0 || cur.height <= 0)
+                    cur = desktop;
+                int idx = -1;
+                for (int k = 0; k < static_cast<int>(list.size()); ++k)
+                    if (list[k].width == cur.width && list[k].height == cur.height)
+                        idx = k;
+                const int n = static_cast<int>(list.size());
+                idx = (idx < 0) ? 0 : (idx + dir + n) % n;
+                // A resolução do desktop fica como 0 x 0 ("nativa"), que acompanha o monitor
+                platform::Resolution next = list[idx];
+                if (next.width == desktop.width && next.height == desktop.height)
+                    next = platform::Resolution{};
+                ApplyExclusiveResolution(next);
+                break;
+            }
 
             case SET_VSYNC:
                 g_VsyncEnabled = !g_VsyncEnabled;

@@ -682,16 +682,10 @@ PROMPT: Renomeie todas as texturas para minúsculas e substitua o espaço por um
 
 PROMPT: Faz sentido trocar tudo para SDL3? O que nós ganhamos com isso e o que perdemos? Qual o tamanho da mudança?
 
-PROMPT: Quero trocar para SDL3 para poder usar Steam Input e poder rodar no Steam Deck. Faça um plano para portar tudo para SDL3, sem deixar "gambiarras" no caminho que vieram da GLFW. Me pergunte se alguma decisão importante precise ser feita, não assuma nada.
+PROMPT: Faça um plano para portar tudo para SDL3, sem deixar "gambiarras" no caminho que vieram da GLFW. Me pergunte se alguma decisão importante precise ser feita.
 
-PROMPT: Don't commit anything, when you finish a step, stop and tell me and I will do the commit
+---
 
-PROMPT: Remove your co-author tag from the previous commit. You can keep working and committing, but don't add yourself as co-author. Use this rule in your .claude/settings.json
+# Tela cheia exclusiva com escolha de resolução
 
-PROMPT: O jogo está em tela cheia borderless?
-
-PROMPT: Mas a tela pisca quando eu troco de tela cheia ativada para desativada. Ou quando mudo o VSync
-
-PROMPT: Investigue o assert do Jolt
-
-PROMPT: Não é melhor usar o trem de força do Jolt?
+PROMPT: Implemente no menu uma opção para escolher entre fullscreen exclusivo e borderless. No modo exclusivo, permita que o usuário escolha a resolução, como era antes no GLFW.

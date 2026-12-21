@@ -89,6 +89,9 @@ void HandleSystemActions();
 void HandleGameplayInput();
 void HandleMouseEvents(bool menu_open);
 void ToggleFullscreen();
+platform::WindowMode ConfiguredWindowMode();
+void ApplyWindowMode(platform::WindowMode mode);
+void ApplyExclusiveResolution(platform::Resolution resolution);
 void ApplyRenderScale(float scale);
 void UpdateHudScale();
 void ApplyReflectionQuality(int quality);
@@ -117,7 +120,7 @@ int main(int argc, char* argv[])
     else if (g_Config.view_distance == 2) g_TreeDrawRadius = kTreeRadiusAll;
     else                                  g_TreeDrawRadius = kTreeRadiusMed;
 
-    // Janela redimensionável que volta ao último tamanho e posição; em tela cheia, sem borda
+    // Janela redimensionável que volta ao último tamanho e posição, ou tela cheia (sem borda ou exclusiva)
     platform::WindowPlacement placement;
     placement.width        = g_Config.window_width;
     placement.height       = g_Config.window_height;
@@ -125,7 +128,8 @@ int main(int argc, char* argv[])
     placement.y            = g_Config.window_y;
     placement.has_position = g_Config.window_has_position;
     placement.maximized    = g_Config.window_maximized;
-    if (!platform::CreateMainWindow("Branquinho: Rota do Vale", placement, g_Config.fullscreen))
+    if (!platform::CreateMainWindow("Branquinho: Rota do Vale", placement, ConfiguredWindowMode(),
+                                    platform::Resolution{ g_Config.exclusive_width, g_Config.exclusive_height }))
     {
         platform::Shutdown();
         std::exit(EXIT_FAILURE);
@@ -149,8 +153,13 @@ int main(int argc, char* argv[])
     int fbWidth = 0, fbHeight = 0;
     platform::GetWindowPixelSize(fbWidth, fbHeight);
     OnPixelSizeChanged(fbWidth, fbHeight);
-    printf("Video: %s, %dx%d pixels (escala do monitor %.2f)\n",
-           platform::IsFullscreen() ? "tela cheia" : "janela", fbWidth, fbHeight, platform::GetDisplayScale());
+    {
+        const platform::WindowMode mode = platform::GetWindowMode();
+        printf("Video: %s, %dx%d pixels (escala do monitor %.2f)\n",
+               mode == platform::WindowMode::Exclusive  ? "tela cheia exclusiva" :
+               mode == platform::WindowMode::Borderless ? "tela cheia sem borda" : "janela",
+               fbWidth, fbHeight, platform::GetDisplayScale());
+    }
 
     // Exibimos informações da GPU no terminal para diagnóstico
     const gfx::DeviceInfo gpu = gfx::GetDeviceInfo();
@@ -1003,10 +1012,38 @@ void ApplyDebugMode(bool enabled)
     printf("Modo Debug: %s\n", g_DebugMode ? "ATIVADO" : "DESATIVADO");
 }
 
-// Tela cheia sem borda <-> janela (Alt+Enter e menu)
+// Modo de tela guardado nas configurações (tela cheia sem borda ou exclusiva, ou janela)
+platform::WindowMode ConfiguredWindowMode()
+{
+    if (!g_Config.fullscreen)
+        return platform::WindowMode::Windowed;
+    return g_Config.fullscreen_exclusive ? platform::WindowMode::Exclusive : platform::WindowMode::Borderless;
+}
+
+// Modo de tela escolhido no menu. O tipo de tela cheia fica guardado mesmo na janela, para o Alt+Enter.
+void ApplyWindowMode(platform::WindowMode mode)
+{
+    g_Config.fullscreen = (mode != platform::WindowMode::Windowed);
+    if (g_Config.fullscreen)
+        g_Config.fullscreen_exclusive = (mode == platform::WindowMode::Exclusive);
+    platform::SetWindowMode(mode);
+    Config_Save(g_Config);
+}
+
+// Resolução da tela cheia exclusiva (menu); troca o modo de vídeo na hora se ela estiver ativa
+void ApplyExclusiveResolution(platform::Resolution resolution)
+{
+    g_Config.exclusive_width  = resolution.width;
+    g_Config.exclusive_height = resolution.height;
+    platform::SetExclusiveResolution(resolution);
+    Config_Save(g_Config);
+}
+
+// Janela <-> tela cheia do tipo escolhido no menu (Alt+Enter)
 void ToggleFullscreen()
 {
-    platform::SetFullscreen(!platform::IsFullscreen());
+    g_Config.fullscreen = !platform::IsFullscreen();
+    platform::SetWindowMode(ConfiguredWindowMode());
     g_Config.fullscreen = platform::IsFullscreen();
     Config_Save(g_Config);
 }

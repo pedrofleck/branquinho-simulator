@@ -8,8 +8,9 @@
 //   - Menu Inicial sobre a imagem placeholder de fundo (data/splash/splash_loading.png)
 //   - Menu em Jogo (Pause) sobreposto à cena congelada com blur Gaussiano de fundo
 //   - Tela de Configurações unificada:
+//       * Modo de Tela: Tela Cheia sem Borda (padrao) / Tela Cheia Exclusiva / Janela
+//       * Resolucao da tela cheia exclusiva (modos do monitor com a proporcao do desktop)
 //       * Escala de Renderizacao: 100% / 85% / 75% / 67% / 50% da resolucao da janela
-//       * Tela Cheia (funcional)
 //       * V-Sync (funcional)
 //       * Escala da HUD (Hi-DPI): Automatica (escala do monitor, padrao) / 1.0x / 1.5x / 2.0x
 //       * Anti-Aliasing: Desligado / FXAA (padrao) / MSAA 2x / 4x / 8x (funcional)

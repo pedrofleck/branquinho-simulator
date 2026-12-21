@@ -20,7 +20,10 @@ struct GameConfig
     int   window_y          = 0;
     bool  window_has_position = false; // false = centralizada
     bool  window_maximized  = false;
-    bool  fullscreen        = true;    // tela cheia sem borda, na resolução do monitor
+    bool  fullscreen        = true;    // tela cheia (false = janela)
+    bool  fullscreen_exclusive = false; // tipo de tela cheia: false = sem borda (resolução do monitor), true = exclusiva
+    int   exclusive_width   = 0;       // resolução da tela cheia exclusiva (0 = a do desktop)
+    int   exclusive_height  = 0;
     float render_scale      = 1.0f;    // escala da resolução interna da cena: 1.0, 0.85, 0.75, 0.67 ou 0.5
     bool  vsync             = true;
     float hud_scale         = 0.0f;  // 0 = automática (escala do monitor); manual: 1.0f, 1.5f ou 2.0f
