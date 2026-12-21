@@ -687,3 +687,7 @@ PROMPT: Quero trocar para SDL3 para poder usar Steam Input e poder rodar no Stea
 PROMPT: Don't commit anything, when you finish a step, stop and tell me and I will do the commit
 
 PROMPT: Remove your co-author tag from the previous commit. You can keep working and committing, but don't add yourself as co-author. Use this rule in your .claude/settings.json
+
+PROMPT: O jogo está em tela cheia borderless?
+
+PROMPT: Mas a tela pisca quando eu troco de tela cheia ativada para desativada. Ou quando mudo o VSync

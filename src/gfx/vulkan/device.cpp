@@ -29,6 +29,17 @@
 #include <VkBootstrap.h>
 #include "context.h"
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <vulkan/vulkan_win32.h> // VK_EXT_full_screen_exclusive
+#endif
+
 // Depois dos headers do Vulkan (context.h), para a SDL usar os tipos de lá
 #include <SDL3/SDL_video.h>
 #include <SDL3/SDL_vulkan.h>
@@ -169,6 +180,7 @@ struct DeviceState
     std::vector<VkSemaphore> render_finished;  // Um por imagem da swapchain
     vk::Image                window_depth;
     bool                     swapchain_dirty = false;
+    bool                     full_screen_exclusive_ext = false; // VK_EXT_full_screen_exclusive (Windows)
     bool                     vsync           = true;
 
     Frame         frames[vk::kFramesInFlight];
@@ -272,6 +284,16 @@ bool CreateSwapchain(int width, int height)
                                   VK_IMAGE_USAGE_TRANSFER_SRC_BIT)
            .set_desired_min_image_count(vkb::SwapchainBuilder::TRIPLE_BUFFERING)
            .set_old_swapchain(s.swapchain);
+#ifdef _WIN32
+    // A tela cheia é uma janela sem borda. Sem isto, os drivers do Windows promovem por conta
+    // própria a janela que cobre o monitor a "fullscreen exclusive", e cada troca de tela
+    // cheia/janela ou de V-Sync (nova swapchain) vira uma troca de modo do monitor: a tela pisca.
+    // Com a exclusividade proibida, a apresentação fica com o compositor (independent flip).
+    VkSurfaceFullScreenExclusiveInfoEXT exclusive{ VK_STRUCTURE_TYPE_SURFACE_FULL_SCREEN_EXCLUSIVE_INFO_EXT };
+    exclusive.fullScreenExclusive = VK_FULL_SCREEN_EXCLUSIVE_DISALLOWED_EXT;
+    if (s.full_screen_exclusive_ext)
+        builder.add_pNext(&exclusive);
+#endif
     if (s.vsync)
     {
         builder.set_desired_present_mode(VK_PRESENT_MODE_FIFO_KHR);
@@ -755,6 +777,14 @@ bool InitializeDevice(SDL_Window* window)
     }
     for (Uint32 i = 0; i < surface_ext_count; ++i)
         instance_builder.enable_extension(surface_exts[i]);
+    // Necessária para VK_EXT_full_screen_exclusive (opcional, ver CreateSwapchain)
+    bool surface_caps2 = false;
+    if (auto system = vkb::SystemInfo::get_system_info(vkGetInstanceProcAddr))
+    {
+        surface_caps2 = system->is_extension_available(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
+        if (surface_caps2)
+            instance_builder.enable_extension(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
+    }
     if (WantValidation())
     {
         auto system = vkb::SystemInfo::get_system_info(vkGetInstanceProcAddr);
@@ -844,6 +874,14 @@ bool InitializeDevice(SDL_Window* window)
                                physical.enable_extension_features_if_present(clip_control);
     if (!s.ctx.depth_clip_control)
         fprintf(stderr, "WARNING: Vulkan: GPU sem VK_EXT_depth_clip_control; a cena 3D terá a profundidade cortada.\n");
+#ifdef _WIN32
+    s.full_screen_exclusive_ext = surface_caps2 &&
+                                  physical.enable_extension_if_present(VK_EXT_FULL_SCREEN_EXCLUSIVE_EXTENSION_NAME);
+    if (!s.full_screen_exclusive_ext)
+        fprintf(stderr, "WARNING: Vulkan: sem VK_EXT_full_screen_exclusive; a tela pode piscar ao trocar tela cheia ou V-Sync.\n");
+#else
+    (void)surface_caps2;
+#endif
 
     // 5. Device e fila (gráficos + apresentação)
     vkb::DeviceBuilder device_builder(physical);
