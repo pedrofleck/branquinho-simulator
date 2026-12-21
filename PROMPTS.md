@@ -691,3 +691,7 @@ PROMPT: Remove your co-author tag from the previous commit. You can keep working
 PROMPT: O jogo está em tela cheia borderless?
 
 PROMPT: Mas a tela pisca quando eu troco de tela cheia ativada para desativada. Ou quando mudo o VSync
+
+PROMPT: Investigue o assert do Jolt
+
+PROMPT: Não é melhor usar o trem de força do Jolt?

@@ -447,8 +447,15 @@ void BusPhysics::Create(const BusPhysicsSetup& setup, const glm::vec3& origin, f
     // lateral do pneu a segura).
 
     JPH::WheeledVehicleControllerSettings* controller_settings = new JPH::WheeledVehicleControllerSettings();
+    // Sem trem de força do Jolt (a tração vem de BusDrivetrain). O controlador do Jolt, porém,
+    // supõe ao menos um diferencial: sem nenhum, o JPH_ASSERT da soma das frações de torque
+    // (WheeledVehicleController::PostCollide) aborta o build Debug. Fica um diferencial no
+    // eixo traseiro com a caixa manual em neutro (marcha 0, a padrão, que o modo Manual nunca
+    // troca): relação 0 zera a força da embreagem e o motor do Jolt nunca toca as rodas.
     controller_settings->mTransmission.mMode = JPH::ETransmissionMode::Manual;
-    controller_settings->mDifferentials.clear(); // sem trem de força do Jolt
+    controller_settings->mDifferentials.resize(1);
+    controller_settings->mDifferentials[0].mLeftWheel  = 2;
+    controller_settings->mDifferentials[0].mRightWheel = 3;
     vehicle_settings.mController = controller_settings;
 
     s.vehicle    = new JPH::VehicleConstraint(*s.bus, vehicle_settings);
